@@ -127,6 +127,9 @@ export class JobController {
                         exporter: true,
                     },
                 });
+            }, {
+                maxWait: 10000,
+                timeout: 25000,
             });
             await logAudit({
                 action: 'CREATE',

@@ -18,21 +18,25 @@ export interface EmailSendResult {
     invoiceNumber: string;
     pdfFilename: string;
     attachmentSizeBytes: number;
-    status: 'DELIVERED' | 'QUEUED' | 'SENT' | 'FAILED';
+    status: 'SENT' | 'QUEUED' | 'DELIVERED' | 'FAILED';
     isMock: boolean;
     error?: string;
 }
 export declare class EmailService {
     /**
+     * Helper to derive readable invoice type label across all supported invoice types
+     */
+    static getInvoiceTypeLabel(billType?: string | null, subtype?: string | null, notes?: string | null): string;
+    /**
      * Validate email address syntax
      */
     static validateEmail(email: string): boolean;
     /**
-     * Generate clean HTML email body with MSK branding
+     * Generate clean, responsive, professional transactional HTML email body with MSK branding
      */
-    static generateEmailHtml(invoice: any, settings: any, customMessage?: string): string;
+    static generateEmailHtml(invoice: any, settings: any, customMessage?: string, recipientName?: string): string;
     /**
-     * Send Invoice Email with attached PDF
+     * Send Invoice Email with attached PDF for ANY invoice type
      */
     static sendInvoiceEmail(params: SendInvoiceEmailParams): Promise<EmailSendResult>;
     /**

@@ -5,5 +5,7 @@ export declare class AuthController {
     static logout(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static getMe(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static listUsers(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static createUser(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static updateUser(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static changePassword(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
 }

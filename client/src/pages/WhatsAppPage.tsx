@@ -132,7 +132,7 @@ export const WhatsAppPage: React.FC = () => {
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1 font-mono">
-            Provider: {connectionStatus?.mode || 'MOCK_SANDBOX'}
+            Mode: {connectionStatus?.mode === 'LIVE' ? 'Live Business API' : 'Sandbox Preview (API Not Configured)'}
           </p>
         </div>
 

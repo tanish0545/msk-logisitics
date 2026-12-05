@@ -28,6 +28,7 @@ const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ defa
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const AuditLogPage = lazy(() => import('./pages/AuditLogPage').then((m) => ({ default: m.AuditLogPage })));
 const DataEntryModule = lazy(() => import('./pages/DataEntryModule').then((m) => ({ default: m.DataEntryModule })));
+const OperatorDashboard = lazy(() => import('./pages/OperatorDashboard').then((m) => ({ default: m.OperatorDashboard })));
 const CartingDetailsPage = lazy(() => import('./pages/CartingDetailsPage').then((m) => ({ default: m.CartingDetailsPage })));
 const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
 
@@ -42,8 +43,9 @@ const HtBillPrintView = lazy(() => import('./components/ht-bill/HtBillPrintView'
 const EmptyContainerForm = lazy(() => import('./components/empty-container/EmptyContainerForm').then((m) => ({ default: m.EmptyContainerForm })));
 const ForwardingBillForm = lazy(() => import('./components/forwarding-bill/ForwardingBillForm').then((m) => ({ default: m.ForwardingBillForm })));
 const ForwardingBillPrintView = lazy(() => import('./components/forwarding-bill/ForwardingBillPrintView').then((m) => ({ default: m.ForwardingBillPrintView })));
+const ClearanceBillForm = lazy(() => import('./components/clearance-bill/ClearanceBillForm').then((m) => ({ default: m.ClearanceBillForm })));
+const ClearanceBillPrintView = lazy(() => import('./components/clearance-bill/ClearanceBillPrintView').then((m) => ({ default: m.ClearanceBillPrintView })));
 const EmptyContainerPrintView = lazy(() => import('./components/empty-container/EmptyContainerPrintView').then((m) => ({ default: m.EmptyContainerPrintView })));
-const LogiBillAssistantChatbot = lazy(() => import('./components/chat/LogiBillAssistantChatbot').then((m) => ({ default: m.LogiBillAssistantChatbot })));
 
 const ViewLoadingFallback = () => (
   <div className="flex-1 flex flex-col items-center justify-center p-12 min-h-[350px] text-slate-400">
@@ -74,9 +76,9 @@ const MainApp: React.FC = () => {
   const [currentPath, setCurrentPath] = useState<string>(() => window.location.pathname);
   const [currentTab, setCurrentTab] = useState<string>(() => {
     const p = window.location.pathname;
-    const matchInvoice = p.match(/\/(?:admin|account)\/invoices(?:\/(.+))?/);
+    const matchInvoice = p.match(/\/(?:admin|account|operator)\/invoices(?:\/(.+))?/);
     if (matchInvoice) return 'invoices';
-    const matchTab = p.match(/\/(?:admin|account)\/([a-z\-]+)/);
+    const matchTab = p.match(/\/(?:admin|account|operator)\/([a-z\-]+)/);
     if (matchTab && ['dashboard', 'parties', 'exporters', 'jobs', 'containers', 'carting', 'charges', 'invoices', 'payments', 'reports', 'settings', 'audit', 'users'].includes(matchTab[1])) {
       return matchTab[1];
     }
@@ -84,7 +86,7 @@ const MainApp: React.FC = () => {
   });
   const [selectedPartyId, setSelectedPartyId] = useState<string | null>(null);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(() => {
-    const matchInvoice = window.location.pathname.match(/\/(?:admin|account)\/invoices\/(.+)/);
+    const matchInvoice = window.location.pathname.match(/\/(?:admin|account|operator)\/invoices\/(.+)/);
     return matchInvoice ? matchInvoice[1] : null;
   });
   const [invoiceRefreshCounter, setInvoiceRefreshCounter] = useState(0);
@@ -93,6 +95,7 @@ const MainApp: React.FC = () => {
   const [printableHtInvoice, setPrintableHtInvoice] = useState<Invoice | null>(null);
   const [printableEmptyContainer, setPrintableEmptyContainer] = useState<Invoice | null>(null);
   const [printableForwardingInvoice, setPrintableForwardingInvoice] = useState<Invoice | null>(null);
+  const [printableClearanceBill, setPrintableClearanceBill] = useState<Invoice | null>(null);
   const [logoutNotice, setLogoutNotice] = useState<string | null>(null);
 
   // Modals & Navigation
@@ -102,6 +105,7 @@ const MainApp: React.FC = () => {
   const [selectedBillType, setSelectedBillType] = useState<BillType | null>(null);
   const [isInvoiceWizardOpen, setIsInvoiceWizardOpen] = useState(false);
   const [isCreditNoteFormOpen, setIsCreditNoteFormOpen] = useState(false);
+  const [isClearanceBillFormOpen, setIsClearanceBillFormOpen] = useState(false);
   const [isHtBillFormOpen, setIsHtBillFormOpen] = useState(false);
   const [isEmptyContainerFormOpen, setIsEmptyContainerFormOpen] = useState(false);
   const [isForwardingBillFormOpen, setIsForwardingBillFormOpen] = useState(false);
@@ -113,20 +117,20 @@ const MainApp: React.FC = () => {
       const pathname = window.location.pathname;
       setCurrentPath(pathname);
 
-      const matchInvoice = pathname.match(/\/(?:admin|account)\/invoices\/(.+)/);
+      const matchInvoice = pathname.match(/\/(?:admin|account|operator)\/invoices\/(.+)/);
       if (matchInvoice) {
         setCurrentTab('invoices');
         setSelectedInvoiceId(matchInvoice[1]);
         return;
       }
 
-      const matchTab = pathname.match(/\/(?:admin|account)\/([a-z\-]+)/);
+      const matchTab = pathname.match(/\/(?:admin|account|operator)\/([a-z\-]+)/);
       if (matchTab) {
         const tab = matchTab[1];
         if (tab === 'invoices') {
           setCurrentTab('invoices');
           setSelectedInvoiceId(null);
-        } else if (['dashboard', 'parties', 'exporters', 'jobs', 'containers', 'carting', 'charges', 'payments', 'reports', 'settings', 'audit'].includes(tab)) {
+        } else if (['dashboard', 'parties', 'exporters', 'jobs', 'containers', 'carting', 'charges', 'payments', 'reports', 'settings', 'audit', 'users'].includes(tab)) {
           setCurrentTab(tab);
           setSelectedPartyId(null);
           setSelectedInvoiceId(null);
@@ -143,20 +147,20 @@ const MainApp: React.FC = () => {
     }
     setCurrentPath(to);
 
-    const matchInvoice = to.match(/\/(?:admin|account)\/invoices\/(.+)/);
+    const matchInvoice = to.match(/\/(?:admin|account|operator)\/invoices\/(.+)/);
     if (matchInvoice) {
       setCurrentTab('invoices');
       setSelectedInvoiceId(matchInvoice[1]);
       return;
     }
 
-    const matchTab = to.match(/\/(?:admin|account)\/([a-z\-]+)/);
+    const matchTab = to.match(/\/(?:admin|account|operator)\/([a-z\-]+)/);
     if (matchTab) {
       const tab = matchTab[1];
       if (tab === 'invoices') {
         setCurrentTab('invoices');
         setSelectedInvoiceId(null);
-      } else if (['dashboard', 'parties', 'exporters', 'jobs', 'containers', 'carting', 'charges', 'payments', 'reports', 'settings', 'audit'].includes(tab)) {
+      } else if (['dashboard', 'parties', 'exporters', 'jobs', 'containers', 'carting', 'charges', 'payments', 'reports', 'settings', 'audit', 'users'].includes(tab)) {
         setCurrentTab(tab);
         setSelectedPartyId(null);
         setSelectedInvoiceId(null);
@@ -177,6 +181,7 @@ const MainApp: React.FC = () => {
       setPrintableHtInvoice(null);
       setPrintableEmptyContainer(null);
       setPrintableForwardingInvoice(null);
+      setPrintableClearanceBill(null);
       setIsSearchModalOpen(false);
       setIsBillTypeModalOpen(false);
       setSelectedBillType(null);
@@ -185,6 +190,7 @@ const MainApp: React.FC = () => {
       setIsHtBillFormOpen(false);
       setIsEmptyContainerFormOpen(false);
       setIsForwardingBillFormOpen(false);
+      setIsClearanceBillFormOpen(false);
       setPrefilledPartyForWizard(null);
       setLogoutNotice('Signed out successfully.');
       navigate('/login');
@@ -205,8 +211,14 @@ const MainApp: React.FC = () => {
           navigate('/admin/dashboard');
         }
       } else if (user.role === 'DATA_ENTRY') {
-        if (currentPath !== '/data-entry') {
-          navigate('/data-entry');
+        if (
+          currentPath === '/' ||
+          currentPath === '/login' ||
+          currentPath.startsWith('/admin') ||
+          currentPath.startsWith('/account') ||
+          currentPath === '/data-entry'
+        ) {
+          navigate('/operator/dashboard');
         }
       } else {
         if (
@@ -214,6 +226,7 @@ const MainApp: React.FC = () => {
           currentPath === '/login' ||
           currentPath.startsWith('/admin') ||
           currentPath === '/account/login' ||
+          currentPath.startsWith('/operator') ||
           currentPath === '/data-entry'
         ) {
           navigate('/account/dashboard');
@@ -223,6 +236,7 @@ const MainApp: React.FC = () => {
       if (
         currentPath.startsWith('/admin') ||
         currentPath.startsWith('/account') ||
+        currentPath.startsWith('/operator') ||
         currentPath === '/dashboard' ||
         currentPath === '/invoices' ||
         currentPath === '/parties' ||
@@ -233,9 +247,22 @@ const MainApp: React.FC = () => {
     }
   }, [user, loading, currentPath]);
 
-  // Tab clamp for Account Manager: prevent opening admin-only tabs
+  // Tab clamp for Operator & Account Manager: prevent opening unauthorized tabs
   useEffect(() => {
-    if (user && user.role !== 'ADMIN') {
+    if (user && user.role === 'DATA_ENTRY') {
+      if (
+        currentTab === 'users' ||
+        currentTab === 'settings' ||
+        currentTab === 'audit' ||
+        currentTab === 'charges' ||
+        currentTab === 'invoices' ||
+        currentTab === 'payments' ||
+        currentTab === 'reports' ||
+        currentTab === 'parties'
+      ) {
+        setCurrentTab('dashboard');
+      }
+    } else if (user && user.role !== 'ADMIN') {
       if (currentTab === 'users' || currentTab === 'settings' || currentTab === 'audit') {
         setCurrentTab('dashboard');
       }
@@ -328,22 +355,13 @@ const MainApp: React.FC = () => {
             role === 'ADMIN'
               ? '/admin/dashboard'
               : role === 'DATA_ENTRY'
-              ? '/data-entry'
+              ? '/operator/dashboard'
               : '/account/dashboard';
           navigate(target);
         }}
         logoutMessage={logoutNotice}
         onClearLogoutMessage={() => setLogoutNotice(null)}
       />
-    );
-  }
-
-  // STRICT OPERATOR ISOLATION: Data Entry Operator receives ONLY the dedicated module
-  if (user.role === 'DATA_ENTRY') {
-    return (
-      <Suspense fallback={<ViewLoadingFallback />}>
-        <DataEntryModule onSignOut={handleSignOut} />
-      </Suspense>
     );
   }
 
@@ -359,6 +377,8 @@ const MainApp: React.FC = () => {
       setIsHtBillFormOpen(true);
     } else if (billType === 'FORWARDING') {
       setIsForwardingBillFormOpen(true);
+    } else if (billType === 'CLEARANCE_BILL') {
+      setIsClearanceBillFormOpen(true);
     } else {
       setSelectedBillType(null);
       setIsInvoiceWizardOpen(true);
@@ -376,6 +396,8 @@ const MainApp: React.FC = () => {
       setIsHtBillFormOpen(true);
     } else if (billType === 'FORWARDING') {
       setIsForwardingBillFormOpen(true);
+    } else if (billType === 'CLEARANCE_BILL') {
+      setIsClearanceBillFormOpen(true);
     } else {
       setIsInvoiceWizardOpen(true);
     }
@@ -386,10 +408,18 @@ const MainApp: React.FC = () => {
       setPrintableEmptyContainer(inv);
     } else if (inv.billType === 'CREDIT_NOTE') {
       setPrintableCreditNote(inv);
-    } else if (inv.billType === 'HT_BILL') {
+    } else if (
+      inv.billType === 'HT_BILL' ||
+      (inv as any).subtype === 'PROFORMO' ||
+      (inv as any).subtype === 'PERFORMO' ||
+      (inv as any).billType === 'PROFORMO' ||
+      (inv as any).billType === 'PERFORMO'
+    ) {
       setPrintableHtInvoice(inv);
     } else if (inv.billType === 'FORWARDING') {
       setPrintableForwardingInvoice(inv);
+    } else if (inv.billType === 'CLEARANCE_BILL') {
+      setPrintableClearanceBill(inv);
     } else {
       setPrintableInvoice(inv);
     }
@@ -410,7 +440,8 @@ const MainApp: React.FC = () => {
           setCurrentTab(tab);
           setSelectedPartyId(null);
           setSelectedInvoiceId(null);
-          navigate(user.role === 'ADMIN' ? `/admin/${tab}` : `/account/${tab}`);
+          const prefix = user.role === 'ADMIN' ? '/admin' : user.role === 'DATA_ENTRY' ? '/operator' : '/account';
+          navigate(`${prefix}/${tab}`);
         }}
         onOpenInvoiceWizard={() => handleOpenCreateInvoice()}
         isOpen={isMobileNavOpen}
@@ -453,6 +484,14 @@ const MainApp: React.FC = () => {
                   setCurrentTab('invoices');
                 }}
                 onPrintInvoice={(inv) => handlePrintInvoice(inv)}
+                onNavigateTab={(tab) => {
+                  setCurrentTab(tab);
+                  setSelectedPartyId(null);
+                  setSelectedInvoiceId(null);
+                }}
+              />
+            ) : user.role === 'DATA_ENTRY' ? (
+              <OperatorDashboard
                 onNavigateTab={(tab) => {
                   setCurrentTab(tab);
                   setSelectedPartyId(null);
@@ -581,8 +620,8 @@ const MainApp: React.FC = () => {
 
       {/* Invoice Creation Wizard Modal */}
       {isInvoiceWizardOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-xs p-2 sm:p-6 md:p-8">
-          <div className="max-w-5xl mx-auto">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-xs p-2 sm:p-5">
+          <div className="max-w-6xl mx-auto">
             <InvoiceWizard
               initialParty={prefilledPartyForWizard}
               initialBillType={selectedBillType}
@@ -645,6 +684,22 @@ const MainApp: React.FC = () => {
         />
       )}
 
+      {/* Dedicated Clearance Bill Creation Form */}
+      {isClearanceBillFormOpen && (
+        <ClearanceBillForm
+          isOpen={isClearanceBillFormOpen}
+          onClose={() => setIsClearanceBillFormOpen(false)}
+          initialParty={prefilledPartyForWizard}
+          onSuccess={(savedClr) => {
+            setIsClearanceBillFormOpen(false);
+            setInvoiceRefreshCounter((c) => c + 1);
+            setPrintableClearanceBill(savedClr);
+            setSelectedInvoiceId(savedClr.id);
+            setCurrentTab('invoices');
+          }}
+        />
+      )}
+
       {/* Dedicated Empty Container Bill Creation Form */}
       {isEmptyContainerFormOpen && (
         <EmptyContainerForm
@@ -689,6 +744,13 @@ const MainApp: React.FC = () => {
           onClose={() => setPrintableForwardingInvoice(null)}
         />
       )}
+      {printableClearanceBill && (
+        <ClearanceBillPrintView
+          invoice={printableClearanceBill}
+          isOpen={true}
+          onClose={() => setPrintableClearanceBill(null)}
+        />
+      )}
       {printableEmptyContainer && (
         <EmptyContainerPrintView
           invoice={printableEmptyContainer}
@@ -696,9 +758,6 @@ const MainApp: React.FC = () => {
           onClose={() => setPrintableEmptyContainer(null)}
         />
       )}
-
-      {/* AI Assistant Chatbot */}
-      <LogiBillAssistantChatbot />
       </Suspense>
     </div>
   );

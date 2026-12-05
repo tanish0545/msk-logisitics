@@ -1,7 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config/index.js';
-import prisma from '../prisma.js';
+import prisma, {
+  isDatabaseConnectionError,
+  getDatabaseConnectionErrorMessage,
+} from '../prisma.js';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -87,7 +90,14 @@ export const authenticate = async (req: AuthRequest, res: Response, next: NextFu
     // Attach fresh user details from database
     req.user = userData;
     next();
-  } catch (error) {
+  } catch (error: any) {
+    if (isDatabaseConnectionError(error)) {
+      res.status(503).json({
+        error: getDatabaseConnectionErrorMessage(),
+        code: 'DATABASE_UNAVAILABLE',
+      });
+      return;
+    }
     res.status(401).json({ error: 'Invalid or expired authentication token.' });
   }
 };

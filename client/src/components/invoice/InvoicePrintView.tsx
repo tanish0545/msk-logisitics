@@ -1,15 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
 import { Invoice, CompanySettings } from '../../types/index';
-import { Printer, Download, Mail, X, ShieldCheck } from 'lucide-react';
+import { Printer, Download, Mail, X, ShieldCheck, Copy, Check } from 'lucide-react';
 import { api } from '../../services/api';
-import { getCurrencySymbol, formatCurrency } from '../../utils/currency';
+import { formatCurrency, numberToIndianWords } from '../../utils/currency';
 import { EmailSendModal } from '../email/EmailSendModal';
 import { CreditNotePrintView } from '../credit-note/CreditNotePrintView';
 import { HtBillPrintView } from '../ht-bill/HtBillPrintView';
 import { EmptyContainerPrintView } from '../empty-container/EmptyContainerPrintView';
 import { ForwardingBillPrintView } from '../forwarding-bill/ForwardingBillPrintView';
+import { ClearanceBillPrintView } from '../clearance-bill/ClearanceBillPrintView';
 import { InvoiceWatermark } from '../common/InvoiceWatermark';
+import { StandardInvoiceHeader } from '../common/StandardInvoiceHeader';
+import {
+  MSK_COMPANY_NAME,
+  MSK_REGISTERED_OFFICE_ADDRESS,
+  MSK_PHONE,
+  MSK_EMAIL,
+  MSK_WEBSITE,
+  MSK_GSTIN,
+  MSK_PAN,
+  MSK_TAN,
+} from '../../constants/company';
 
 interface InvoicePrintViewProps {
   invoice: Invoice;
@@ -19,108 +31,391 @@ interface InvoicePrintViewProps {
 
 export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
   invoice,
-  onClose = () => {},
+  onClose = () => { },
   displayMode = 'modal',
 }) => {
   const [settings, setSettings] = useState<CompanySettings | null>(null);
   const [isEmailOpen, setIsEmailOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const printContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    api.getSettings().then(setSettings).catch(() => {});
+    api.getSettings().then(setSettings).catch(() => { });
   }, []);
 
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
+  const base = isLocal ? 'https://logistics-rouge-omega.vercel.app' : origin;
+  const directPdfUrl = invoice.verificationToken
+    ? `${base}/bills/${invoice.verificationToken}.pdf`
+    : `${base}/invoices`;
+
   useEffect(() => {
-    if (!invoice.verificationToken) return;
-    const origin = window.location.origin;
-    const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
-    const base = isLocal ? 'https://logistics-rouge-omega.vercel.app' : origin;
-    const directPdfUrl = `${base}/bills/${invoice.verificationToken}.pdf`;
     QRCode.toDataURL(directPdfUrl, {
-      width: 160,
+      width: 140,
       margin: 1,
       color: { dark: '#0f172a', light: '#ffffff' },
       errorCorrectionLevel: 'M',
-    }).then(setQrDataUrl).catch(() => {});
-  }, [invoice.verificationToken]);
+    }).then(setQrDataUrl).catch(() => { });
+  }, [directPdfUrl]);
 
   if (invoice.billType === 'EMPTY_CONTAINER') {
     return <EmptyContainerPrintView invoice={invoice} isOpen={true} onClose={onClose} companySettings={settings} displayMode={displayMode} />;
   }
-  if (invoice.billType === 'HT_BILL') {
+  if (
+    invoice.billType === 'HT_BILL' ||
+    (invoice.billType as string) === 'PROFORMO' ||
+    (invoice.billType as string) === 'PERFORMO' ||
+    (invoice as any).subtype === 'PROFORMO' ||
+    (invoice as any).subtype === 'PERFORMO' ||
+    (invoice as any).subtype === 'HT_BILL' ||
+    invoice.invoiceNumber?.includes('/HT/') ||
+    invoice.invoiceNumber?.includes('/PRF/')
+  ) {
     return <HtBillPrintView invoice={invoice} isOpen={true} onClose={onClose} companySettings={settings} displayMode={displayMode} />;
   }
   if (invoice.billType === 'CREDIT_NOTE') {
-    return <CreditNotePrintView invoice={invoice} isOpen={true} onClose={onClose} displayMode={displayMode} />;
+    return <CreditNotePrintView invoice={invoice} isOpen={true} onClose={onClose} companySettings={settings} displayMode={displayMode} />;
   }
   if (invoice.billType === 'FORWARDING') {
     return <ForwardingBillPrintView invoice={invoice} isOpen={true} onClose={onClose} companySettings={settings} displayMode={displayMode} />;
   }
-
-  const formatDate = (dateVal: string | Date | undefined | null) => {
-    if (!dateVal) return '-';
-    const d = new Date(dateVal);
-    if (isNaN(d.getTime())) return '-';
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const year = d.getFullYear();
-    return `${day}/${month}/${year}`;
-  };
-
-  const formatCurr = (n: number | null | undefined) => formatCurrency(n, invoice.currency);
-  const currSymbol = getCurrencySymbol(invoice.currency);
-
-  const companyName = settings?.companyName || 'MSK LOGISTIC SOLUTION';
-  const address = settings?.address || 'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR';
-  const city = settings?.city || 'Navi Mumbai';
-  const pincode = settings?.pincode || '400 614';
-  const tan = settings?.tan || 'PNES72845D';
-  const pan = settings?.pan || 'AXWPK4562G';
-  const gstin = settings?.gstin || '27AXWPK4562G1ZX';
-  const email = settings?.email || 'accounts@msklogisticsolution.com';
-  const phone = settings?.phone || '+91 8104592823';
-  const bankName = settings?.bankName || 'ICICI Bank';
-  const bankAccountName = settings?.bankAccountName || 'MSK LOGISTIC SOLUTION';
-  const bankAccountNo = settings?.bankAccountNo || '574005000006';
-  const bankBranch = settings?.bankBranch || 'Dronagiri Node (Nhava Sheva)';
-  const bankIfsc = settings?.bankIfsc || 'ICIC0005740';
-  const invoiceTitle = settings?.invoiceTitle || 'TAX INVOICE (EXPORT STUFFING CONTAINER)';
-  const mskLogoUrl = settings?.logoUrl || '/images/msk-logo.png';
-  const isoLogoUrl = settings?.isoLogoUrl || '/images/iso-logo.png';
-  const signatureUrl = settings?.signatureUrl;
-
-  const defaultWords = invoice.currency === 'USD' ? 'US Dollars Zero Only' : 'INR Zero Only';
-  let wordsText = (invoice.amountInWords || defaultWords).toUpperCase();
-  if (!wordsText.endsWith('ONLY')) {
-    wordsText = `${wordsText} ONLY ONLY`;
-  } else if (!wordsText.endsWith('ONLY ONLY')) {
-    wordsText = `${wordsText} ONLY`;
+  if (invoice.billType === 'CLEARANCE_BILL') {
+    return <ClearanceBillPrintView invoice={invoice} isOpen={true} onClose={onClose} companySettings={settings} displayMode={displayMode} />;
   }
 
-  const [downloading, setDownloading] = useState(false);
+  const formatDate = (dateVal?: any) => {
+    if (!dateVal) return '-';
+    const dt = new Date(dateVal);
+    if (isNaN(dt.getTime())) return '-';
+    return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
 
-  // Handle Authenticated PDF Download
   const handleDownloadPdf = async () => {
     if (downloading) return;
     setDownloading(true);
     try {
       await api.downloadInvoicePdf(invoice.id, invoice.invoiceNumber);
     } catch (err: any) {
-      alert(err.message || 'Failed to download PDF. Please try again.');
+      alert(err.message || 'Failed to download Invoice PDF. Please try again.');
     } finally {
       setDownloading(false);
     }
   };
 
-  const isInline = displayMode === 'inline';
+  const handleCopyVerifyUrl = () => {
+    navigator.clipboard.writeText(directPdfUrl);
+    setCopiedUrl(true);
+    setTimeout(() => setCopiedUrl(false), 2000);
+  };
+
+  const displayItems = invoice.items || [];
+
+  // Tax calculations
+  const isInterState = Boolean(invoice.isInterState || (invoice.igstAmount && invoice.igstAmount > 0));
+  const cgstRate = invoice.cgstRate !== undefined ? invoice.cgstRate : 9;
+  const sgstRate = invoice.sgstRate !== undefined ? invoice.sgstRate : 9;
+  const igstRate = invoice.igstRate !== undefined ? invoice.igstRate : 18;
+  const totalGstRate = isInterState ? igstRate : (cgstRate + sgstRate);
+
+  const itemsWithCalculations = displayItems.map((item: any, idx: number) => {
+    const qty = Number(item.quantity) || 1;
+    const rate = Number(item.rate) || 0;
+    const amount = item.amount !== undefined && item.amount !== null ? Number(item.amount) : qty * rate;
+    const discount = Number(item.discount) || 0;
+    const taxableValue = item.taxableValue !== undefined && item.taxableValue !== null
+      ? Number(item.taxableValue)
+      : Math.max(0, amount - discount);
+
+    const lineGst = isInterState
+      ? (item.igstAmount !== undefined && item.igstAmount !== null ? Number(item.igstAmount) : Math.round(taxableValue * (igstRate / 100) * 100) / 100)
+      : (item.cgstAmount !== undefined && item.sgstAmount !== undefined
+        ? Number(item.cgstAmount) + Number(item.sgstAmount)
+        : Math.round(taxableValue * (totalGstRate / 100) * 100) / 100);
+
+    const subTotal = item.totalAmount !== undefined && item.totalAmount !== null
+      ? Number(item.totalAmount)
+      : taxableValue + lineGst;
+
+    return {
+      srNo: item.srNo || idx + 1,
+      description: item.description,
+      hsnSacCode: item.hsnSacCode || '996719',
+      quantity: qty,
+      rate,
+      amount,
+      discount,
+      taxableValue,
+      gstAmount: lineGst,
+      subTotal,
+    };
+  });
+
+  const sumAmount = itemsWithCalculations.reduce((acc, it) => acc + it.amount, 0);
+  const sumDiscount = itemsWithCalculations.reduce((acc, it) => acc + it.discount, 0);
+  const taxableAmount = invoice.taxableAmount || itemsWithCalculations.reduce((acc, it) => acc + it.taxableValue, 0);
+  const cgstAmount = invoice.cgstAmount !== undefined ? invoice.cgstAmount : (isInterState ? 0 : Math.round(taxableAmount * (cgstRate / 100) * 100) / 100);
+  const sgstAmount = invoice.sgstAmount !== undefined ? invoice.sgstAmount : (isInterState ? 0 : Math.round(taxableAmount * (sgstRate / 100) * 100) / 100);
+  const igstAmount = invoice.igstAmount !== undefined ? invoice.igstAmount : (isInterState ? Math.round(taxableAmount * (igstRate / 100) * 100) / 100 : 0);
+  const totalGst = isInterState ? igstAmount : (cgstAmount + sgstAmount);
+  const grandTotal = invoice.grandTotal || (taxableAmount + totalGst);
+
+  const rawWords = invoice.amountInWords || numberToIndianWords(grandTotal);
+  let formattedWords = rawWords;
+  if (!formattedWords.toLowerCase().startsWith('inr') && !formattedWords.toLowerCase().startsWith('rs')) {
+    formattedWords = `INR ${formattedWords}`;
+  }
+  if (!formattedWords.toLowerCase().endsWith('only')) {
+    formattedWords = `${formattedWords} Only`;
+  }
+
+  const minTaxRows = 8;
+
+  const sheetInner = (
+    <div className="relative overflow-hidden w-full bg-white text-slate-900 font-sans border-2 border-[#0F294A] p-0 text-[10px] leading-tight min-h-[1040px] flex flex-col justify-between print:border-[#0F294A] print:p-0">
+      {/* Subtle Centered Official MSK Logo Watermark (Behind all content) */}
+      <InvoiceWatermark />
+
+      <div className="relative z-10 flex flex-col flex-1 justify-between space-y-0">
+        <div>
+          {/* ============================================================ */}
+          {/* 1. MASTER 3-COLUMN HEADER + "TAX INVOICE" STRIP */}
+          {/* ============================================================ */}
+          <StandardInvoiceHeader
+            settings={settings}
+            documentTitle={settings?.invoiceTitle || 'TAX INVOICE'}
+            qrDataUrl={qrDataUrl}
+          />
+
+          {/* ============================================================ */}
+          {/* 2. CUSTOMER DETAILS (LEFT) & DATE / INVOICE NO (RIGHT) */}
+          {/* ============================================================ */}
+          <div className="grid grid-cols-12 border-b-2 border-[#0F294A] text-[10px] bg-transparent">
+            {/* LEFT: TO, Customer Name, Address, GSTIN */}
+            <div className="col-span-7 p-3 border-r-2 border-[#0F294A] space-y-1 bg-transparent">
+              <p className="font-bold text-[#0F294A] uppercase text-[10px]">
+                TO,
+              </p>
+              <p className="font-bold text-slate-950 text-[11px] uppercase">
+                {invoice.party?.legalName || invoice.party?.tradeName || invoice.billToName || ''}
+              </p>
+              <p className="text-slate-700 text-[9.5px] leading-snug whitespace-pre-line uppercase">
+                {invoice.party?.billingAddress || invoice.party?.registeredAddress || invoice.billToAddress || ''}
+              </p>
+              {(invoice.party?.gstin || invoice.billToGstin) ? (
+                <p className="font-bold text-slate-950 pt-0.5 text-[10px]">
+                  GSTIN NO : <span className="font-mono">{invoice.party?.gstin || invoice.billToGstin}</span>
+                </p>
+              ) : null}
+            </div>
+
+            {/* RIGHT: DATE & INVOICE NO */}
+            <div className="col-span-5 p-3 flex flex-col justify-between text-[10.5px] bg-[#EEF3F8]/45">
+              <div className="flex items-center">
+                <span className="font-bold text-[#0F294A] w-28 uppercase">DATE</span>
+                <span className="font-bold text-slate-950">: {formatDate(invoice.invoiceDate)}</span>
+              </div>
+              <div className="flex items-center pt-2">
+                <span className="font-bold text-[#0F294A] w-28 uppercase">INVOICE NO</span>
+                <span className="font-mono font-bold text-[#DC2626]">: {invoice.invoiceNumber || ''}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* ============================================================ */}
+          {/* 3. EXPORTER NAME & SHIPPING BILL REFERENCE */}
+          {/* ============================================================ */}
+          <div className="grid grid-cols-12 border-b-2 border-[#0F294A] text-[10px] bg-[#EEF3F8]/60">
+            {/* Left: Exporter Name */}
+            <div className="col-span-7 px-3 py-1.5 border-r-2 border-[#0F294A] font-bold text-[#0F294A] uppercase truncate">
+              EXPORTER NAME : <span className="text-slate-950">{invoice.exporter?.name || invoice.exporterName || invoice.consigneeName || ''}</span>
+            </div>
+            {/* Right: Shipping Bill / Reference */}
+            <div className="col-span-5 px-3 py-1.5 font-bold text-slate-950 uppercase truncate">
+              {invoice.sbNumbers || invoice.shippingBillNo || invoice.job?.sbNumber || ''}
+            </div>
+          </div>
+        </div>
+
+        {/* ============================================================ */}
+        {/* 4. MAIN ITEMISED PARTICULARS TABLE (6 COLUMNS + RESERVED BLANK ROWS) */}
+        {/* ============================================================ */}
+        <div className="border-b-2 border-[#0F294A] overflow-hidden flex-1 bg-transparent">
+          <table className="w-full text-left border-collapse text-[9.5px] invoice-table-repeat">
+            <thead>
+              <tr className="bg-[#0F294A] text-white font-bold text-[8.5px] uppercase divide-x divide-[#1e3f6b] border-b-2 border-[#0F294A]">
+                <th className="py-2 px-1 text-center w-[7%]">SR. NO.</th>
+                <th className="py-2 px-2.5 w-[47%]">PARTICULARS</th>
+                <th className="py-2 px-1 text-center w-[12%]">HSN/SAC CODE</th>
+                <th className="py-2 px-1 text-center w-[7%]">QTY</th>
+                <th className="py-2 px-2 text-right w-[13%]">RATE</th>
+                <th className="py-2 px-2 text-right w-[14%]">AMOUNT</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-300">
+              {itemsWithCalculations.map((item, idx) => (
+                <tr key={idx} className={`divide-x divide-[#0F294A]/40 ${idx % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'}`}>
+                  <td className="py-2 px-1 text-center font-mono text-slate-800">{item.srNo}</td>
+                  <td className="py-2 px-2.5 font-bold text-slate-950 leading-snug whitespace-pre-wrap uppercase">
+                    {item.description}
+                  </td>
+                  <td className="py-2 px-1 text-center font-mono text-slate-800">{item.hsnSacCode}</td>
+                  <td className="py-2 px-1 text-center font-bold text-slate-900">{item.quantity}</td>
+                  <td className="py-2 px-2 text-right font-mono text-slate-900">{formatCurrency(item.rate)}</td>
+                  <td className="py-2 px-2 text-right font-mono font-bold text-slate-950">{formatCurrency(item.amount)}</td>
+                </tr>
+              ))}
+              {itemsWithCalculations.length < minTaxRows &&
+                Array.from({ length: minTaxRows - itemsWithCalculations.length }).map((_, padIdx) => {
+                  const rowIdx = itemsWithCalculations.length + padIdx;
+                  return (
+                    <tr key={`pad-${padIdx}`} className={`divide-x divide-[#0F294A]/40 ${rowIdx % 2 === 1 ? 'bg-[#EEF3F8]/35' : 'bg-transparent'}`}>
+                      <td className="py-2.5 px-1">&nbsp;</td>
+                      <td className="py-2.5 px-2.5">&nbsp;</td>
+                      <td className="py-2.5 px-1">&nbsp;</td>
+                      <td className="py-2.5 px-1">&nbsp;</td>
+                      <td className="py-2.5 px-2">&nbsp;</td>
+                      <td className="py-2.5 px-2">&nbsp;</td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="print-avoid-break">
+        {/* ============================================================ */}
+        {/* 5. TOTALS AND AMOUNT IN WORDS (BOTTOM OF TABLE) */}
+        {/* ============================================================ */}
+        <div className="grid grid-cols-12 border-b-2 border-[#0F294A] bg-transparent">
+          {/* Left: Total Amount in Words */}
+          <div className="col-span-7 p-3 border-r-2 border-[#0F294A] flex flex-col justify-end bg-transparent">
+            <div className="font-bold text-[#0F294A] text-[10px] uppercase leading-tight">
+              TOTAL AMOUNT IN WORDS: <span className="text-slate-950">{formattedWords}</span>
+            </div>
+          </div>
+
+          {/* Right: Sub Total, SGST, CGST, Grand Total */}
+          <div className="col-span-5 divide-y divide-slate-300 text-[10px] bg-transparent">
+            <div className="flex justify-between py-1.5 px-3">
+              <span className="font-bold text-slate-900 uppercase">SUB TOTAL</span>
+              <span className="font-mono font-bold text-slate-950">{formatCurrency(sumAmount || taxableAmount)}</span>
+            </div>
+            {isInterState ? (
+              <div className="flex justify-between py-1.5 px-3">
+                <span className="font-bold text-slate-800 uppercase">IGST {igstRate}%</span>
+                <span className="font-mono font-bold text-slate-950">{formatCurrency(igstAmount)}</span>
+              </div>
+            ) : (
+              <>
+                <div className="flex justify-between py-1.5 px-3">
+                  <span className="font-bold text-slate-800 uppercase">SGST {sgstRate}%</span>
+                  <span className="font-mono font-bold text-slate-950">{formatCurrency(sgstAmount)}</span>
+                </div>
+                <div className="flex justify-between py-1.5 px-3">
+                  <span className="font-bold text-slate-800 uppercase">CGST {cgstRate}%</span>
+                  <span className="font-mono font-bold text-slate-950">{formatCurrency(cgstAmount)}</span>
+                </div>
+              </>
+            )}
+            <div className="flex justify-between py-2 px-3 bg-[#EEF3F8]/80 font-black border-t-2 border-[#0F294A]">
+              <span className="uppercase text-[#0F294A] font-black">GRAND TOTAL</span>
+              <span className="font-mono font-black text-[#DC2626]">{formatCurrency(grandTotal)}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* ============================================================ */}
+        {/* 7. FOOTER — TERMS & CONDITIONS (LEFT) + BANK DETAILS (RIGHT) */}
+        {/* ============================================================ */}
+        <div className="grid grid-cols-12 border-b-2 border-[#0F294A] text-[9px] bg-transparent">
+          {/* LEFT: Terms & Conditions with 4th point */}
+          <div className="col-span-7 p-2.5 sm:p-3 border-r-2 border-[#0F294A] space-y-1.5 bg-transparent">
+            <h4 className="font-black text-[#0F294A] uppercase text-[9.5px]">Terms &amp; Conditions:</h4>
+            <ol className="list-decimal list-inside space-y-1 text-slate-700 text-[8.5px] leading-relaxed">
+              <li>Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.</li>
+              <li>All business is transacted subject to standard Freight Forwarders Association Conditions.</li>
+              <li>No claims for discrepancies will be entertained unless notified in writing within 7 days.</li>
+              <li className="font-semibold text-slate-900">Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.</li>
+            </ol>
+          </div>
+
+          {/* RIGHT: Bank Remittance Details */}
+          <div className="col-span-5 p-2.5 sm:p-3 bg-[#EEF3F8]/45 space-y-1.5">
+            <h4 className="font-black text-[#0F294A] uppercase text-[9.5px] pb-1 border-b border-slate-300/80">
+              Bank Remittance Details:
+            </h4>
+            <div className="grid grid-cols-3 gap-1 text-[8.5px]">
+              <span className="text-slate-500">Bank Name:</span>
+              <span className="col-span-2 font-bold text-slate-900">{settings?.bankName || 'ICICI Bank'}</span>
+              <span className="text-slate-500">A/C Name:</span>
+              <span className="col-span-2 font-bold text-slate-900">{settings?.bankAccountName || 'MSK LOGISTIC SOLUTION'}</span>
+              <span className="text-slate-500">A/C Number:</span>
+              <span className="col-span-2 font-mono font-bold text-slate-950">{settings?.bankAccountNo || '574005000006'}</span>
+              <span className="text-slate-500">IFSC Code:</span>
+              <span className="col-span-2 font-mono font-bold text-slate-900">{settings?.bankIfsc || 'ICIC0005740'}</span>
+              <span className="text-slate-500">Branch:</span>
+              <span className="col-span-2 text-slate-800">{settings?.bankBranch || 'Dronagiri Node (Nhava Sheva)'}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* ============================================================ */}
+        {/* 8. BOTTOM FOOTER BAR — DOCUMENT REF & AUTHORISED SIGNATORY */}
+        {/* ============================================================ */}
+        <div className="grid grid-cols-12 items-center p-2.5 sm:p-3 bg-transparent">
+          <div className="col-span-7 text-[8.5px] text-slate-600 space-y-1">
+            <p className="font-semibold text-[#0F294A]">
+              Document Verification Reference
+            </p>
+            <p className="text-[7.5px] font-mono text-slate-500">
+              Ref: {invoice.verificationToken ? invoice.verificationToken.slice(0, 16).toUpperCase() : (invoice.invoiceNumber || 'MSK-BILL')}
+            </p>
+            <p className="text-[7.5px] text-slate-500">
+              System-generated GST invoice. Scan top-right QR code to open PDF copy.
+            </p>
+          </div>
+          <div className="col-span-5 text-center space-y-1">
+            <p className="text-[9px] font-bold text-[#0F294A] uppercase">
+              For {settings?.companyName || MSK_COMPANY_NAME}
+            </p>
+            <div className="h-12 flex items-center justify-center">
+              {settings?.signatureUrl ? (
+                <img src={settings.signatureUrl} alt="Signature" className="h-10 object-contain" />
+              ) : (
+                <div className="w-32 border-b border-dashed border-slate-400 mt-6" />
+              )}
+            </div>
+            <p className="text-[8.5px] font-semibold text-slate-700">
+              Authorised Signatory
+            </p>
+          </div>
+        </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (displayMode === 'inline') {
+    return (
+      <div
+        ref={printContainerRef}
+        className="bg-white text-slate-900 border border-slate-300 shadow-sm rounded-xl w-full p-4 sm:p-6 text-[10px] leading-tight font-sans space-y-3"
+      >
+        {sheetInner}
+      </div>
+    );
+  }
 
   return (
-    <div className={isInline ? 'w-full max-w-5xl my-0 flex flex-col rounded-2xl overflow-hidden border border-slate-700 bg-slate-900 shadow-2xl print:border-none print:shadow-none print:w-full' : 'fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex justify-center p-0 sm:p-4 print:p-0 print:bg-white print:static'}>
-      <div className={isInline ? 'bg-slate-900 w-full flex flex-col overflow-hidden print:border-none print:shadow-none print:h-auto print:w-full' : 'bg-slate-900 border border-slate-700/80 rounded-none sm:rounded-2xl w-full max-w-5xl h-full sm:h-[94vh] flex flex-col shadow-2xl overflow-hidden print:border-none print:shadow-none print:h-auto print:w-full'}>
-        {/* Top Control Bar - Sticky & Responsive */}
+    <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex justify-center p-0 sm:p-4 print:p-0 print:bg-white print:static">
+      <div className="bg-slate-900 border border-slate-700/80 rounded-none sm:rounded-2xl w-full max-w-5xl h-full sm:h-[94vh] flex flex-col shadow-2xl overflow-hidden print:border-none print:shadow-none print:h-auto print:w-full">
+        {/* Top Control Bar */}
         <div className="bg-slate-900/95 border-b border-slate-800 px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 no-print sticky top-0 z-10 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-2 sm:gap-3">
-            <span className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-red-500/10 text-red-400 border border-red-500/20">
+            <span className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
               <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span>Tax Invoice</span>
             </span>
@@ -129,13 +424,21 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
             </span>
           </div>
 
-          {/* Quick Actions: Email, Download, Print, Close */}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              onClick={handleCopyVerifyUrl}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-colors cursor-pointer"
+              title="Copy QR Verification Link"
+            >
+              {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{copiedUrl ? 'Copied' : 'Copy Link'}</span>
+            </button>
+
             <button
               onClick={() => setIsEmailOpen(true)}
               className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
             >
-              <Mail className="w-3.5 h-3.5 text-red-400" />
+              <Mail className="w-3.5 h-3.5 text-blue-400" />
               <span className="hidden sm:inline">Email PDF</span>
               <span className="sm:hidden">Email</span>
             </button>
@@ -168,379 +471,15 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
           </div>
         </div>
 
-        {/* Scrollable Printable Document Container with Independent Horizontal & Vertical Scroll */}
+        {/* Scrollable Document Container */}
         <div className="flex-1 overflow-auto p-2 sm:p-6 md:p-8 flex justify-start sm:justify-center bg-slate-200/70 print:p-0 print:bg-white print:overflow-visible">
-          {/* A4 Sheet Following Exact Client Sample Invoice (Preserves true A4 layout on all mobile viewports) */}
-          <div className="bg-white border border-slate-400 shadow-xl print:shadow-none print:border-none p-6 sm:p-8 text-slate-900 text-[11px] leading-tight font-sans w-[820px] min-w-[760px] my-0 space-y-0 relative overflow-hidden print:w-full print:min-w-0" style={{ minHeight: '1080px' }}>
-            {/* Subtle Centered Official MSK Logo Watermark (Behind all content) */}
-            <InvoiceWatermark />
-        {/* 1. Top Header Box: ISO Logo, Company Heading, MSK Logo */}
-        <div className="border border-slate-800 grid grid-cols-12 items-center p-2 gap-2">
-          {/* ISO 9001:2015 Logo Box (Left) - Framed as in Image 3 */}
-          <div className="col-span-2 flex flex-col items-center justify-center border border-slate-300 rounded-xs p-1 h-20">
-            <img
-              src={isoLogoUrl}
-              alt="ISO 9001:2015 Certified Company"
-              className="h-12 w-auto object-contain"
-              onError={(e) => {
-                (e.target as HTMLElement).style.display = 'none';
-              }}
-            />
-            <span className="text-[8px] font-bold text-slate-800 mt-1 uppercase text-center leading-none">
-              ISO CERTIFIED 9001:2015
-            </span>
-          </div>
-
-          {/* Company Details (Center) */}
-          <div className="col-span-7 text-center space-y-0.5 px-2">
-            <h1 className="text-xl font-black tracking-tight text-slate-950 uppercase">
-              {companyName}
-            </h1>
-            <p className="text-[10px] text-slate-700 font-medium">
-              {address}, {city} {pincode}.
-            </p>
-            <p className="text-[10px] text-slate-900 font-bold">
-              TAN NO: {tan} &nbsp; PAN NO: {pan} &nbsp; GST NO: {gstin}
-            </p>
-            <p className="text-[10px] text-slate-700 font-medium">
-              Email id : {email} &nbsp; Mob No.{phone}
-            </p>
-          </div>
-
-          {/* MSK LOGISTIC SOLUTION Logo Box (Right) - Framed as in Image 3 */}
-          <div className="col-span-3 flex items-center justify-center border border-slate-300 rounded-xs p-1 h-20">
-            <img
-              src={mskLogoUrl}
-              alt="MSK LOGISTIC SOLUTION"
-              className="h-16 w-auto max-w-full object-contain"
-              onError={(e) => {
-                (e.target as HTMLElement).style.display = 'none';
-              }}
-            />
+          <div
+            ref={printContainerRef}
+            className="bg-white text-slate-900 shadow-xl rounded-none w-[794px] min-w-[760px] p-4 sm:p-5 text-[10px] leading-tight font-sans print:shadow-none print:border-none print:p-0 print:max-w-none print:w-full print:min-w-0 my-0 space-y-0"
+          >
+            {sheetInner}
           </div>
         </div>
-
-        {/* 2. Banner: TAX INVOICE (EXPORT STUFFING CONTAINER) */}
-        <div className="bg-[#1f2937] text-white text-center py-1 font-bold text-xs tracking-wider border-x border-b border-slate-800 uppercase">
-          {invoiceTitle}
-        </div>
-
-        {/* 3. Invoice No & Date */}
-        <div className="flex justify-between items-center px-3 py-1 border-x border-b border-slate-800 font-bold text-xs bg-slate-50/50">
-          <div>
-            Invoice No: <span className="font-mono text-slate-950">{invoice.invoiceNumber}</span>
-          </div>
-          <div>
-            Invoice Date: <span className="text-slate-950">{formatDate(invoice.invoiceDate)}</span>
-          </div>
-        </div>
-
-        {/* 4. Details of Receiver & Consignee */}
-        <div className="grid grid-cols-2 border-x border-b border-slate-800 text-[10.5px]">
-          {/* Receiver / Billed To */}
-          <div className="border-r border-slate-800">
-            <div className="bg-slate-200 py-1 px-2 font-bold text-center border-b border-slate-800 text-[11px]">
-              Details of Receiver / Billed to
-            </div>
-            <div className="p-2 space-y-1">
-              <div className="flex">
-                <span className="w-16 font-bold shrink-0">Name:</span>
-                <span className="font-semibold text-slate-950">{invoice.billToName}</span>
-              </div>
-              <div className="flex">
-                <span className="w-16 font-bold shrink-0">Address:</span>
-                <span className="text-slate-700">{invoice.billToAddress}</span>
-              </div>
-              <div className="flex">
-                <span className="w-16 font-bold shrink-0">GSTIN:</span>
-                <span className="font-mono font-bold text-slate-900">{invoice.billToGstin}</span>
-              </div>
-              <div className="flex justify-between">
-                <div>
-                  <span className="font-bold">State: </span>
-                  <span>{invoice.billToState}</span>
-                </div>
-                <div className="pr-4">
-                  <span className="font-bold">State Code: </span>
-                  <span className="font-mono">{invoice.billToStateCode}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Consignee / Shipped To */}
-          <div>
-            <div className="bg-slate-200 py-1 px-2 font-bold text-center border-b border-slate-800 text-[11px]">
-              Details of Consignee / Shipped to
-            </div>
-            <div className="p-2 space-y-1">
-              <div className="flex">
-                <span className="w-16 font-bold shrink-0">Name:</span>
-                <span className="text-slate-900 font-medium">{invoice.consigneeName || invoice.exporter?.name || '-'}</span>
-              </div>
-              <div className="flex">
-                <span className="w-16 font-bold shrink-0">Address:</span>
-                <span className="text-slate-700">{invoice.consigneeAddress || invoice.exporter?.address || '-'}</span>
-              </div>
-              <div className="flex">
-                <span className="w-16 font-bold shrink-0">GSTIN:</span>
-                <span className="font-mono text-slate-700">{invoice.exporter?.gstin || '-'}</span>
-              </div>
-              <div className="flex">
-                <span className="w-16 font-bold shrink-0">State:</span>
-                <span className="text-slate-700">{invoice.exporter?.state || '-'}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* 5. Exporter Name & S/Bill No */}
-        <div className="grid grid-cols-2 border-x border-b border-slate-800 font-bold text-[10.5px]">
-          <div className="p-1 px-2 border-r border-slate-800 flex items-center">
-            <span className="shrink-0">EXPORTER NAME :&nbsp;</span>
-            <span className="font-semibold text-slate-950 truncate">
-              {invoice.exporter?.name || invoice.consigneeName || '-'}
-            </span>
-          </div>
-          <div className="p-1 px-2 flex items-center">
-            <span className="shrink-0">S/BILL NO :&nbsp;</span>
-            <span className="font-mono font-semibold text-slate-950 truncate">
-              {invoice.sbNumbers || '-'}
-            </span>
-          </div>
-        </div>
-
-        {/* 6. Container Details Table (Exact 9 Columns from Image 3) */}
-        <div className="border-x border-b border-slate-800 bg-white">
-          <table className="w-full text-[9px] text-center border-collapse table-fixed">
-            <colgroup>
-              <col style={{ width: '5%' }} />
-              <col style={{ width: '16%' }} />
-              <col style={{ width: '8%' }} />
-              <col style={{ width: '7%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '13%' }} />
-              <col style={{ width: '13%' }} />
-              <col style={{ width: '14%' }} />
-            </colgroup>
-            <thead className="bg-slate-200 text-slate-900 font-bold border-b border-slate-800 text-[8px] uppercase tracking-tight leading-tight">
-              <tr className="divide-x divide-slate-800">
-                <th className="py-1.5 px-0.5">SR NO</th>
-                <th className="py-1.5 px-1">CONTAINER NO</th>
-                <th className="py-1.5 px-0.5">SIZE</th>
-                <th className="py-1.5 px-0.5">TYPE</th>
-                <th className="py-1.5 px-0.5 whitespace-normal">EMPTY GROUND<br/>(DAYS)</th>
-                <th className="py-1.5 px-0.5 whitespace-normal">LOADED GROUND<br/>DAYS</th>
-                <th className="py-1.5 px-1 whitespace-normal">H &amp; T<br/>CHARGES</th>
-                <th className="py-1.5 px-1 whitespace-normal">LOGISTICS<br/>CHARGES</th>
-                <th className="py-1.5 px-1 whitespace-normal">EMPTY<br/>TRANSPORTATION</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-300">
-              {invoice.containers && invoice.containers.length > 0 ? (
-                invoice.containers.map((c: any, i: number) => (
-                  <tr key={i} className="hover:bg-slate-50 divide-x divide-slate-800 text-[9px]">
-                    <td className="py-1 px-0.5 font-mono text-center">{i + 1}</td>
-                    <td className="py-1 px-1 font-mono font-bold text-slate-950 truncate text-center" title={c.containerNumber}>
-                      {c.containerNumber}
-                    </td>
-                    <td className="py-1 px-0.5 text-center">{c.size || '40 FT HC'}</td>
-                    <td className="py-1 px-0.5 text-center">{c.type || 'DRY'}</td>
-                    <td className="py-1 px-0.5 font-mono text-center">{c.emptyGroundDays ?? '-'}</td>
-                    <td className="py-1 px-0.5 font-mono text-center">{c.loadedGroundDays ?? '-'}</td>
-                    <td className="py-1 px-1.5 text-right font-mono">
-                      {c.htCharges > 0 ? formatCurr(c.htCharges) : '-'}
-                    </td>
-                    <td className="py-1 px-1.5 text-right font-mono">
-                      {c.logisticsCharges > 0 ? formatCurr(c.logisticsCharges) : '-'}
-                    </td>
-                    <td className="py-1 px-1.5 text-right font-mono">
-                      {c.emptyTransportCharges > 0 ? formatCurr(c.emptyTransportCharges) : '-'}
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr className="divide-x divide-slate-800 text-[9px]">
-                  <td className="py-1 px-0.5 font-mono text-center">1</td>
-                  <td className="py-1 px-1 font-mono font-bold text-slate-950 text-center">TGBU3802319</td>
-                  <td className="py-1 px-0.5 text-center">40 FT HC</td>
-                  <td className="py-1 px-0.5 text-center">DRY</td>
-                  <td className="py-1 px-0.5 font-mono text-center">3</td>
-                  <td className="py-1 px-0.5 font-mono text-center">2</td>
-                  <td className="py-1 px-1.5 text-right font-mono">-</td>
-                  <td className="py-1 px-1.5 text-right font-mono">-</td>
-                  <td className="py-1 px-1.5 text-right font-mono">-</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Section Divider Bar between Container Operational Details and Line Item Charges */}
-        <div className="h-2 bg-slate-100 border-x border-b border-slate-800 print:h-1.5" />
-
-        {/* 7. Charges & Itemized Table (Exact 7 Columns from Image 3) */}
-        <div className="border-x border-b border-slate-800 bg-white">
-          <table className="w-full text-[9.5px] border-collapse table-fixed">
-            <colgroup>
-              <col style={{ width: '5%' }} />
-              <col style={{ width: '43%' }} />
-              <col style={{ width: '10%' }} />
-              <col style={{ width: '6%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '12%' }} />
-            </colgroup>
-            <thead className="bg-slate-200 text-slate-900 font-bold border-b border-slate-800 text-center text-[9px] uppercase tracking-tight leading-tight">
-              <tr className="divide-x divide-slate-800">
-                <th className="py-1.5 px-0.5">Sr</th>
-                <th className="py-1.5 px-2 text-left">Description</th>
-                <th className="py-1.5 px-1">HSN/SAC</th>
-                <th className="py-1.5 px-0.5">Qty</th>
-                <th className="py-1.5 px-1.5 text-right">Rate ({currSymbol})</th>
-                <th className="py-1.5 px-1.5 text-right">Amount ({currSymbol})</th>
-                <th className="py-1.5 px-1.5 text-right">Taxable ({currSymbol})</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-300">
-              {invoice.items?.map((item, idx) => {
-                const lineQty = Number(item.quantity || 1);
-                const lineRate = Number(item.rate || 0);
-                const lineAmt = item.amount !== undefined ? Number(item.amount) : lineQty * lineRate;
-                const lineTaxable = item.taxableValue !== undefined ? Number(item.taxableValue) : Math.max(0, lineAmt - Number(item.discount || 0));
-
-                return (
-                  <tr key={idx} className="hover:bg-slate-50 divide-x divide-slate-800 text-[9.5px]">
-                    <td className="py-1.5 px-0.5 text-center font-mono">{item.srNo || idx + 1}</td>
-                    <td className="py-1.5 px-2 text-left font-bold text-slate-900 leading-snug break-words">
-                      {item.description}
-                    </td>
-                    <td className="py-1.5 px-1 text-center font-mono">{item.hsnSacCode || '-'}</td>
-                    <td className="py-1.5 px-0.5 text-center font-mono">{lineQty}</td>
-                    <td className="py-1.5 px-1.5 text-right font-mono">{formatCurr(lineRate)}</td>
-                    <td className="py-1.5 px-1.5 text-right font-mono">{formatCurr(lineAmt)}</td>
-                    <td className="py-1.5 px-1.5 text-right font-mono font-bold text-slate-950">
-                      {formatCurr(lineTaxable)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        {/* 8. Bottom Summary & Banking Details Section (Exact Match to Image 3) */}
-        <div className="grid grid-cols-12 border-x border-b border-slate-800 text-[10.5px]">
-          {/* Left Side: Amount in Words & Banking Details */}
-          <div className="col-span-7 border-r border-slate-800 p-2.5 space-y-2">
-            <div>
-              <p className="font-bold text-slate-800 text-[10px]">Total invoice amount in words:</p>
-              <p className="font-bold text-slate-950 uppercase mt-0.5 leading-snug">
-                {wordsText}
-              </p>
-            </div>
-
-            <div className="border-t border-slate-300 pt-1.5 flex items-start justify-between gap-2 text-[10px]">
-              <div className="flex-1 space-y-0.5">
-                <p className="font-black text-slate-900 uppercase tracking-wide">
-                  OUR BANKING DETAILS:
-                </p>
-                <div className="grid grid-cols-12 gap-0.5">
-                  <span className="col-span-4 text-slate-700">Company name :</span>
-                  <span className="col-span-8 font-bold text-slate-900">{bankAccountName}</span>
-
-                  <span className="col-span-4 text-slate-700">A/C Number :</span>
-                  <span className="col-span-8 font-mono font-bold text-slate-900">{bankAccountNo}</span>
-
-                  <span className="col-span-4 text-slate-700">Bank Name :</span>
-                  <span className="col-span-8 font-bold text-slate-900">{bankName}</span>
-
-                  <span className="col-span-4 text-slate-700">Branch Name :</span>
-                  <span className="col-span-8 text-slate-800">{bankBranch}</span>
-
-                  <span className="col-span-4 text-slate-700">IFSC Code :</span>
-                  <span className="col-span-8 font-mono font-bold text-slate-900">{bankIfsc}</span>
-                </div>
-              </div>
-
-              {/* Scan to Verify QR Box */}
-              <div className="shrink-0 flex flex-col items-center justify-center p-1.5 bg-slate-50 border border-slate-300 rounded text-center w-24">
-                <span className="text-[7.5px] font-bold text-slate-700 uppercase tracking-tight mb-0.5 leading-tight">
-                  Scan to Open Bill
-                </span>
-                {qrDataUrl ? (
-                  <img src={qrDataUrl} alt="Verify QR" className="w-16 h-16 object-contain" />
-                ) : (
-                  <div className="w-16 h-16 bg-slate-200 animate-pulse rounded" />
-                )}
-                <span className="text-[6.5px] font-mono text-slate-500 mt-0.5">
-                  Ref: {invoice.verificationToken ? invoice.verificationToken.slice(0, 8).toUpperCase() : 'VERIFIED'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Side: Tax Totals & Signatory (Exact Match to Image 3) */}
-          <div className="col-span-5 flex flex-col justify-between">
-            {/* Calculation Totals */}
-            <div className="divide-y divide-slate-300 text-[10.5px]">
-              <div className="flex justify-between p-1 px-3">
-                <span className="text-slate-700">Total Before Tax:</span>
-                <span className="font-mono font-bold text-slate-900">{currSymbol} {formatCurr(invoice.taxableAmount)}</span>
-              </div>
-
-              {invoice.isInterState ? (
-                <div className="flex justify-between p-1 px-3 text-[#7c3aed]">
-                  <span>Add: IGST ({invoice.igstRate || 18}%):</span>
-                  <span className="font-mono font-bold">{currSymbol} {formatCurr(invoice.igstAmount)}</span>
-                </div>
-              ) : (
-                <>
-                  <div className="flex justify-between p-1 px-3 text-[#7c3aed]">
-                    <span>Add: CGST ({invoice.cgstRate || 9}%):</span>
-                    <span className="font-mono font-bold">{currSymbol} {formatCurr(invoice.cgstAmount)}</span>
-                  </div>
-                  <div className="flex justify-between p-1 px-3 text-[#7c3aed]">
-                    <span>Add: SGST ({invoice.sgstRate || 9}%):</span>
-                    <span className="font-mono font-bold">{currSymbol} {formatCurr(invoice.sgstAmount)}</span>
-                  </div>
-                </>
-              )}
-
-              {/* TOTAL AFTER TAX (Bold Red Highlight matching Image 3) */}
-              <div className="flex justify-between p-1.5 px-3 font-black text-xs border-t border-slate-400">
-                <span className="uppercase text-slate-900">TOTAL AFTER TAX:</span>
-                <span className="font-mono text-sm text-[#dc2626]">{currSymbol} {formatCurr(invoice.grandTotal)}</span>
-              </div>
-            </div>
-
-            {/* Signature Box */}
-            <div className="p-2 text-center border-t border-slate-300 space-y-1 mt-auto">
-              <p className="font-black text-slate-900 uppercase tracking-tight text-xs">
-                {companyName}
-              </p>
-              
-              <div className="h-10 flex items-center justify-center">
-                {signatureUrl ? (
-                  <img
-                    src={signatureUrl}
-                    alt="Authorized Signature"
-                    className="max-h-10 max-w-full object-contain"
-                  />
-                ) : (
-                  <div className="h-6"></div>
-                )}
-              </div>
-
-              <p className="text-slate-600 text-[10px]">
-                Authorized Signatory
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-      </div>
       </div>
 
       {/* Email Modal */}

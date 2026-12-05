@@ -9,9 +9,9 @@ export declare class PDFService {
      */
     static generateInvoicePDF(invoiceOrId: string | any, providedSettings?: any, options?: PDFGenerationOptions): Promise<Buffer>;
     /**
-     * Generate A4 Credit Note PDF buffer with QR verification code
-     * Exactly matching the Credit Note layout format
+     * Generate conventional Common Tax Invoice PDF buffer with unified 3-col header & watermark
      */
+    static generateTaxInvoicePDF(invoice: any, settings: any): Promise<Buffer>;
     static generateCreditNotePDF(invoice: any, settings: any): Promise<Buffer>;
     /**
      * Generate A4 Empty Container Bill PDF buffer
@@ -25,9 +25,6 @@ export declare class PDFService {
      * Exactly matching the uploaded Reference Images 1 & 2 layout format
      */
     static generateHtBillPDF(invoice: any, settings: any): Promise<Buffer>;
-    /**
-     * Dedicated PDF Generator for Forwarding Bill matching the Excel Container Billing Format
-     * (Professional_Container_Billing_Format-2.xlsx)
-     */
     static generateForwardingBillPDF(invoice: any, settings: any): Promise<Buffer>;
+    static generateClearanceBillPDF(invoice: any, settings: any): Promise<Buffer>;
 }

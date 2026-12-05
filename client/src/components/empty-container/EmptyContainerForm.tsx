@@ -19,9 +19,12 @@ import {
   Layers,
   ShieldCheck,
   RefreshCw,
+  Mail,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { Invoice, Party, Job, Container, CONTAINER_SIZES, CONTAINER_TYPES } from '../../types/index';
+import { MSK_COMPANY_NAME, MSK_REGISTERED_OFFICE_ADDRESS } from '../../constants/company';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
 
 interface EmptyContainerFormProps {
@@ -29,6 +32,7 @@ interface EmptyContainerFormProps {
   onClose: () => void;
   onSuccess: (savedInvoice: Invoice) => void;
   initialParty?: Partial<Party> | null;
+  initialInvoice?: Invoice | null;
 }
 
 interface ContainerRow {
@@ -36,9 +40,8 @@ interface ContainerRow {
   containerNumber: string;
   size: string;
   type: string;
-  gateInDate: string;
-  gateOutDate: string;
-  freeDays: number;
+  emptyInCfs: string;
+  emptyOutSfs: string;
 }
 
 interface ChargeRow {
@@ -49,13 +52,12 @@ interface ChargeRow {
   rate: number;
   quantity: number;
   amount: number;
-  isStorageCharge?: boolean;
 }
 
 const PRESET_CHARGES = [
   { label: 'Transportation', description: 'Transportation Charges (From CFS to To CFS)', hsnSacCode: '996519', defaultRate: 4500, linkToContainers: true },
   { label: 'Lift-On (LoLo)', description: 'Empty Container Lift-On (LoLo) Fees', hsnSacCode: '996719', defaultRate: 1500, linkToContainers: true },
-  { label: 'Storage', description: 'Empty Depot Ground Storage Charges', hsnSacCode: '996711', defaultRate: 450, isStorageCharge: true },
+  { label: 'Storage', description: 'Empty Depot Ground Storage Charges', hsnSacCode: '996711', defaultRate: 450, linkToContainers: true },
   { label: 'Haulage', description: 'Empty Container Terminal Drayage & Haulage', hsnSacCode: '996511', defaultRate: 3800, linkToContainers: true },
   { label: 'Survey / Cleaning', description: 'Terminal Survey & Cleaning Charges', hsnSacCode: '996713', defaultRate: 850, linkToContainers: true },
 ];
@@ -65,12 +67,17 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
   onClose,
   onSuccess,
   initialParty,
+  initialInvoice,
 }) => {
   // Master Data
   const [parties, setParties] = useState<Party[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loadingMasters, setLoadingMasters] = useState(false);
   const [settings, setSettings] = useState<any>(null);
+  const { submittingRef, createdInvoiceIdRef, getSubmissionKey, markSaved } = useInvoiceSubmissionGuard(
+    isOpen,
+    initialInvoice?.id
+  );
 
   // Form Basic Info
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -84,72 +91,47 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
   const [billToGstin, setBillToGstin] = useState('');
   const [billToState, setBillToState] = useState('Maharashtra');
   const [billToStateCode, setBillToStateCode] = useState('27');
+  const [billToEmail, setBillToEmail] = useState('');
+  const [isEditingPartyEmail, setIsEditingPartyEmail] = useState(false);
+  const [tempPartyEmail, setTempPartyEmail] = useState('');
+  const [savingPartyEmail, setSavingPartyEmail] = useState(false);
 
   // Supplier / Depot Details
-  const [depotName, setDepotName] = useState('MSK Nhava Sheva CFS & Empty Depot');
-  const [depotAddress, setDepotAddress] = useState('OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614.');
+  const [depotName, setDepotName] = useState(MSK_COMPANY_NAME);
+  const [depotAddress, setDepotAddress] = useState(MSK_REGISTERED_OFFICE_ADDRESS);
   const [depotState, setDepotState] = useState('Maharashtra');
   const [depotStateCode, setDepotStateCode] = useState('27');
 
   // Manual CFS & Transport Reference
-  const [fromCfs, setFromCfs] = useState('MSK Nhava Sheva CFS');
-  const [toCfs, setToCfs] = useState('Speedway CFS / Port Terminal');
-  const [transporterName, setTransporterName] = useState('Shri Mahalakshmi Logistics');
-  const [vehicleNumber, setVehicleNumber] = useState('MH-46-AR-8812');
-  const [eirReceipt, setEirReceipt] = useState('EIR-48190');
+  const [fromCfs, setFromCfs] = useState('');
+  const [toCfs, setToCfs] = useState('');
+  const [transporterName, setTransporterName] = useState('');
+  const [vehicleNumber, setVehicleNumber] = useState('');
+  const [eirReceipt, setEirReceipt] = useState('');
   const [selectedJobId, setSelectedJobId] = useState<string>('');
 
-  // Section 1: Container Rows
+  // Section 1: Container Rows (6-column customer-facing table: Sr. No., Container No., Size, Type, EMPTY IN CFS, EMPTY OUT SFS)
   const [containers, setContainers] = useState<ContainerRow[]>([
     {
       id: 'c-1',
-      containerNumber: 'MSCU4810294',
+      containerNumber: '',
       size: '40 FT',
       type: 'HC',
-      gateInDate: '2026-10-12',
-      gateOutDate: '2026-10-24',
-      freeDays: 3,
-    },
-    {
-      id: 'c-2',
-      containerNumber: 'MSCU9182740',
-      size: '40 FT',
-      type: 'HC',
-      gateInDate: '2026-10-12',
-      gateOutDate: '2026-10-24',
-      freeDays: 3,
+      emptyInCfs: '',
+      emptyOutSfs: '',
     },
   ]);
 
-  // Section 2: Charge Items
+  // Section 2: Charge Items (start clean editable row)
   const [charges, setCharges] = useState<ChargeRow[]>([
     {
       id: 'ch-1',
       srNo: 1,
-      description: 'Empty Container Lift-On (LoLo) Fees',
+      description: '',
       hsnSacCode: '996719',
-      rate: 1500,
-      quantity: 2,
-      amount: 3000,
-    },
-    {
-      id: 'ch-2',
-      srNo: 2,
-      description: 'Empty Depot Ground Storage Charges (Total 18 Chargeable Days)',
-      hsnSacCode: '996711',
-      rate: 450,
-      quantity: 18,
-      amount: 8100,
-      isStorageCharge: true,
-    },
-    {
-      id: 'ch-3',
-      srNo: 3,
-      description: 'Terminal Survey & Cleaning Charges',
-      hsnSacCode: '996713',
-      rate: 850,
-      quantity: 2,
-      amount: 1700,
+      rate: 0,
+      quantity: 1,
+      amount: 0,
     },
   ]);
 
@@ -161,10 +143,112 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Load masters on mount
+  // Load masters and restore invoice when reopening/editing
   useEffect(() => {
     if (!isOpen) return;
     setLoadingMasters(true);
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    if (initialInvoice) {
+      if (initialInvoice.invoiceNumber) setInvoiceNumber(initialInvoice.invoiceNumber);
+      if (initialInvoice.invoiceDate) {
+        setInvoiceDate(new Date(initialInvoice.invoiceDate).toISOString().split('T')[0]);
+      }
+      if (initialInvoice.currency) setCurrency(initialInvoice.currency as any);
+      if (initialInvoice.partyId) setPartyId(initialInvoice.partyId);
+      if (initialInvoice.billToName) setBillToName(initialInvoice.billToName);
+      if (initialInvoice.billToAddress) setBillToAddress(initialInvoice.billToAddress);
+      if (initialInvoice.billToGstin) setBillToGstin(initialInvoice.billToGstin);
+      if (initialInvoice.billToState) setBillToState(initialInvoice.billToState);
+      if (initialInvoice.billToStateCode) setBillToStateCode(initialInvoice.billToStateCode);
+      setIsInterState(Boolean(initialInvoice.isInterState || (initialInvoice.igstAmount && initialInvoice.igstAmount > 0)));
+      const gstFromInv = initialInvoice.isInterState
+        ? (initialInvoice.igstRate ?? 18)
+        : ((initialInvoice.cgstRate ?? 9) + (initialInvoice.sgstRate ?? 9));
+      setTaxRate(gstFromInv || 18);
+
+      const notes = initialInvoice.notes || '';
+      const parsedFromCfs = (initialInvoice as any).fromCfs || initialInvoice.portOfLoading || notes.match(/From CFS:\s*([^|\n\[]+)/)?.[1]?.trim() || '';
+      const parsedToCfs = (initialInvoice as any).toCfs || initialInvoice.portOfDischarge || notes.match(/To CFS:\s*([^|\n\[]+)/)?.[1]?.trim() || '';
+      const parsedTransporter = notes.match(/Transporter:\s*([^|\n\[]+)/)?.[1]?.trim() || initialInvoice.sbNumbers || '';
+      const parsedVehicle = notes.match(/Vehicle:\s*([^|\n\[]+)/)?.[1]?.trim() || initialInvoice.consigneeName || '';
+      const parsedEir = notes.match(/EIR:\s*([^|\n\[]+)/)?.[1]?.trim() || '';
+
+      setFromCfs(parsedFromCfs);
+      setToCfs(parsedToCfs);
+      setTransporterName(parsedTransporter);
+      setVehicleNumber(parsedVehicle);
+      setEirReceipt(parsedEir);
+      if (initialInvoice.jobId) setSelectedJobId(initialInvoice.jobId);
+
+      if (Array.isArray(initialInvoice.containers) && initialInvoice.containers.length > 0) {
+        setContainers(
+          initialInvoice.containers.map((c: any, idx: number) => ({
+            id: c.id || `c-${idx + 1}`,
+            containerNumber: c.containerNumber || '',
+            size: c.size || '40 FT',
+            type: c.type || 'HC',
+            emptyInCfs: c.emptyInCfs || c.fromCfs || parsedFromCfs || '',
+            emptyOutSfs: c.emptyOutSfs || c.emptyOutCfs || c.toCfs || parsedToCfs || '',
+          }))
+        );
+      } else {
+        setContainers([{ id: 'c-1', containerNumber: '', size: '40 FT', type: 'HC', emptyInCfs: '', emptyOutSfs: '' }]);
+      }
+
+      if (Array.isArray(initialInvoice.items) && initialInvoice.items.length > 0) {
+        setCharges(
+          initialInvoice.items.map((it: any, idx: number) => ({
+            id: it.id || `ch-${idx + 1}`,
+            srNo: it.srNo || idx + 1,
+            description: it.description || '',
+            hsnSacCode: it.hsnSacCode || '996719',
+            rate: Number(it.rate || 0),
+            quantity: Number(it.quantity || 1),
+            amount: Number(it.taxableValue ?? it.amount ?? (Number(it.rate || 0) * Number(it.quantity || 1))),
+          }))
+        );
+      }
+    } else {
+      setInvoiceDate(todayStr);
+      setFromCfs('');
+      setToCfs('');
+      setTransporterName('');
+      setVehicleNumber('');
+      setEirReceipt('');
+      setSelectedJobId('');
+      setErrorMsg(null);
+      setContainers([
+        {
+          id: 'c-1',
+          containerNumber: '',
+          size: '40 FT',
+          type: 'HC',
+          emptyInCfs: '',
+          emptyOutSfs: '',
+        },
+      ]);
+      setCharges([
+        {
+          id: 'ch-1',
+          srNo: 1,
+          description: '',
+          hsnSacCode: '996719',
+          rate: 0,
+          quantity: 1,
+          amount: 0,
+        },
+      ]);
+      api.getNextInvoiceNumber('EMPTY_CONTAINER', todayStr)
+        .then((res) => setInvoiceNumber(res.nextInvoiceNumber))
+        .catch(() => {
+          const now = new Date();
+          const year = now.getFullYear();
+          const nextYear = String(year + 1).slice(-2);
+          setInvoiceNumber(`MSK/EC/${year}-${nextYear}/0001`);
+        });
+    }
+
     Promise.all([
       api.getParties().catch(() => []),
       api.getJobs().catch(() => []),
@@ -175,28 +259,18 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
         setJobs(jobsData);
         if (settingsData) setSettings(settingsData);
 
-        // Fetch next sequential EC invoice number if not set
-        if (!invoiceNumber) {
-          api.getNextInvoiceNumber('EMPTY_CONTAINER', invoiceDate)
-            .then((res) => setInvoiceNumber(res.nextInvoiceNumber))
-            .catch(() => {
-              const now = new Date();
-              const year = now.getFullYear();
-              const nextYear = String(year + 1).slice(-2);
-              setInvoiceNumber(`MSK/EC/${year}-${nextYear}/0001`);
-            });
-        }
-
-        // Apply initial party if provided
-        if (initialParty && initialParty.id) {
-          const match = partiesData.find((p: Party) => p.id === initialParty.id);
-          if (match) applyParty(match);
-        } else if (partiesData.length > 0 && !partyId) {
-          applyParty(partiesData[0]);
+        if (!initialInvoice) {
+          // Apply initial party if provided
+          if (initialParty && initialParty.id) {
+            const match = partiesData.find((p: Party) => p.id === initialParty.id);
+            if (match) applyParty(match);
+          } else if (partiesData.length > 0 && !partyId) {
+            applyParty(partiesData[0]);
+          }
         }
       })
       .finally(() => setLoadingMasters(false));
-  }, [isOpen]);
+  }, [isOpen, initialInvoice]);
 
   const applyParty = (p: Party) => {
     setPartyId(p.id);
@@ -206,10 +280,32 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
     setBillToState(p.state || 'Maharashtra');
     const sCode = p.stateCode || (p.state?.toLowerCase().includes('maharashtra') ? '27' : '29');
     setBillToStateCode(sCode);
+    setBillToEmail(p.email || '');
+    setIsEditingPartyEmail(false);
 
     // Auto determine inter-state
     const isInter = sCode !== '27' && !p.state?.toLowerCase().includes('maharashtra');
     setIsInterState(isInter);
+  };
+
+  const handleSavePartyEmail = async () => {
+    if (!partyId || !tempPartyEmail.trim()) return;
+    const re = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+    if (!re.test(tempPartyEmail.trim())) {
+      alert('Please enter a valid email address.');
+      return;
+    }
+    setSavingPartyEmail(true);
+    try {
+      const updated = await api.updateParty(partyId, { email: tempPartyEmail.trim() });
+      setBillToEmail(updated.email || '');
+      setParties((prev) => prev.map((p) => (p.id === updated.id ? { ...p, email: updated.email } : p)));
+      setIsEditingPartyEmail(false);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update party email');
+    } finally {
+      setSavingPartyEmail(false);
+    }
   };
 
   const handlePartySelect = (id: string) => {
@@ -229,60 +325,9 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
     }
   };
 
-  // Helper date calculation
-  const calculateDays = (d1: string, d2: string) => {
-    if (!d1 || !d2) return 0;
-    const dt1 = new Date(d1).getTime();
-    const dt2 = new Date(d2).getTime();
-    if (isNaN(dt1) || isNaN(dt2) || dt2 < dt1) return 0;
-    return Math.max(0, Math.round((dt2 - dt1) / (1000 * 3600 * 24)));
-  };
-
-  // Compute container days breakdown
-  const containerCalculations = containers.map((c) => {
-    const storageDays = calculateDays(c.gateInDate, c.gateOutDate);
-    const freeDays = c.freeDays || 3;
-    const chargeableDays = Math.max(0, storageDays - freeDays);
-    return {
-      id: c.id,
-      storageDays,
-      freeDays,
-      chargeableDays,
-    };
-  });
-
-  const totalStorageDays = containerCalculations.reduce((sum, item) => sum + item.storageDays, 0);
-  const totalChargeableDays = containerCalculations.reduce((sum, item) => sum + item.chargeableDays, 0);
-
-  // Sync chargeable storage days to the storage charge row
-  const syncStorageDaysToCharges = () => {
-    setCharges((prev) =>
-      prev.map((ch) => {
-        if (ch.isStorageCharge || ch.description.toLowerCase().includes('storage')) {
-          const qty = totalChargeableDays;
-          return {
-            ...ch,
-            quantity: qty,
-            amount: ch.rate * qty,
-            description: `Empty Depot Ground Storage Charges (Total ${qty} Chargeable Days)`,
-          };
-        }
-        if (ch.description.toLowerCase().includes('lift-on') || ch.description.toLowerCase().includes('survey')) {
-          const qty = containers.length;
-          return {
-            ...ch,
-            quantity: qty,
-            amount: ch.rate * qty,
-          };
-        }
-        return ch;
-      })
-    );
-  };
-
-  // Container row handlers
+  // Container row handlers (6-column customer-facing table: Sr. No., Container No., Size, Type, EMPTY IN CFS, EMPTY OUT SFS)
   const addContainerRow = () => {
-    const newId = `c-${Date.now()}`;
+    const newId = `c-${Date.now()}-${containers.length + 1}`;
     setContainers((prev) => [
       ...prev,
       {
@@ -290,18 +335,13 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
         containerNumber: '',
         size: '40 FT',
         type: 'HC',
-        gateInDate: invoiceDate,
-        gateOutDate: invoiceDate,
-        freeDays: 3,
+        emptyInCfs: fromCfs || '',
+        emptyOutSfs: toCfs || '',
       },
     ]);
   };
 
   const removeContainerRow = (id: string) => {
-    if (containers.length <= 1) {
-      alert('At least one container row is required.');
-      return;
-    }
     setContainers((prev) => prev.filter((c) => c.id !== id));
   };
 
@@ -315,15 +355,16 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
   const addChargeRow = (preset?: any) => {
     const newId = `ch-${Date.now()}`;
     const nextSr = charges.length + 1;
+    const qty = preset?.linkToContainers ? Math.max(1, containers.length) : 1;
+    const rate = preset ? preset.defaultRate : 1000;
     const newCharge: ChargeRow = {
       id: newId,
       srNo: nextSr,
       description: preset ? preset.description : 'Custom Depot Handling Charge',
       hsnSacCode: preset ? preset.hsnSacCode : '996719',
-      rate: preset ? preset.defaultRate : 1000,
-      quantity: preset?.isStorageCharge ? (totalChargeableDays || 1) : 1,
-      amount: preset ? preset.defaultRate * (preset.isStorageCharge ? (totalChargeableDays || 1) : 1) : 1000,
-      isStorageCharge: preset?.isStorageCharge || false,
+      rate,
+      quantity: qty,
+      amount: Math.round(rate * qty * 100) / 100,
     };
     setCharges((prev) => [...prev, newCharge]);
   };
@@ -365,6 +406,7 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
 
   // Form submission
   const handleSubmit = async (targetStatus: 'DRAFT' | 'FINALIZED') => {
+    if (submittingRef.current) return;
     setErrorMsg(null);
     if (!partyId && !billToName) {
       setErrorMsg('Please select or specify a Recipient Party (Bill To).');
@@ -374,17 +416,28 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
       setErrorMsg('Please enter an Invoice Number.');
       return;
     }
-    if (containers.length === 0) {
-      setErrorMsg('Please add at least one container row.');
-      return;
-    }
-    if (charges.length === 0) {
+    const activeCharges = charges.filter((ch) => ch.description.trim().length > 0 || Number(ch.amount) > 0);
+    if (activeCharges.length === 0) {
       setErrorMsg('Please add at least one charge item.');
       return;
     }
+    if (activeCharges.some((ch) => !ch.description.trim())) {
+      setErrorMsg('Every entered charge row must include a description.');
+      return;
+    }
 
+    const activeContainers = containers.filter((c) => c.containerNumber && c.containerNumber.trim().length > 0);
+
+    submittingRef.current = true;
     setSubmitting(true);
     try {
+      const notesParts = [
+        fromCfs.trim() ? `From CFS: ${fromCfs.trim()}` : '',
+        toCfs.trim() ? `To CFS: ${toCfs.trim()}` : '',
+        transporterName.trim() ? `Transporter: ${transporterName.trim()}` : '',
+        eirReceipt.trim() ? `EIR: ${eirReceipt.trim()}` : '',
+      ].filter(Boolean);
+
       const payload: Partial<Invoice> = {
         invoiceNumber,
         invoiceDate,
@@ -412,35 +465,27 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
         billToGstin,
         billToState,
         billToStateCode,
-        fromCfs,
-        toCfs,
-        portOfLoading: fromCfs, // Fallback for historical schemas
-        portOfDischarge: toCfs,
-        consigneeName: vehicleNumber, // Vehicle Number
-        sbNumbers: transporterName, // Transporter Name
-        notes: `From CFS: ${fromCfs} | To CFS: ${toCfs} | Transporter: ${transporterName} | EIR: ${eirReceipt}`,
+        fromCfs: fromCfs.trim() || undefined,
+        toCfs: toCfs.trim() || undefined,
+        portOfLoading: fromCfs.trim() || undefined,
+        portOfDischarge: toCfs.trim() || undefined,
+        consigneeName: vehicleNumber.trim() || undefined,
+        sbNumbers: transporterName.trim() || undefined,
+        notes: notesParts.join(' | '),
         terms:
           '1. EIR verification and physical condition inspection must be acknowledged before gate-out.\n' +
           '2. Storage slab calculations accrue according to standard empty depot tariff rules.\n' +
           '3. No claims for discrepancies will be entertained unless notified in writing within 7 days.',
-        containers: containers.map((c) => {
-          const sDays = calculateDays(c.gateInDate, c.gateOutDate);
-          const fDays = c.freeDays || 3;
-          const chgDays = Math.max(0, sDays - fDays);
-          return {
-            containerNumber: c.containerNumber || 'MSCU0000000',
-            size: c.size,
-            type: c.type,
-            emptyGateInDate: c.gateInDate,
-            lddOutDate: c.gateOutDate,
-            emptyGroundDays: fDays,
-            loadedGroundDays: sDays,
-            daysAfterCarting: chgDays,
-          } as any;
-        }),
-        items: charges.map((ch, idx) => ({
+        containers: activeContainers.map((c) => ({
+          containerNumber: c.containerNumber.trim().toUpperCase(),
+          size: c.size,
+          type: c.type,
+          emptyInCfs: (c.emptyInCfs || fromCfs || '').trim(),
+          emptyOutSfs: (c.emptyOutSfs || toCfs || '').trim(),
+        })) as any,
+        items: activeCharges.map((ch, idx) => ({
           srNo: idx + 1,
-          description: ch.description,
+          description: ch.description.trim(),
           hsnSacCode: ch.hsnSacCode,
           rate: ch.rate,
           quantity: ch.quantity,
@@ -449,12 +494,20 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
         })) as any,
       };
 
-      const saved = await api.createInvoice(payload);
+      const editTargetId = initialInvoice?.id || createdInvoiceIdRef.current;
+      let saved: Invoice;
+      if (editTargetId) {
+        saved = await api.updateInvoice(editTargetId, payload);
+      } else {
+        saved = await api.createInvoice({ ...payload, idempotencyKey: getSubmissionKey() });
+        markSaved(saved?.id);
+      }
       onSuccess(saved);
     } catch (err: any) {
       console.error(err);
       setErrorMsg(err.message || 'Failed to save Empty Container Bill.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -462,8 +515,8 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl overflow-hidden flex flex-col max-h-[94vh]">
         {/* Modal Top Header */}
         <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-slate-800 to-teal-950 text-white flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -472,7 +525,9 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-white tracking-tight">Create Empty Container Bill</h2>
+                <h2 className="text-base font-bold text-white tracking-tight">
+                  {initialInvoice ? 'Edit Empty Container Bill' : 'Create Empty Container Bill'}
+                </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-teal-400/20 text-teal-300 border border-teal-400/30">
                   Depot Tariff & Storage
                 </span>
@@ -653,26 +708,96 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
                   className="w-full rounded border border-slate-300 px-2 py-1 text-xs text-slate-700"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
+              <div className="grid grid-cols-12 gap-2">
+                <div className="col-span-12 sm:col-span-5 min-w-0">
                   <label className="text-[10px] text-slate-500 font-semibold">GSTIN</label>
                   <input
                     type="text"
                     value={billToGstin}
                     onChange={(e) => setBillToGstin(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs font-mono font-bold text-slate-900"
+                    className="w-full min-w-0 rounded border border-slate-300 px-2 py-1 text-xs font-mono font-bold text-slate-900"
                   />
                 </div>
-                <div>
+                <div className="col-span-8 sm:col-span-5 min-w-0">
                   <label className="text-[10px] text-slate-500 font-semibold">Place of Supply (State)</label>
                   <input
                     type="text"
                     value={billToState}
                     onChange={(e) => setBillToState(e.target.value)}
-                    className="w-full rounded border border-slate-300 px-2 py-1 text-xs text-slate-700"
+                    className="w-full min-w-0 rounded border border-slate-300 px-2 py-1 text-xs text-slate-700"
+                  />
+                </div>
+                <div className="col-span-4 sm:col-span-2 min-w-0">
+                  <label className="text-[10px] text-slate-500 font-semibold truncate block">State Code</label>
+                  <input
+                    type="text"
+                    value={billToStateCode}
+                    onChange={(e) => setBillToStateCode(e.target.value)}
+                    className="w-full min-w-0 rounded border border-slate-300 px-2 py-1 text-xs font-mono text-center text-slate-900 font-semibold"
+                    placeholder="27"
                   />
                 </div>
               </div>
+
+              {/* Party Email Details with Quick Edit */}
+              {partyId && (
+                <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Mail className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                      <span className="text-[10px] text-slate-500 font-semibold block leading-tight">
+                        Party Email (for Invoice PDF):
+                      </span>
+                    </div>
+                    {!isEditingPartyEmail && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTempPartyEmail(billToEmail);
+                          setIsEditingPartyEmail(true);
+                        }}
+                        className="text-[10px] text-teal-600 hover:text-teal-800 font-semibold underline shrink-0 cursor-pointer"
+                      >
+                        {billToEmail ? 'Edit' : '+ Add Email'}
+                      </button>
+                    )}
+                  </div>
+                  {isEditingPartyEmail ? (
+                    <div className="mt-1.5 flex items-center gap-1">
+                      <input
+                        type="email"
+                        value={tempPartyEmail}
+                        onChange={(e) => setTempPartyEmail(e.target.value)}
+                        placeholder="party@example.com"
+                        className="flex-1 text-[11px] rounded border border-slate-300 px-2 py-0.5 outline-none focus:border-teal-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSavePartyEmail}
+                        disabled={savingPartyEmail || !tempPartyEmail.trim()}
+                        className="px-2 py-0.5 text-[10px] font-bold bg-teal-600 text-white rounded hover:bg-teal-700 disabled:opacity-50"
+                      >
+                        {savingPartyEmail ? '...' : 'Save'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingPartyEmail(false)}
+                        className="px-1.5 py-0.5 text-[10px] text-slate-500 hover:text-slate-700"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-0.5 truncate pl-5">
+                      {billToEmail ? (
+                        <span className="font-medium text-slate-900 truncate block font-mono text-[11px]">{billToEmail}</span>
+                      ) : (
+                        <span className="text-amber-600 italic text-[11px]">No email saved in Party Master</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -746,29 +871,20 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
             </div>
           </div>
 
-          {/* Section D: 1. Equipment Tracking & Operation Timelines */}
+          {/* Section D: 1. Container Tracking (6 Columns: Sr. No., Container No., Size, Type, EMPTY IN CFS, EMPTY OUT SFS) */}
           <div className="space-y-2 border border-slate-200 rounded-xl p-4 bg-white">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Box className="w-4 h-4 text-teal-600" />
                 <h3 className="font-bold text-slate-900 uppercase tracking-tight text-xs">
-                  1. Equipment Tracking & Operation Timelines
+                  1. Container Details ({containers.length})
                 </h3>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={syncStorageDaysToCharges}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 text-teal-700 hover:bg-teal-100 font-semibold text-[11px] border border-teal-200 transition-colors"
-                  title="Automatically update charge line quantity with calculated storage days"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>Sync Storage Days to Charges</span>
-                </button>
-                <button
-                  type="button"
                   onClick={addContainerRow}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white hover:bg-slate-800 font-semibold text-[11px] transition-colors"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white hover:bg-slate-800 font-semibold text-[11px] transition-colors cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
                   <span>Add Container</span>
@@ -776,117 +892,89 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
               </div>
             </div>
 
-            {/* Containers Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-700 font-semibold">
+            {/* Containers Table - Exact 6 Columns + Remove action */}
+            <div className="overflow-x-hidden">
+              <table className="w-full text-left text-xs table-fixed">
+                <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[10.5px]">
                   <tr>
-                    <th className="p-2 w-36">Container No.</th>
-                    <th className="p-2 w-24">Size</th>
-                    <th className="p-2 w-28">Type</th>
-                    <th className="p-2 w-32">Gate-In Date</th>
-                    <th className="p-2 w-32">Gate-Out Date</th>
-                    <th className="p-2 w-24 text-center">Free Days</th>
-                    <th className="p-2 w-32 text-center">Storage Days</th>
-                    <th className="p-2 w-10 text-center">Del</th>
+                    <th className="p-2 w-12 text-center">Sr. No.</th>
+                    <th className="p-2 w-[24%]">Container No.</th>
+                    <th className="p-2 w-[14%]">Size</th>
+                    <th className="p-2 w-[14%]">Type</th>
+                    <th className="p-2 w-[22%]">EMPTY IN CFS</th>
+                    <th className="p-2 w-[22%]">EMPTY OUT SFS</th>
+                    <th className="p-2 w-10 text-center"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {containers.map((c) => {
-                    const storageDays = calculateDays(c.gateInDate, c.gateOutDate);
-                    const freeDays = c.freeDays || 3;
-                    const chgDays = Math.max(0, storageDays - freeDays);
-
-                    return (
-                      <tr key={c.id} className="hover:bg-slate-50">
-                        <td className="p-2">
-                          <input
-                            type="text"
-                            value={c.containerNumber}
-                            onChange={(e) => updateContainerRow(c.id, 'containerNumber', e.target.value.toUpperCase())}
-                            placeholder="MSCU4810294"
-                            className="w-full rounded border border-slate-300 px-2 py-1 font-mono font-bold text-slate-900"
-                          />
-                        </td>
-                        <td className="p-2">
-                          <select
-                            value={c.size}
-                            onChange={(e) => updateContainerRow(c.id, 'size', e.target.value)}
-                            className="w-full rounded border border-slate-300 px-2 py-1 text-slate-900"
-                          >
-                            {CONTAINER_SIZES.map((sz) => (
-                              <option key={sz} value={sz}>{sz}</option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="p-2">
-                          <select
-                            value={c.type}
-                            onChange={(e) => updateContainerRow(c.id, 'type', e.target.value)}
-                            className="w-full rounded border border-slate-300 px-2 py-1 text-slate-900"
-                          >
-                            {CONTAINER_TYPES.map((tp) => (
-                              <option key={tp} value={tp}>{tp}</option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="date"
-                            value={c.gateInDate}
-                            onChange={(e) => updateContainerRow(c.id, 'gateInDate', e.target.value)}
-                            className="w-full rounded border border-slate-300 px-1.5 py-1 text-slate-900"
-                          />
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="date"
-                            value={c.gateOutDate}
-                            onChange={(e) => updateContainerRow(c.id, 'gateOutDate', e.target.value)}
-                            className="w-full rounded border border-slate-300 px-1.5 py-1 text-slate-900"
-                          />
-                        </td>
-                        <td className="p-2 text-center">
-                          <input
-                            type="number"
-                            min="0"
-                            value={c.freeDays}
-                            onChange={(e) => updateContainerRow(c.id, 'freeDays', Number(e.target.value) || 0)}
-                            className="w-16 rounded border border-slate-300 px-1.5 py-1 text-center font-bold text-slate-900"
-                          />
-                        </td>
-                        <td className="p-2 text-center">
-                          <div className="font-bold text-teal-800">
-                            {storageDays} Days
-                          </div>
-                          <div className="text-[10px] text-slate-500 font-semibold">
-                            (Chargeable: <span className="text-teal-700 font-bold">{chgDays}</span>)
-                          </div>
-                        </td>
-                        <td className="p-2 text-center">
-                          <button
-                            type="button"
-                            onClick={() => removeContainerRow(c.id)}
-                            className="text-slate-400 hover:text-red-600 transition-colors"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {containers.map((c, idx) => (
+                    <tr key={c.id} className="hover:bg-slate-50">
+                      <td className="p-2 text-center font-mono font-bold text-slate-500">
+                        {idx + 1}
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={c.containerNumber}
+                          onChange={(e) => updateContainerRow(c.id, 'containerNumber', e.target.value.toUpperCase())}
+                          placeholder="e.g. MSCU4810294"
+                          className="w-full min-w-0 rounded border border-slate-300 px-2 py-1 font-mono font-bold text-slate-900"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <select
+                          value={c.size}
+                          onChange={(e) => updateContainerRow(c.id, 'size', e.target.value)}
+                          className="w-full min-w-0 rounded border border-slate-300 px-2 py-1 text-slate-900 bg-white"
+                        >
+                          {CONTAINER_SIZES.map((sz) => (
+                            <option key={sz} value={sz}>{sz}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="p-2">
+                        <select
+                          value={c.type}
+                          onChange={(e) => updateContainerRow(c.id, 'type', e.target.value)}
+                          className="w-full min-w-0 rounded border border-slate-300 px-2 py-1 text-slate-900 bg-white"
+                        >
+                          {CONTAINER_TYPES.map((tp) => (
+                            <option key={tp} value={tp}>{tp}</option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={c.emptyInCfs}
+                          onChange={(e) => updateContainerRow(c.id, 'emptyInCfs', e.target.value)}
+                          placeholder="Empty In CFS location"
+                          className="w-full min-w-0 rounded border border-slate-300 px-2 py-1 text-slate-900 bg-white"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={c.emptyOutSfs}
+                          onChange={(e) => updateContainerRow(c.id, 'emptyOutSfs', e.target.value)}
+                          placeholder="Empty Out SFS location"
+                          className="w-full min-w-0 rounded border border-slate-300 px-2 py-1 text-slate-900 bg-white"
+                        />
+                      </td>
+                      <td className="p-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => removeContainerRow(c.id)}
+                          title="Remove Container"
+                          className="text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
-            </div>
-
-            {/* Storage Days Summary Bar */}
-            <div className="flex items-center justify-between p-2.5 bg-teal-50/70 border border-teal-200/80 rounded-lg text-teal-900 text-xs">
-              <span className="font-medium">
-                Total Containers: <strong>{containers.length}</strong> | Total Storage Duration: <strong>{totalStorageDays} Days</strong>
-              </span>
-              <span className="font-bold text-teal-800">
-                Total Chargeable Storage: <span className="text-sm font-black text-teal-950">{totalChargeableDays} Days</span>
-              </span>
             </div>
           </div>
 
@@ -1076,7 +1164,7 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
         <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 text-xs text-slate-500">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Format strictly preserved as Empty Container Bill across ERP</span>
+            <span>Empty Container Bill — Ready for preview and PDF export</span>
           </div>
 
           <div className="flex items-center gap-2">

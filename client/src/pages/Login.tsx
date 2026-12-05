@@ -46,7 +46,11 @@ export const Login: React.FC<LoginProps> = ({ onSuccess, logoutMessage, onClearL
         onSuccess(user.role);
       }
     } catch (err: any) {
-      setError(err.message || 'Invalid username or password. Please try again.');
+      if (err.message === 'DATABASE_CONFIGURATION_REQUIRED' || (err.message && err.message.includes('DATABASE_CONFIGURATION_REQUIRED'))) {
+        setError('Database configuration required: Please configure the MSK cloud database connection.');
+      } else {
+        setError(err.message || 'Invalid username or password. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -165,9 +169,16 @@ export const Login: React.FC<LoginProps> = ({ onSuccess, logoutMessage, onClearL
 
             {/* MSK Logistic Solution Logo */}
             <img
-              src="/images/msk-logo.png"
+              src="/images/msk-logistics-logo-transparent.png"
               alt="MSK Logistic Solution"
-              className="h-8 sm:h-10 md:h-12 lg:h-14 w-auto object-contain shrink-0 drop-shadow-xs"
+              className="h-9 sm:h-11 md:h-12 lg:h-14 w-auto object-contain shrink-0 drop-shadow-xs"
+              onError={(e) => {
+                const img = e.currentTarget as HTMLImageElement;
+                if (!img.dataset.fallbackApplied) {
+                  img.dataset.fallbackApplied = '1';
+                  img.src = '/images/msk-logo.png';
+                }
+              }}
             />
           </div>
 
@@ -363,7 +374,7 @@ export const Login: React.FC<LoginProps> = ({ onSuccess, logoutMessage, onClearL
               <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 text-slate-700 space-y-1">
                 <strong className="block text-slate-900 font-semibold">ERP System Administration:</strong>
                 <p>Support Desk: <span className="font-medium text-slate-900">IT Department / Admin Office</span></p>
-                <p>Email: <a href="mailto:admin@msklogistic.com" className="text-[#1D4ED8] font-semibold hover:underline">admin@msklogistic.com</a></p>
+                <p>Email: <a href="mailto:info@msklogisticsolution.com" className="text-[#1D4ED8] font-semibold hover:underline">info@msklogisticsolution.com</a></p>
               </div>
               <p className="text-slate-500 text-[11px]">
                 Please request password reset assistance from your supervisor or administrator.

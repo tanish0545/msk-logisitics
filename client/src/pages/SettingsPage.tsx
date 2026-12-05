@@ -11,15 +11,24 @@ import {
   CheckCircle2,
   PenTool,
   Award,
+  Laptop,
+  ShieldCheck,
+  Globe,
+  Upload,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { CompanySettings } from '../types/index';
+import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_GOOGLE_MAPS_URL } from '../constants/company';
 
 export const SettingsPage: React.FC = () => {
   const [settings, setSettings] = useState<CompanySettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+
+  const isDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI?.isDesktop);
+  const [currentVersion, setCurrentVersion] = useState<string>('1.0.1');
 
   useEffect(() => {
     const fetchSettings = async () => {
@@ -34,6 +43,14 @@ export const SettingsPage: React.FC = () => {
     };
     fetchSettings();
   }, []);
+
+  useEffect(() => {
+    if (!isDesktop || !window.electronAPI) return;
+
+    window.electronAPI.getVersion().then((v) => {
+      if (v) setCurrentVersion(v);
+    }).catch(() => {});
+  }, [isDesktop]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,6 +67,45 @@ export const SettingsPage: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSignatureFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !settings) return;
+    if (!file.type.startsWith('image/')) {
+      alert('Please select a PNG, JPG, or WebP image file.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result) return;
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 500;
+        const maxH = 180;
+        let w = img.width;
+        let h = img.height;
+        const ratio = Math.min(maxW / w, maxH / h, 1);
+        w = Math.max(1, Math.round(w * ratio));
+        h = Math.max(1, Math.round(h * ratio));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const pngDataUrl = canvas.toDataURL('image/png');
+          setSettings((prev) => (prev ? { ...prev, signatureUrl: pngDataUrl } : prev));
+        } else {
+          setSettings((prev) => (prev ? { ...prev, signatureUrl: result } : prev));
+        }
+      };
+      img.src = result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
   };
 
   if (loading) {
@@ -136,18 +192,43 @@ export const SettingsPage: React.FC = () => {
               <p className="text-[10px] text-slate-500">Appears on tax invoice header & official PDF</p>
             </div>
 
-            {/* Authorized Signature Field & Preview */}
+            {/* Authorized Signature Field & Upload Preview */}
             <div className="space-y-2 border border-slate-200 rounded-lg p-3 bg-slate-50/50">
-              <label className="block font-bold text-slate-800 flex items-center gap-1">
-                <PenTool className="w-3.5 h-3.5 text-amber-600" />
-                <span>Authorized Signature</span>
+              <label className="block font-bold text-slate-800 flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1">
+                  <PenTool className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Authorized Signature</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold cursor-pointer">
+                    <Upload className="w-3 h-3" />
+                    <span>Upload</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleSignatureFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                  {settings.signatureUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setSettings({ ...settings, signatureUrl: '' })}
+                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[10px] font-bold cursor-pointer"
+                      title="Remove Signature"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               </label>
               <input
                 type="text"
-                value={settings.signatureUrl || ''}
+                value={settings.signatureUrl?.startsWith('data:') ? 'Uploaded image ready (click Save to apply)' : (settings.signatureUrl || '')}
                 onChange={(e) => setSettings({ ...settings, signatureUrl: e.target.value })}
-                className="w-full rounded border border-slate-300 p-2 font-mono text-[11px]"
-                placeholder="/images/signature.png (optional)"
+                readOnly={Boolean(settings.signatureUrl?.startsWith('data:'))}
+                className="w-full rounded border border-slate-300 p-2 font-mono text-[11px] bg-white"
+                placeholder="Upload PNG/JPG or enter /images/signature.png"
               />
               <div className="h-20 bg-white border border-slate-200 rounded flex items-center justify-center p-2 text-slate-400">
                 {settings.signatureUrl ? (
@@ -160,10 +241,10 @@ export const SettingsPage: React.FC = () => {
                     }}
                   />
                 ) : (
-                  <span className="italic text-[11px]">No signature asset configured</span>
+                  <span className="italic text-[11px]">No signature image configured (prints blank sign box)</span>
                 )}
               </div>
-              <p className="text-[10px] text-slate-500">Configurable company authorized signatory image</p>
+              <p className="text-[10px] text-slate-500">Transparent PNG recommended; prints above Authorised Signatory.</p>
             </div>
           </div>
 
@@ -263,7 +344,26 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block font-medium text-slate-700 mb-1">Registered Office Address</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block font-medium text-slate-700">Registered Office Address</label>
+                <div className="flex items-center gap-3 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setSettings({ ...settings, address: MSK_REGISTERED_OFFICE_ADDRESS })}
+                    className="text-red-600 hover:text-red-700 font-semibold cursor-pointer underline"
+                  >
+                    Reset to Standard Address
+                  </button>
+                  <a
+                    href={MSK_GOOGLE_MAPS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 hover:text-blue-700 hover:underline inline-flex items-center gap-0.5"
+                  >
+                    Google Maps ↗
+                  </a>
+                </div>
+              </div>
               <input
                 type="text"
                 value={settings.address}
@@ -328,7 +428,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setSettings({ ...settings, invoicePrefix: e.target.value })}
                 className="w-full rounded border border-slate-300 p-2 font-mono font-bold"
               />
-              <span className="text-[10px] text-slate-500">Produces: MSK/HT001/OCT26, MSK/HT002/OCT26, etc.</span>
+              <span className="text-[10px] text-slate-500">H&T format produces: MSK/HT0001/NOV26, MSK/HT0002/NOV26, etc. (resets monthly per MMMYY)</span>
             </div>
             <div>
               <label className="block font-medium text-slate-700 mb-1">Next Sequence Number</label>
@@ -501,6 +601,56 @@ export const SettingsPage: React.FC = () => {
           </button>
         </div>
       </form>
+
+      {/* Application Information Section */}
+      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4 text-xs">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-red-50 border border-red-100 flex items-center justify-center text-red-600">
+              <Laptop className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Application Information</h2>
+              <p className="text-[11px] text-slate-500">
+                Installed application release version and runtime environment details.
+              </p>
+            </div>
+          </div>
+          {!isDesktop && (
+            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+              <Globe className="w-3 h-3 text-emerald-600" />
+              <span>Cloud Web Edition</span>
+            </span>
+          )}
+        </div>
+
+        {/* Version Information Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Application</span>
+            <span className="font-bold text-slate-900 text-xs mt-0.5 block">MSK Logistics ERP</span>
+            <span className="text-[10px] text-slate-500">Enterprise Logistics Edition</span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Installed Version</span>
+            <span className="font-mono font-bold text-slate-900 text-xs mt-0.5 block">v{currentVersion}</span>
+            <span className="text-[10px] text-slate-500">
+              {isDesktop ? 'Windows Desktop (x64)' : 'Cloud Web App'}
+            </span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Status</span>
+            <div className="mt-1">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                Production Build
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

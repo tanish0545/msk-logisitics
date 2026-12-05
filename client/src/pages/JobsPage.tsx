@@ -34,21 +34,21 @@ interface FormatOption {
 const FORMAT_OPTIONS: FormatOption[] = [
   {
     type: 'FORMAT_1',
-    title: 'Format 1 — Job Number',
+    title: 'Annual FY Job Number',
     example: 'jobNo-0001-26-27',
     badge: 'Standard FY',
     resetRule: 'Resets annually on 1 April (Indian FY)',
   },
   {
     type: 'FORMAT_2',
-    title: 'Format 2 — Job Number / MSK',
+    title: 'MSK Continuous Job Number',
     example: 'JONNo./MSK/0001',
     badge: 'Continuous MSK',
     resetRule: 'Continuous global sequence (does not reset)',
   },
   {
     type: 'FORMAT_3',
-    title: 'Format 3 — Financial Year Job Number',
+    title: 'FY Prefix Job Number',
     example: 'JOb No/26-27/0001',
     badge: 'FY Prefix',
     resetRule: 'Resets annually on 1 April (Indian FY)',
@@ -320,19 +320,19 @@ export const JobsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Format Quick Reference Badge Strip */}
+        {/* Numbering Quick Reference Badge Strip */}
         <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
           <span className="font-semibold text-slate-700 flex items-center gap-1">
-            <Hash className="w-3.5 h-3.5 text-red-500" /> Supported Job Number Formats:
+            <Hash className="w-3.5 h-3.5 text-red-500" /> Supported Job Number Series:
           </span>
           <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono font-semibold border border-slate-200">
-            Format 1: jobNo-0001-26-27
+            jobNo-0001-26-27
           </span>
           <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono font-semibold border border-slate-200">
-            Format 2: JONNo./MSK/0001
+            JONNo./MSK/0001
           </span>
           <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono font-semibold border border-slate-200">
-            Format 3: JOb No/26-27/0001
+            JOb No/26-27/0001
           </span>
           <span className="ml-auto text-xs font-bold text-slate-500">
             Total Jobs: <span className="text-slate-900">{filteredJobs.length}</span>

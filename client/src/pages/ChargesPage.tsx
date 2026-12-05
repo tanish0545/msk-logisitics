@@ -13,6 +13,11 @@ import { api } from '../services/api';
 import { ChargeMaster } from '../types/index';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
+import {
+  DEFAULT_HT_SERVICE_DESCRIPTIONS,
+  HT_DEFAULT_SAC_CODE,
+  normalizeHtServiceKey,
+} from '../constants/htCharges';
 
 export const ChargesPage: React.FC = () => {
   const [charges, setCharges] = useState<ChargeMaster[]>([]);
@@ -21,6 +26,8 @@ export const ChargesPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [syncingHt, setSyncingHt] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
     id: '',
@@ -68,6 +75,46 @@ export const ChargesPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
+  const handleSyncHtPresets = async () => {
+    setSyncingHt(true);
+    setSyncError(null);
+    try {
+      const usedCodes = new Set(charges.map((c) => c.code));
+      const payloads: Partial<ChargeMaster>[] = [];
+      for (let i = 0; i < DEFAULT_HT_SERVICE_DESCRIPTIONS.length; i++) {
+        const label = DEFAULT_HT_SERVICE_DESCRIPTIONS[i];
+        const key = normalizeHtServiceKey(label);
+        const existing = charges.find((c) => normalizeHtServiceKey(c.name) === key);
+        if (!existing) {
+          let code = `HT-${String(i + 1).padStart(2, '0')}`;
+          if (usedCodes.has(code)) {
+            code = `HT-STD-${String(i + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`;
+          }
+          usedCodes.add(code);
+          payloads.push({
+            code,
+            name: label,
+            category: 'HANDLING_TRANSPORT',
+            hsnSacCode: HT_DEFAULT_SAC_CODE,
+            unit: 'PER_CONTAINER',
+            defaultRate: 0,
+            gstRate: 18.0,
+            isActive: true,
+            description: 'Standard H&T service preset (SAC 999799)',
+          });
+        }
+      }
+      for (let i = 0; i < payloads.length; i += 3) {
+        await Promise.all(payloads.slice(i, i + 3).map((p) => api.createCharge(p)));
+      }
+      await fetchCharges();
+    } catch (err: any) {
+      setSyncError(err?.message || 'Failed to initialize H&T presets');
+    } finally {
+      setSyncingHt(false);
+    }
+  };
+
   const handleOpenEdit = (c: ChargeMaster) => {
     setIsEditing(true);
     setFormData({ ...c, description: c.description || '' });
@@ -112,6 +159,11 @@ export const ChargesPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
+      {syncError && (
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-medium">
+          {syncError}
+        </div>
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
         <div>
           <div className="flex items-center gap-2">
@@ -122,13 +174,25 @@ export const ChargesPage: React.FC = () => {
             Standard logistics services, HSN/SAC classifications, default billing tariffs, and GST rates.
           </p>
         </div>
-        <button
-          onClick={handleOpenAdd}
-          className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>+ Add Charge Tariff</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSyncHtPresets}
+            disabled={syncingHt}
+            className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-[#0F294A] hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+            title="Ensure all 11 standard uppercase H&T service presets exist in the Rate Master with SAC 999799"
+          >
+            {syncingHt ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-blue-700" />}
+            <span>{syncingHt ? 'Syncing H&T Presets...' : 'Sync 11 H&T Presets (999799)'}</span>
+          </button>
+          <button
+            onClick={handleOpenAdd}
+            className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Charge Tariff</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter and Table */}

@@ -1,9 +1,9 @@
 {
   "name": "logistics-erp",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "LogiBill ERP - Modern Logistics Management, Billing & Invoicing System",
-  "main": "server/dist/server.js",
+  "main": "electron/main.cjs",
   "workspaces": [
     "client",
     "server"
@@ -20,7 +20,73 @@
     "prisma:generate": "prisma generate --schema=server/prisma/schema.prisma",
     "prisma:push": "prisma db push --schema=server/prisma/schema.prisma",
     "prisma:seed": "tsx server/prisma/seed.ts",
-    "setup": "npm run prisma:generate && npm run prisma:push && npm run prisma:seed"
+    "setup": "npm run prisma:generate && npm run prisma:push && npm run prisma:seed",
+    "electron": "electron electron/main.cjs",
+    "electron:pack": "npm run build && electron-builder --dir",
+    "electron:dist": "npm run build && electron-builder --win"
+  },
+  "build": {
+    "appId": "com.msklogistics.erp",
+    "productName": "MSK Logistics ERP",
+    "artifactName": "MSK Logistics ERP Setup.${ext}",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "manasmhatre-2005",
+        "repo": "msk-logisitics",
+        "releaseType": "release"
+      }
+    ],
+    "files": [
+      ".env",
+      "electron/**/*",
+      "client/dist/**/*",
+      "server/dist/**/*",
+      "server/prisma/**/*",
+      "server/assets/**/*",
+      "server/public/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".env",
+        "to": ".env"
+      },
+      {
+        "from": "node_modules/.prisma",
+        "to": "node_modules/.prisma",
+        "filter": [
+          "**/*",
+          "!*.tmp*",
+          "!libquery_engine-rhel*"
+        ]
+      },
+      {
+        "from": "node_modules/@prisma/client",
+        "to": "node_modules/@prisma/client"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "client/public/images/msk-favicon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "MSK Logistics ERP"
+    }
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -28,9 +94,12 @@
     "@types/express": "^4.17.21",
     "@types/jsonwebtoken": "^9.0.8",
     "@types/node": "^22.10.1",
+    "@types/nodemailer": "^8.0.2",
     "@types/pdfkit": "^0.13.8",
     "@types/qrcode": "^1.5.6",
     "concurrently": "^9.1.2",
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
     "prisma": "^5.22.0",
     "typescript": "^5.7.2"
   },
@@ -39,10 +108,13 @@
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
+    "electron-updater": "^6.8.11",
+    "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "express-rate-limit": "^8.7.2",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.2",
+    "nodemailer": "^10.6.1",
     "pdfkit": "^0.15.2",
     "qrcode": "^1.5.4"
   }

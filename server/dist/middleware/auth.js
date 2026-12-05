@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { config } from '../config/index.js';
-import prisma from '../prisma.js';
+import prisma, { isDatabaseConnectionError, getDatabaseConnectionErrorMessage, } from '../prisma.js';
 const userSessionCache = new Map();
 const USER_CACHE_TTL_MS = 60 * 1000; // 60 seconds
 export function invalidateUserSession(userId) {
@@ -59,6 +59,13 @@ export const authenticate = async (req, res, next) => {
         next();
     }
     catch (error) {
+        if (isDatabaseConnectionError(error)) {
+            res.status(503).json({
+                error: getDatabaseConnectionErrorMessage(),
+                code: 'DATABASE_UNAVAILABLE',
+            });
+            return;
+        }
         res.status(401).json({ error: 'Invalid or expired authentication token.' });
     }
 };

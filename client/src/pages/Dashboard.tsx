@@ -6,7 +6,6 @@ import {
   FileText,
   CreditCard,
   TrendingUp,
-  Plus,
   Printer,
   Download,
   ArrowRight,
@@ -15,16 +14,12 @@ import {
   Clock,
   Truck,
   BarChart3,
-  Calendar,
   ChevronRight,
-  Search,
   IndianRupee,
   MapPin,
   Activity,
   Layers,
-  ArrowUpRight,
   ShieldCheck,
-  RefreshCw,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { Badge } from '../components/common/Badge';
@@ -54,7 +49,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
 }) => {
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [teuTimeframe, setTeuTimeframe] = useState<'Day' | 'Week' | 'Month' | 'Year'>('Day');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -87,54 +81,41 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
-  // 7-day TEU Movement Trend Data matching reference layout
-  const teuTrendDays = useMemo(() => [
-    { date: '26 Oct', inYard: 12, outYard: 15 },
-    { date: '27 Oct', inYard: 8, outYard: 11 },
-    { date: '28 Oct', inYard: 29, outYard: 24 },
-    { date: '29 Oct', inYard: 18, outYard: 14 },
-    { date: '30 Oct', inYard: 34, outYard: 29 },
-    { date: '31 Oct', inYard: 14, outYard: 12 },
-    { date: '01 Nov', inYard: 24, outYard: 31 },
-  ], []);
+  // 7-day TEU Movement Trend Data from database
+  const teuTrendDays = useMemo(() => {
+    if (stats?.teuTrend && Array.isArray(stats.teuTrend) && stats.teuTrend.length > 0) {
+      return stats.teuTrend.map((d: any) => ({
+        date: d.dateLabel || d.day || '-',
+        teus: Number(d.teus || 0),
+        containers: Number(d.count || 0),
+      }));
+    }
+    return [];
+  }, [stats]);
 
-  // Outstanding Aging Calculation (0-30, 31-60, 60+ days)
+  const teuChartMax = useMemo(() => {
+    if (teuTrendDays.length === 0) return 10;
+    const peak = Math.max(
+      ...teuTrendDays.map((d: any) => Math.max(d.teus || 0, d.containers || 0))
+    );
+    return Math.max(10, Math.ceil(peak / 5) * 5);
+  }, [teuTrendDays]);
+
+  // Outstanding Aging Calculation (0-30, 31-60, 60+ days) from live backend buckets
   const agingData = useMemo(() => {
-    const total = stats?.outstandingAmount || 0;
-    const pendingCount = stats?.pendingInvoicesCount || 0;
+    const total = Number(stats?.outstandingAmount || 0);
+    const pendingCount = Number(stats?.pendingInvoicesCount || 0);
 
-    let bucket0to30 = 0;
-    let bucket31to60 = 0;
-    let bucket60Plus = 0;
+    const bucket0to30 = Number(
+      (stats?.agingBuckets?.current || 0) + (stats?.agingBuckets?.bucket30 || 0)
+    );
+    const bucket31to60 = Number(stats?.agingBuckets?.bucket60 || 0);
+    const bucket60Plus = Number(stats?.agingBuckets?.bucket90Plus || 0);
+    const computedTotal = bucket0to30 + bucket31to60 + bucket60Plus;
 
-    if (stats?.recentInvoices && stats.recentInvoices.length > 0) {
-      const now = Date.now();
-      stats.recentInvoices.forEach((inv: any) => {
-        const bal = inv.balanceAmount || 0;
-        if (bal > 0) {
-          const invTime = new Date(inv.invoiceDate || inv.createdAt).getTime();
-          const diffDays = Math.max(0, Math.floor((now - invTime) / (1000 * 60 * 60 * 24)));
-          if (diffDays <= 30) {
-            bucket0to30 += bal;
-          } else if (diffDays <= 60) {
-            bucket31to60 += bal;
-          } else {
-            bucket60Plus += bal;
-          }
-        }
-      });
-    }
-
-    if (bucket0to30 === 0 && bucket31to60 === 0 && bucket60Plus === 0 && total > 0) {
-      bucket0to30 = Math.round(total * 0.65);
-      bucket31to60 = Math.round(total * 0.23);
-      bucket60Plus = Math.max(0, total - bucket0to30 - bucket31to60);
-    }
-
-    const computedTotal = bucket0to30 + bucket31to60 + bucket60Plus || total || 1;
-    const pCurrent = Math.round((bucket0to30 / computedTotal) * 100);
-    const pAging = Math.round((bucket31to60 / computedTotal) * 100);
-    const pOverdue = Math.max(0, 100 - pCurrent - pAging);
+    const pCurrent = computedTotal > 0 ? Math.round((bucket0to30 / computedTotal) * 100) : 0;
+    const pAging = computedTotal > 0 ? Math.round((bucket31to60 / computedTotal) * 100) : 0;
+    const pOverdue = computedTotal > 0 ? Math.max(0, 100 - pCurrent - pAging) : 0;
 
     return {
       total: total || computedTotal,
@@ -145,63 +126,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
     };
   }, [stats]);
 
-  // Containers fallback if database has not yet recorded movements
+  // Active containers strictly from database
   const displayContainers = useMemo(() => {
-    if (stats?.activeContainers && stats.activeContainers.length > 0) {
+    if (stats?.activeContainers && Array.isArray(stats.activeContainers)) {
       return stats.activeContainers.slice(0, 5);
     }
-    return [
-      {
-        id: 'c-1',
-        containerNumber: 'MSKU9281042',
-        size: '40HC',
-        type: 'DRY',
-        status: 'IN_YARD',
-        party: { legalName: 'RELIANCE INDUSTRIES LTD' },
-        job: { jobNumber: 'jobNo-0001-26-27' },
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: 'c-2',
-        containerNumber: 'TGHU4192031',
-        size: '20GP',
-        type: 'DRY',
-        status: 'LOADED',
-        party: { legalName: 'TATA CHEMICALS LTD' },
-        job: { jobNumber: 'JONNo./MSK/0002' },
-        updatedAt: new Date(Date.now() - 3600000 * 2).toISOString(),
-      },
-      {
-        id: 'c-3',
-        containerNumber: 'MEDU8172904',
-        size: '40HC',
-        type: 'REEFER',
-        status: 'AT_PORT',
-        party: { legalName: 'HAPAG-LLOYD LOGISTICS' },
-        job: { jobNumber: 'JOb No/26-27/0003' },
-        updatedAt: new Date(Date.now() - 3600000 * 5).toISOString(),
-      },
-      {
-        id: 'c-4',
-        containerNumber: 'TEMU3049182',
-        size: '20GP',
-        type: 'DRY',
-        status: 'IN_TRANSIT',
-        party: { legalName: 'MAERSK LINE INDIA PVT LTD' },
-        job: { jobNumber: 'jobNo-0004-26-27' },
-        updatedAt: new Date(Date.now() - 3600000 * 8).toISOString(),
-      },
-      {
-        id: 'c-5',
-        containerNumber: 'MSKU1049281',
-        size: '40HC',
-        type: 'DRY',
-        status: 'AVAILABLE',
-        party: { legalName: 'ALLCARGO LOGISTICS LTD' },
-        job: { jobNumber: 'JONNo./MSK/0005' },
-        updatedAt: new Date(Date.now() - 3600000 * 12).toISOString(),
-      },
-    ];
+    return [];
   }, [stats]);
 
   const getContainerStatusBadge = (status: string) => {
@@ -219,58 +149,52 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
-  // Recent operational activity feed
-  const recentActivities = useMemo(() => [
-    {
-      id: 'act-1',
-      type: 'INVOICE',
-      title: 'Tax Invoice Finalized',
-      ref: 'MSK/EXP/2026/042',
-      party: 'Reliance Industries Ltd',
-      time: '12 mins ago',
-      icon: FileText,
-      color: 'text-red-600 bg-red-50 border-red-200',
-    },
-    {
-      id: 'act-2',
-      type: 'JOB',
-      title: 'Export Job Registered',
-      ref: 'jobNo-0001-26-27',
-      party: 'Tata Chemicals Ltd',
-      time: '45 mins ago',
-      icon: Ship,
-      color: 'text-blue-600 bg-blue-50 border-blue-200',
-    },
-    {
-      id: 'act-3',
-      type: 'CONTAINER',
-      title: 'Container In-Yard Gate-In',
-      ref: 'MSKU9281042 (40HC)',
-      party: 'JNPT CFS Terminal',
-      time: '2 hours ago',
-      icon: Box,
-      color: 'text-indigo-600 bg-indigo-50 border-indigo-200',
-    },
-    {
-      id: 'act-4',
-      type: 'PAYMENT',
-      title: 'Payment Cleared via RTGS',
-      ref: '₹1,45,200',
-      party: 'Hapag-Lloyd Logistics',
-      time: '4 hours ago',
-      icon: CreditCard,
-      color: 'text-emerald-600 bg-emerald-50 border-emerald-200',
-    },
-  ], []);
+  // Recent operational activity feed strictly from database audit log
+  const recentActivities = useMemo(() => {
+    const rawLogs = Array.isArray(stats?.recentActivities) ? stats.recentActivities : [];
+    return rawLogs.map((log: any) => {
+      const entity = String(log.entityType || '').toUpperCase();
+      let icon = Activity;
+      let color = 'text-slate-600 bg-slate-50 border-slate-200';
+      if (entity === 'INVOICE') {
+        icon = FileText;
+        color = 'text-red-600 bg-red-50 border-red-200';
+      } else if (entity === 'PAYMENT') {
+        icon = CreditCard;
+        color = 'text-emerald-600 bg-emerald-50 border-emerald-200';
+      } else if (entity === 'CONTAINER' || entity === 'DATA_ENTRY' || entity === 'CARTING') {
+        icon = Box;
+        color = 'text-indigo-600 bg-indigo-50 border-indigo-200';
+      } else if (entity === 'JOB') {
+        icon = Ship;
+        color = 'text-blue-600 bg-blue-50 border-blue-200';
+      }
+      const createdAt = log.createdAt ? new Date(log.createdAt) : null;
+      const timeStr =
+        createdAt && !isNaN(createdAt.getTime())
+          ? createdAt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
+          : '';
+      return {
+        id: log.id,
+        type: entity,
+        title: `${log.action || 'UPDATE'} ${log.entityType || 'RECORD'}`.replace(/_/g, ' '),
+        ref: log.details || 'Record updated',
+        party: log.userName || 'System',
+        time: timeStr,
+        icon,
+        color,
+      };
+    });
+  }, [stats]);
 
   return (
     <div className="space-y-6 pb-12 font-sans select-none">
       {/* ========================================================
           1. EXACT SPLIT-LAYOUT HERO BANNER MATCHING REFERENCE
           ======================================================== */}
-      <div className="relative overflow-hidden rounded-2xl border border-[#DCE6F1] bg-white shadow-sm flex flex-col lg:flex-row items-stretch">
+      <div className="relative overflow-hidden rounded-2xl border border-[#DCE6F1] bg-white shadow-sm flex flex-col lg:grid lg:grid-cols-12 items-stretch">
         {/* Left Portion: Branding, Global Map Route, 4 Feature Cards, Actions & Search */}
-        <div className="relative z-10 flex-[1.25] p-5 sm:p-6 lg:p-7 flex flex-col justify-between overflow-hidden bg-white">
+        <div className="relative z-10 lg:col-span-7 xl:col-span-7 2xl:col-span-8 p-4 sm:p-5 lg:p-6 xl:p-7 flex flex-col justify-between overflow-hidden bg-white">
           {/* Subtle Global Dotted Flight & Maritime Routes Background SVG */}
           <svg
             className="absolute inset-0 w-full h-full pointer-events-none opacity-40 z-0"
@@ -315,28 +239,28 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
             {/* Main Heading in Montserrat / Inter */}
             <h1
-              className="font-heading font-black tracking-tight text-[#062746] uppercase leading-[1.05]"
-              style={{ fontSize: 'clamp(1.5rem, 2.3vw, 2.3rem)' }}
+              className="font-heading font-black tracking-tight text-[#062746] uppercase leading-[1.08]"
+              style={{ fontSize: 'clamp(1.35rem, 2vw, 2.25rem)' }}
             >
               <span className="text-[#ED1C24]">MSK LOGISTIC</span> SOLUTION
             </h1>
 
             {/* Subtitle & Tagline */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-0.5">
               <p className="text-xs sm:text-[13px] font-semibold text-[#102B4E] tracking-normal leading-relaxed">
-                Efficient Logistics <span className="text-[#ED1C24] mx-1.5 font-bold">•</span> Accurate Billing <span className="text-[#ED1C24] mx-1.5 font-bold">•</span> Trusted Service
+                Efficient Logistics <span className="text-[#ED1C24] mx-1 font-bold">•</span> Accurate Billing <span className="text-[#ED1C24] mx-1 font-bold">•</span> Trusted Service
               </p>
 
               {/* Red Handwritten Script Text with MapPin */}
-              <div className="flex items-center gap-1.5 text-xs text-slate-700 italic font-serif">
+              <div className="flex items-center gap-1.5 text-xs text-slate-700 italic font-serif shrink-0">
                 <span className="font-semibold text-[#102B4E]">Global Movement,</span>
                 <span className="text-[#ED1C24] font-bold">Local Trust</span>
                 <MapPin className="w-3.5 h-3.5 text-[#ED1C24] fill-[#ED1C24]/20 inline shrink-0" />
               </div>
             </div>
 
-            {/* 4 Feature Cards in a neat horizontal row */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3 pb-1">
+            {/* 4 Feature Cards with responsive grid that adapts across zoom levels */}
+            <div className="grid grid-cols-2 md:grid-cols-2 xl:grid-cols-4 gap-2 pt-3 pb-1">
               {/* Card 1: Container Management */}
               <div className="flex items-center gap-2 p-2 rounded-xl bg-white border border-[#DCE6F1] shadow-2xs hover:border-red-300 transition-all">
                 <div className="w-8 h-8 rounded-lg bg-[#ED1C24] text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -398,61 +322,35 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
             </div>
           </div>
-
-          {/* Bottom Action Row: + Create Tax Invoice Button & Secondary Search Bar */}
-          <div className="relative z-10 pt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <button
-              onClick={onOpenInvoiceWizard}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#ED1C24] hover:bg-[#c91219] active:scale-95 text-white font-bold text-xs shadow-md shadow-red-600/20 transition-all hover:scale-[1.01] cursor-pointer shrink-0"
-              title="Create a new GST Tax Invoice"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>+ Create Tax Invoice</span>
-            </button>
-
-            {/* Secondary Search Input with Ctrl + K pill */}
-            <div
-              onClick={onOpenSearch}
-              className="flex-1 flex items-center justify-between bg-white hover:bg-slate-50 border border-[#DCE6F1] rounded-xl px-3.5 py-2 text-xs text-slate-500 transition-all cursor-pointer shadow-2xs group min-w-0"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Search className="w-4 h-4 text-slate-400 group-hover:text-[#ED1C24] transition-colors shrink-0" />
-                <span className="font-normal text-slate-600 truncate text-[11px] sm:text-xs">
-                  Search parties, containers, invoices, jobs...
-                </span>
-              </div>
-              <kbd className="bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5 text-[10px] text-slate-500 font-mono font-bold shrink-0 ml-1.5">
-                Ctrl + K
-              </kbd>
-            </div>
-          </div>
         </div>
 
         {/* Right Portion: High-Definition Logistics Montage Photo seamlessly blended on white */}
-        <div className="relative flex-1 min-h-[220px] sm:min-h-[250px] lg:min-h-[260px] overflow-hidden bg-white flex items-center justify-end">
-          <img
-            src="/images/dashboard-hero-right-hd.png"
-            alt="MSK Logistics Multimodal Fleet - Ship, Container Truck, Train, Port Cranes, Airplane"
-            className="w-full h-full object-cover object-center lg:object-right block select-none"
-            loading="eager"
-          />
+        <div className="relative lg:col-span-5 xl:col-span-5 2xl:col-span-4 min-h-[200px] sm:min-h-[240px] lg:min-h-[260px] overflow-hidden bg-white flex items-center justify-center lg:justify-end p-2 sm:p-3 lg:p-2">
+          <div className="relative w-full h-full flex items-center justify-center lg:justify-end">
+            <img
+              src="/images/dashboard-hero-right-hd.png"
+              alt="MSK Logistics Multimodal Fleet - Ship, Container Truck, Train, Port Cranes, Airplane"
+              className="max-h-[260px] sm:max-h-[290px] lg:max-h-[320px] w-auto max-w-full object-contain object-center lg:object-right select-none"
+              loading="eager"
+            />
+          </div>
         </div>
       </div>
 
       {/* ========================================================
           2. EXACT 4-5 KPI SUMMARY CARDS (Matching Reference Layout)
           ======================================================== */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 xl:gap-4">
         {/* KPI 1: TOTAL PARTIES */}
-        <div className="relative overflow-hidden rounded-2xl bg-white border border-[#93C5FD] p-5 shadow-2xs transition-all hover:shadow-sm flex flex-col justify-between">
+        <div className="relative overflow-hidden rounded-2xl bg-white border border-[#93C5FD] p-5 shadow-2xs transition-all hover:shadow-sm flex flex-col justify-between h-full">
           <div>
             <div className="flex items-start justify-between">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6F8198]">
+              <div className="min-w-0 flex-1 pr-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6F8198] truncate">
                   TOTAL PARTIES
                 </p>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-3xl font-extrabold text-[#102B4E] tracking-tight">
+                  <span className="text-2xl xl:text-3xl font-extrabold text-[#102B4E] tracking-tight truncate">
                     {loading ? '...' : (stats?.totalParties || 0)}
                   </span>
                 </div>
@@ -461,7 +359,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <Users className="w-5 h-5" />
               </div>
             </div>
-            <p className="text-[11.5px] text-[#6F8198] mt-1.5 font-medium">
+            <p className="text-[11.5px] text-[#6F8198] mt-1.5 font-medium truncate">
               Verified Forwarders & Consignees
             </p>
           </div>
@@ -485,16 +383,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         {/* KPI 2: ACTIVE CONTAINERS */}
-        <div className="relative overflow-hidden rounded-2xl bg-white border-2 border-[#4338CA] p-5 shadow-2xs transition-all hover:shadow-sm flex flex-col justify-between">
+        <div className="relative overflow-hidden rounded-2xl bg-white border-2 border-[#4338CA] p-5 shadow-2xs transition-all hover:shadow-sm flex flex-col justify-between h-full">
           <div>
             <div className="flex items-start justify-between">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6F8198]">
+              <div className="min-w-0 flex-1 pr-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6F8198] truncate">
                   ACTIVE CONTAINERS
                 </p>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-3xl font-extrabold text-[#102B4E] tracking-tight">
-                    {loading ? '...' : (stats?.activeContainersCount || 0)}
+                  <span className="text-2xl xl:text-3xl font-extrabold text-[#102B4E] tracking-tight truncate">
+                    {loading ? '...' : (stats?.totalContainers || 0)}
                   </span>
                 </div>
               </div>
@@ -502,7 +400,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <Box className="w-5 h-5" />
               </div>
             </div>
-            <p className="text-[11.5px] text-[#6F8198] mt-1.5 font-medium">
+            <p className="text-[11.5px] text-[#6F8198] mt-1.5 font-medium truncate">
               CFS Yard Movements & Drayage
             </p>
           </div>
@@ -525,16 +423,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         {/* KPI 3: INVOICES THIS MONTH */}
-        <div className="relative overflow-hidden rounded-2xl bg-white border-2 border-[#ED1C24] p-5 shadow-2xs transition-all hover:shadow-sm flex flex-col justify-between">
+        <div className="relative overflow-hidden rounded-2xl bg-white border-2 border-[#ED1C24] p-5 shadow-2xs transition-all hover:shadow-sm flex flex-col justify-between h-full">
           <div>
             <div className="flex items-start justify-between">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6F8198]">
+              <div className="min-w-0 flex-1 pr-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6F8198] truncate">
                   INVOICES THIS MONTH
                 </p>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-3xl font-extrabold text-[#102B4E] tracking-tight">
-                    {loading ? '...' : (stats?.invoicesThisMonthCount || 0)}
+                  <span className="text-2xl xl:text-3xl font-extrabold text-[#102B4E] tracking-tight truncate">
+                    {loading ? '...' : (stats?.invoicesThisMonth || 0)}
                   </span>
                 </div>
               </div>
@@ -542,8 +440,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <FileText className="w-5 h-5" />
               </div>
             </div>
-            <p className="text-[11.5px] text-[#6F8198] mt-1.5 font-medium">
-              {stats?.invoicesThisMonthCount || 0} Total Invoiced
+            <p className="text-[11.5px] text-[#6F8198] mt-1.5 font-medium truncate">
+              {formatCurrencyWithSymbol(stats?.thisMonthBilling || 0)} Billed This Month
             </p>
           </div>
           <div className="mt-3 pt-1">
@@ -565,15 +463,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
 
         {/* KPI 4: OUTSTANDING AMOUNT */}
-        <div className="relative overflow-hidden rounded-2xl bg-white border-2 border-[#F59E0B] p-5 shadow-2xs transition-all hover:shadow-sm flex flex-col justify-between">
+        <div className="relative overflow-hidden rounded-2xl bg-white border-2 border-[#F59E0B] p-5 shadow-2xs transition-all hover:shadow-sm flex flex-col justify-between h-full">
           <div>
             <div className="flex items-start justify-between">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6F8198]">
+              <div className="min-w-0 flex-1 pr-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#6F8198] truncate">
                   OUTSTANDING AMOUNT
                 </p>
                 <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-3xl font-extrabold text-[#102B4E] tracking-tight">
+                  <span
+                    className="text-2xl xl:text-3xl font-extrabold text-[#102B4E] tracking-tight truncate"
+                    title={formatCurrencyWithSymbol(stats?.outstandingAmount || 0)}
+                  >
                     {loading ? '...' : formatCurrencyWithSymbol(stats?.outstandingAmount || 0)}
                   </span>
                 </div>
@@ -582,7 +483,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <IndianRupee className="w-5 h-5" />
               </div>
             </div>
-            <p className="text-[11.5px] text-[#6F8198] mt-1.5 font-medium">
+            <p className="text-[11.5px] text-[#6F8198] mt-1.5 font-medium truncate">
               {stats?.pendingInvoicesCount || 0} Invoices Pending Clearance
             </p>
           </div>
@@ -626,23 +527,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
-            {/* Day / Week / Month / Year segmented pills */}
-            <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs">
-              {(['Day', 'Week', 'Month', 'Year'] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setTeuTimeframe(t)}
-                  className={`px-3 py-1 rounded-lg font-bold transition-all cursor-pointer ${
-                    teuTimeframe === t
-                      ? 'bg-[#1877F2] text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-
             {/* Container Operations Navigation Link */}
             <button
               onClick={() => onNavigateTab('containers')}
@@ -673,12 +557,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <span className="text-xl font-black text-[#102B4E]">
                     {loading ? '...' : (stats?.todayTeus || 0)}
                   </span>
-                  <span className="text-[9.5px] font-bold text-emerald-600">
-                    ↑ 0%
-                  </span>
                 </div>
                 <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">
-                  vs. Yesterday
+                  Logged today
                 </p>
               </div>
             </div>
@@ -697,9 +578,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-xl font-black text-[#102B4E]">
                     {loading ? '...' : (stats?.thisMonthTeus || 0)}
-                  </span>
-                  <span className="text-[9.5px] font-bold text-emerald-600">
-                    ↑ 0%
                   </span>
                 </div>
                 <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">
@@ -721,10 +599,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="mt-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-xl font-black text-[#102B4E]">
-                    {loading ? '...' : (stats?.activeInYardTeus || 0)}
-                  </span>
-                  <span className="text-[9.5px] font-bold text-emerald-600">
-                    ↑ 0%
+                    {loading ? '...' : (stats?.activeTeus || 0)}
                   </span>
                 </div>
                 <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">
@@ -746,7 +621,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="mt-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-xl font-black text-[#102B4E]">
-                    {loading ? '...' : (stats?.totalRecordedTeus || 0)}
+                    {loading ? '...' : (stats?.totalTeus || 0)}
                   </span>
                 </div>
                 <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">
@@ -756,89 +631,91 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
-          {/* Right Column: Dual Bar Chart for In-Yard vs Out-Yard */}
+          {/* Right Column: Dual Bar Chart for Daily TEUs vs Containers */}
           <div className="lg:col-span-6 flex flex-col justify-between p-4 rounded-xl border border-[#DCE6F1] bg-white">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-4">
                 <span className="text-xs font-bold text-[#102B4E]">
-                  TEU Movement Trend
+                  7-Day TEU Throughput
                 </span>
                 <div className="flex items-center gap-3 text-[11px]">
                   <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#ED1C24]" /> In-Yard
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#ED1C24]" /> TEUs
                   </span>
                   <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#3B82F6]" /> Out-Yard
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#3B82F6]" /> Containers
                   </span>
                 </div>
               </div>
               <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
-                Last 7 Days ▾
+                Last 7 Days
               </span>
             </div>
 
             {/* SVG Dual Bar Chart */}
             <div className="relative h-44 w-full">
-              <svg className="w-full h-full" viewBox="0 0 520 160" preserveAspectRatio="none">
-                {/* Horizontal Gridlines */}
-                {[0, 10, 20, 30, 40].map((val, idx) => {
-                  const y = 135 - (val / 40) * 115;
-                  return (
-                    <g key={val}>
-                      <line x1="30" y1={y} x2="510" y2={y} stroke="#F1F5F9" strokeWidth="1" />
-                      <text x="20" y={y + 3} textAnchor="end" fontSize="9" fill="#94A3B8" fontWeight="600">
-                        {val}
-                      </text>
-                    </g>
-                  );
-                })}
+              {teuTrendDays.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                  No container movements recorded in the last 7 days.
+                </div>
+              ) : (
+                <svg className="w-full h-full" viewBox="0 0 520 160" preserveAspectRatio="none">
+                  {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+                    const val = Math.round(teuChartMax * ratio);
+                    const y = 135 - ratio * 115;
+                    return (
+                      <g key={ratio}>
+                        <line x1="30" y1={y} x2="510" y2={y} stroke="#F1F5F9" strokeWidth="1" />
+                        <text x="24" y={y + 3} textAnchor="end" fontSize="9" fill="#94A3B8" fontWeight="600">
+                          {val}
+                        </text>
+                      </g>
+                    );
+                  })}
 
-                {/* Bars per day */}
-                {teuTrendDays.map((day, idx) => {
-                  const xBase = 50 + idx * 65;
-                  const maxH = 115;
-                  const hIn = (day.inYard / 40) * maxH;
-                  const hOut = (day.outYard / 40) * maxH;
-                  const yIn = 135 - hIn;
-                  const yOut = 135 - hOut;
+                  {teuTrendDays.map((day: any, idx: number) => {
+                    const xBase = 48 + idx * 66;
+                    const maxH = 115;
+                    const hTeu = Math.max(2, (day.teus / teuChartMax) * maxH);
+                    const hCont = Math.max(2, (day.containers / teuChartMax) * maxH);
+                    const yTeu = 135 - hTeu;
+                    const yCont = 135 - hCont;
 
-                  return (
-                    <g key={day.date}>
-                      {/* In-Yard Bar (MSK Red) */}
-                      <rect
-                        x={xBase}
-                        y={yIn}
-                        width="14"
-                        height={hIn}
-                        fill="#ED1C24"
-                        rx="2"
-                        className="transition-all hover:opacity-85"
-                      />
-                      {/* Out-Yard Bar (Bright Royal Blue matching reference) */}
-                      <rect
-                        x={xBase + 16}
-                        y={yOut}
-                        width="14"
-                        height={hOut}
-                        fill="#3B82F6"
-                        rx="2"
-                        className="transition-all hover:opacity-85"
-                      />
-                      {/* Date Label */}
-                      <text
-                        x={xBase + 15}
-                        y="152"
-                        textAnchor="middle"
-                        fontSize="9.5"
-                        fill="#64748B"
-                        fontWeight="600"
-                      >
-                        {day.date}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
+                    return (
+                      <g key={`${day.date}-${idx}`}>
+                        <rect
+                          x={xBase}
+                          y={yTeu}
+                          width="14"
+                          height={hTeu}
+                          fill="#ED1C24"
+                          rx="2"
+                          className="transition-all hover:opacity-85"
+                        />
+                        <rect
+                          x={xBase + 16}
+                          y={yCont}
+                          width="14"
+                          height={hCont}
+                          fill="#3B82F6"
+                          rx="2"
+                          className="transition-all hover:opacity-85"
+                        />
+                        <text
+                          x={xBase + 15}
+                          y="152"
+                          textAnchor="middle"
+                          fontSize="9.5"
+                          fill="#64748B"
+                          fontWeight="600"
+                        >
+                          {day.date}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              )}
             </div>
           </div>
         </div>
@@ -992,24 +869,30 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           <div className="divide-y divide-slate-100 pt-3">
-            {recentActivities.map((act) => {
-              const Icon = act.icon;
-              return (
-                <div key={act.id} className="py-2.5 flex items-start gap-3 group hover:bg-slate-50/80 rounded-lg px-1.5 transition-colors">
-                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${act.color}`}>
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <p className="text-xs font-bold text-[#102B4E] truncate">{act.title}</p>
-                      <span className="text-[10px] text-slate-400 font-medium shrink-0">{act.time}</span>
+            {recentActivities.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400 font-medium">
+                No recent operational activity logged yet.
+              </div>
+            ) : (
+              recentActivities.map((act: any) => {
+                const Icon = act.icon;
+                return (
+                  <div key={act.id} className="py-2.5 flex items-start gap-3 group hover:bg-slate-50/80 rounded-lg px-1.5 transition-colors">
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${act.color}`}>
+                      <Icon className="w-4 h-4" />
                     </div>
-                    <p className="text-[11px] font-semibold text-[#0284C7] truncate">{act.ref}</p>
-                    <p className="text-[10.5px] text-slate-500 truncate">{act.party}</p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="text-xs font-bold text-[#102B4E] truncate">{act.title}</p>
+                        <span className="text-[10px] text-slate-400 font-medium shrink-0">{act.time}</span>
+                      </div>
+                      <p className="text-[11px] font-semibold text-[#0284C7] truncate">{act.ref}</p>
+                      <p className="text-[10.5px] text-slate-500 truncate">{act.party}</p>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
           {/* Container Size Distribution summary pill (Section 7) */}
@@ -1070,7 +953,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         <div className="text-[10px] text-slate-400">{inv.party?.gstin || '-'}</div>
                       </td>
                       <td className="py-3 font-bold text-[#102B4E]">
-                        {formatCurrencyWithSymbol(inv.totalAmount)}
+                        {formatCurrencyWithSymbol(inv.grandTotal ?? 0)}
                       </td>
                       <td className="py-3">
                         <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -1110,7 +993,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 ) : (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-slate-400 font-medium">
-                      No invoices created yet. Click "+ Create Tax Invoice" to begin.
+                      No invoices created yet. Click "Create Invoice" above to begin.
                     </td>
                   </tr>
                 )}
@@ -1149,25 +1032,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {displayContainers.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 pl-1">
-                      <div className="font-extrabold text-[#102B4E]">{c.containerNumber}</div>
-                      <div className="text-[10px] text-slate-400 font-medium">{c.size} • {c.type}</div>
-                    </td>
-                    <td className="py-3">
-                      <div className="font-semibold text-slate-800 truncate max-w-[170px]">
-                        {c.party?.legalName || 'Unassigned'}
-                      </div>
-                    </td>
-                    <td className="py-3 font-mono text-[11px] text-[#0284C7]">
-                      {c.job?.jobNumber || '-'}
-                    </td>
-                    <td className="py-3 pr-1 text-right">
-                      {getContainerStatusBadge(c.status)}
+                {displayContainers.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-8 text-center text-slate-400 font-medium">
+                      No active containers currently tracked.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  displayContainers.map((c: any) => (
+                    <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-3 pl-1">
+                        <div className="font-extrabold text-[#102B4E]">{c.containerNumber}</div>
+                        <div className="text-[10px] text-slate-400 font-medium">{c.size} • {c.type}</div>
+                      </td>
+                      <td className="py-3">
+                        <div className="font-semibold text-slate-800 truncate max-w-[170px]">
+                          {c.party?.legalName || 'Unassigned'}
+                        </div>
+                      </td>
+                      <td className="py-3 font-mono text-[11px] text-[#0284C7]">
+                        {c.job?.jobNumber || '-'}
+                      </td>
+                      <td className="py-3 pr-1 text-right">
+                        {getContainerStatusBadge(c.status)}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

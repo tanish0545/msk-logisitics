@@ -344,6 +344,8 @@ model InvoiceContainer {
   htCharges             Float     @default(0)
   logisticsCharges      Float     @default(0)
   emptyTransportCharges Float     @default(0)
+  emptyInCfs            String?
+  emptyOutSfs           String?
 
   @@index([invoiceId])
   @@index([containerId])

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { formatCurrency } from '../utils/currency';
+import { MSK_EMAIL } from '../constants/company';
 
 interface VerificationData {
   verified: boolean;
@@ -78,13 +79,17 @@ export const HtBillVerificationPage: React.FC<HtBillVerificationPageProps> = ({ 
 
   const formatDate = (d?: string | null) => {
     if (!d) return '-';
+    const trimmed = String(d).trim();
+    const dmy = trimmed.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+    if (dmy) {
+      return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+    }
     const date = new Date(d);
     if (isNaN(date.getTime())) return '-';
-    return date.toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const year = date.getFullYear();
+    return `${day}/${month}/${year}`;
   };
 
   return (
@@ -92,11 +97,11 @@ export const HtBillVerificationPage: React.FC<HtBillVerificationPageProps> = ({ 
       {/* Top Banner Header */}
       <header className="max-w-xl mx-auto w-full pt-4 pb-2 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-lg">
+          <div className="h-10 px-2 rounded-xl bg-white py-1 flex items-center justify-center shadow-lg">
             <img
-              src="/images/msk-logo.png"
+              src="/images/msk-logistics-logo-transparent.png"
               alt="MSK Logo"
-              className="max-h-8 max-w-8 object-contain"
+              className="max-h-8 w-auto object-contain"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
               }}
@@ -144,7 +149,7 @@ export const HtBillVerificationPage: React.FC<HtBillVerificationPageProps> = ({ 
                 </p>
               </div>
               <p className="text-[11px] text-slate-500 max-w-md mx-auto pt-2 border-t border-slate-100">
-                This verification URL may be invalid, or the record has been revoked. If you believe this is an error, please contact MSK Logistic Solution accounts desk at accounts@msklogisticsolution.com.
+                This verification URL may be invalid, or the record has been revoked. If you believe this is an error, please contact MSK Logistic Solution accounts desk at {MSK_EMAIL}.
               </p>
             </div>
           ) : (
@@ -157,14 +162,14 @@ export const HtBillVerificationPage: React.FC<HtBillVerificationPageProps> = ({ 
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-black uppercase tracking-wider bg-white/20 px-2 py-0.5 rounded">
-                      GENUINE RECORD
+                      MSK ERP RECORD
                     </span>
                     <span className="text-[10px] text-emerald-100 font-mono">
                       {formatDate(data.verifiedAt)}
                     </span>
                   </div>
                   <h2 className="text-base font-bold tracking-tight mt-0.5">
-                    H & T Tax Invoice Verified Authentic
+                    H &amp; T Tax Invoice Record Found
                   </h2>
                 </div>
               </div>
@@ -282,7 +287,7 @@ export const HtBillVerificationPage: React.FC<HtBillVerificationPageProps> = ({ 
 
               {/* Disclaimer Footer */}
               <div className="bg-slate-50 border-t border-slate-200 px-6 py-3 text-center text-[10px] text-slate-500">
-                Document digitally recorded and verified against MSK Logistic ERP ledger.
+                Document recorded in MSK Logistic Solution ERP billing ledger.
               </div>
             </div>
           )}

@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import prisma from '../prisma.js';
 export type JobFormatType = 'FORMAT_1' | 'FORMAT_2' | 'FORMAT_3';
 export interface JobFormatMeta {

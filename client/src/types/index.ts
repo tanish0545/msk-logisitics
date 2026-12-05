@@ -1,15 +1,30 @@
 export type UserRole = 'ADMIN' | 'ACCOUNT_MANAGER' | 'DATA_ENTRY' | 'BILLING' | 'OPERATIONS' | 'ACCOUNTANT' | 'VIEWER';
 
+export interface DataEntryContainerItem {
+  id?: string;
+  containerNumber: string;
+  size: string;
+  type: string;
+  sealNumber?: string;
+  emptyInDate?: string;
+  cartingDate?: string;
+  stuffingDate?: string;
+  gateInDate?: string;
+  gateOutDate?: string;
+  status?: string;
+  remarks?: string;
+}
+
 export interface DataEntryRecord {
   id: string;
   entryNumber: string;
-  operationType: 'CARTING' | 'STUFFING' | 'CARTING_AND_STUFFING';
+  operationType: 'CARTING' | 'STUFFING' | 'CARTING_AND_STUFFING' | 'DAILY_REPORT' | string;
   operationDate: string;
   containerType: string;
-  containerSize: '20 FT' | '40 FT';
+  containerSize: string;
   containerNumber: string;
   sealNumber: string;
-  movementType: 'IN' | 'OUT';
+  movementType: 'IN' | 'OUT' | string;
   shippingLine: string;
   exporterName: string;
   exporterId?: string | null;
@@ -25,15 +40,59 @@ export interface DataEntryRecord {
   version: number;
   createdAt: string;
   updatedAt: string;
+
+  // 14 Operational Fields & Multi-Container Extensions
+  jobNumber?: string;
+  jobDate?: string;
+  jobId?: string | null;
+  partyId?: string | null;
+  customerName?: string;
+  operatorId?: string | null;
+  operatorName?: string;
+  shipment?: string;
+  location?: string;
+  cfsLocation?: string;
+  bookingNumber?: string;
+  doNumber?: string;
+  size?: string;
+  type?: string;
+  emptyInDate?: string;
+  cartingDate?: string;
+  stuffingDate?: string;
+  gateInDate?: string;
+  gateOutDate?: string;
+  invoiceCfs?: string;
+  mskInvoiceNo?: string;
+  containers?: DataEntryContainerItem[];
+  field1Label?: string;
+  field4Label?: string;
+  field12Label?: string;
+  meta?: any;
 }
 
 export interface DataEntryReferenceData {
   containerSizes: string[];
   containerTypes: string[];
+  cargoTypes?: string[];
   movementTypes: string[];
   operationTypes: string[];
   shippingLines: string[];
   exporters: { id: string; name: string }[];
+  cfsLocations?: string[];
+}
+
+export interface OperationalContextData {
+  parties: { id: string; legalName: string; tradeName?: string | null; gstin?: string | null; city?: string | null; state?: string | null }[];
+  exporters?: { id: string; name: string; iecCode?: string | null; email?: string | null; phone?: string | null }[];
+  jobs: { id: string; jobNumber: string; partyId: string; party?: { id: string; legalName: string; tradeName?: string | null; gstin?: string | null } | null; shipmentRef?: string | null; bookingDetails?: string | null; port?: string | null; destination?: string | null; createdAt: string }[];
+  containers?: { id: string; containerNumber: string; size?: string | null; type?: string | null; partyId?: string | null; jobId?: string | null }[];
+  invoices: { id: string; invoiceNumber: string; partyId: string; jobId?: string | null; billType: string; grandTotal: number; invoiceDate: string }[];
+  users: { id: string; name: string; email: string; role: string }[];
+  shippingLines?: string[];
+  containerSizes: string[];
+  containerTypes: string[];
+  cargoTypes?: string[];
+  cfsLocations: string[];
 }
 
 export interface CartingRecord {
@@ -81,11 +140,15 @@ export interface User {
   name: string;
   role: UserRole;
   avatarUrl?: string;
+  createdAt?: string;
+  active?: boolean;
 }
 
 export type Currency = 'INR' | 'USD';
 
-export type BillType = 'EMPTY_CONTAINER' | 'CREDIT_NOTE' | 'HT_BILL' | 'FORWARDING';
+export type BillType = 'EMPTY_CONTAINER' | 'CREDIT_NOTE' | 'HT_BILL' | 'FORWARDING' | 'CLEARANCE_BILL' | 'OTHER' | 'TAX_INVOICE';
+
+export type HtSubtype = 'HT_BILL' | 'PROFORMO' | 'PERFORMO';
 
 export interface BillTypeOption {
   id: BillType;
@@ -124,6 +187,38 @@ export const BILL_TYPE_LIST: BillTypeOption[] = [
     orderNumber: 4,
     badge: 'Bill 4',
   },
+  {
+    id: 'CLEARANCE_BILL',
+    label: 'Clearance Bill',
+    subtitle: 'Customs clearance, Shipping Bill, MBL/HBL, duty/agency & logistics charges',
+    orderNumber: 5,
+    badge: 'Bill 5',
+  },
+  {
+    id: 'OTHER',
+    label: 'Other',
+    subtitle: 'Tax invoices, general commercial billing & custom document formats',
+    orderNumber: 6,
+    badge: 'Bill 6',
+  },
+];
+
+export interface OtherBillTypeOption {
+  id: BillType;
+  label: string;
+  subtitle: string;
+  orderNumber: number;
+  badge?: string;
+}
+
+export const OTHER_BILL_TYPE_LIST: OtherBillTypeOption[] = [
+  {
+    id: 'TAX_INVOICE',
+    label: 'Tax Invoice',
+    subtitle: 'Conventional commercial tax invoice for general logistics & transport services',
+    orderNumber: 1,
+    badge: 'Standard',
+  },
 ];
 
 export type BillFormatId = 'format-1' | 'format-2' | 'format-3' | 'format-4' | 'format-5';
@@ -139,38 +234,38 @@ export interface BillFormatOption {
 export const BILL_FORMAT_SLOTS: BillFormatOption[] = [
   {
     id: 'format-1',
-    name: 'Bill Format 1 (Standard MSK Tax Invoice)',
-    description: 'Exact company reference format: 9-column container table, 7-column charges, dual logo header, itemized tax summary & banking block.',
+    name: 'Standard Tax Invoice',
+    description: 'Container & particulars billing table, itemized GST breakdown & bank remittance details.',
     isReady: true,
-    referenceTag: 'Official Image 3 Design',
+    referenceTag: 'Tax Invoice',
   },
   {
     id: 'format-2',
-    name: 'Bill Format 2 (Template Slot 2)',
-    description: 'Reserved template slot — ready for second custom invoice layout reference.',
-    isReady: false,
-    referenceTag: 'Slot 2 (Ready for Reference)',
+    name: 'Empty Container Bill',
+    description: 'Empty container movement, lift-on/off & yard transport billing.',
+    isReady: true,
+    referenceTag: 'Empty Bill',
   },
   {
     id: 'format-3',
-    name: 'Bill Format 3 (Template Slot 3)',
-    description: 'Reserved template slot — ready for third custom invoice layout reference.',
-    isReady: false,
-    referenceTag: 'Slot 3 (Ready for Reference)',
+    name: 'Credit Note',
+    description: 'Rate adjustment, billing revision & GST credit note.',
+    isReady: true,
+    referenceTag: 'Credit Note',
   },
   {
     id: 'format-4',
-    name: 'Bill Format 4 (Template Slot 4)',
-    description: 'Reserved template slot — ready for fourth custom invoice layout reference.',
-    isReady: false,
-    referenceTag: 'Slot 4 (Ready for Reference)',
+    name: 'H & T / Proformo Bill',
+    description: 'Handling, local transport carting & proformo logistics billing.',
+    isReady: true,
+    referenceTag: 'H & T Bill',
   },
   {
     id: 'format-5',
-    name: 'Bill Format 5 (Template Slot 5)',
-    description: 'Reserved template slot — ready for fifth custom invoice layout reference.',
-    isReady: false,
-    referenceTag: 'Slot 5 (Ready for Reference)',
+    name: 'Forwarding Bill',
+    description: 'Freight forwarding, ocean BL documentation & liner charges.',
+    isReady: true,
+    referenceTag: 'Forwarding Bill',
   },
 ];
 
@@ -616,3 +711,65 @@ export interface EmailSendResult {
   isMock: boolean;
   error?: string;
 }
+
+export interface UpdateInfo {
+  version: string;
+  files?: any[];
+  path?: string;
+  sha512?: string;
+  releaseName?: string;
+  releaseNotes?: string | any[];
+  releaseDate?: string;
+}
+
+export interface DownloadProgress {
+  bytesPerSecond: number;
+  percent: number;
+  transferred: number;
+  total: number;
+}
+
+export type UpdaterStatus =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
+
+export interface UpdaterStatusPayload {
+  status: UpdaterStatus;
+  info?: UpdateInfo | null;
+  error?: string | null;
+  progress?: DownloadProgress | null;
+}
+
+export interface CheckUpdateResult {
+  success: boolean;
+  updateAvailable?: boolean;
+  devMode?: boolean;
+  version?: string;
+  message?: string;
+  info?: UpdateInfo | null;
+  error?: string;
+}
+
+export interface ElectronAPI {
+  isDesktop: boolean;
+  platform: string;
+  version: string;
+  getVersion: () => Promise<string>;
+  checkForUpdates: () => Promise<CheckUpdateResult>;
+  downloadUpdate: () => Promise<{ success: boolean; error?: string }>;
+  installUpdate: () => Promise<void>;
+  onUpdaterStatus: (callback: (payload: UpdaterStatusPayload) => void) => () => void;
+  onDownloadProgress: (callback: (progress: DownloadProgress) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    electronAPI?: ElectronAPI;
+  }
+}
+

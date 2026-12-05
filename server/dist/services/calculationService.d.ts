@@ -32,6 +32,30 @@ export interface TaxCalculationOptions {
     customTotalGstRate?: number;
     forceInterState?: boolean;
 }
+export interface ClearanceTaxCalculationResult extends TaxCalculationResult {
+    nonGstTotal: number;
+    advanceReceived: number;
+    netPayable: number;
+    reverseChargeTax: number;
+    lineResults: Array<{
+        currency: string;
+        rate: number;
+        quantity: number;
+        amountCur: number;
+        exchangeRate: number;
+        amountInr: number;
+        taxType: 'T' | 'P' | 'E' | 'R' | 'N';
+        nonGstValue: number;
+        taxableValue: number;
+        cgstRate: number;
+        cgstAmount: number;
+        sgstRate: number;
+        sgstAmount: number;
+        igstRate: number;
+        igstAmount: number;
+        totalInr: number;
+    }>;
+}
 export declare class CalculationService {
     /**
      * Calculate difference in full calendar days between two dates, INCLUSIVE of both start and end date (+1 day).
@@ -49,6 +73,25 @@ export declare class CalculationService {
      * 3. Loaded Container Ground Rent Days = Loaded Container Out Date - Stuffing Date + 1 (inclusive)
      */
     static calculateContainerDays(cartingDate?: Date | string | null, emptyGateInDate?: Date | string | null, stuffingDate?: Date | string | null, lddOutDate?: Date | string | null, manualEmptyDays?: number | null, manualCartingDays?: number | null, manualLoadedDays?: number | null, isOverride?: boolean): Promise<ContainerDateCalculation>;
+    /**
+     * Calculate Clearance Bill totals with per-line Currency, Exchange Rate, Tax Classification (T/P/E/R/N),
+     * CGST/SGST/IGST, Advance Received, Round-Off, Net Payable, and Reverse Charge GST.
+     */
+    static calculateClearanceTaxes(items: Array<{
+        description?: string;
+        hsnSacCode?: string;
+        currency?: string;
+        rate: number;
+        quantity: number;
+        exchangeRate?: number;
+        taxType?: string;
+        discount?: number;
+        cgstRate?: number;
+        sgstRate?: number;
+        igstRate?: number;
+    }>, partyStateCode: string, advanceReceived?: number, options?: TaxCalculationOptions & {
+        manualRoundOff?: number;
+    }): Promise<ClearanceTaxCalculationResult>;
     /**
      * Calculate Invoice Totals and Taxes based on party state vs company state
      */

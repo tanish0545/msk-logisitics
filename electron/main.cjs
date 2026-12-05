@@ -1,0 +1,550 @@
+const fs = require('fs');
+const path = require('path');
+try {
+  fs.appendFileSync(path.join(path.dirname(process.execPath), 'debug_main.log'), `[${new Date().toISOString()}] main.cjs loaded. execPath=${process.execPath}\n`);
+} catch (e) { }
+
+// Ensure the main process runs in GUI mode even if invoked in an environment with ELECTRON_RUN_AS_NODE
+delete process.env.ELECTRON_RUN_AS_NODE;
+
+const electron = require('electron');
+const app = electron.app;
+const BrowserWindow = electron.BrowserWindow;
+const Menu = electron.Menu;
+const shell = electron.shell;
+const dialog = electron.dialog;
+const ipcMain = electron.ipcMain;
+
+if (!app) {
+  console.error('Electron app module is not available. Please launch with electron binary.');
+  process.exit(1);
+}
+
+const { spawn } = require('child_process');
+const http = require('http');
+const net = require('net');
+const { URL } = require('url');
+
+// Consistently set Application Name so data resolves to "MSK Logistics ERP"
+app.name = 'MSK Logistics ERP';
+try {
+  const appData = app.getPath('appData');
+  app.setPath('userData', path.join(appData, 'MSK Logistics ERP'));
+} catch { }
+
+let mainWindow = null;
+let serverProcess = null;
+
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+  process.exit(0);
+}
+
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+});
+
+const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
+let serverPort = Number(process.env.PORT || 5000);
+const getClientUrl = () => (isDev ? 'http://localhost:3000' : `http://localhost:${serverPort}`);
+
+// Strip passwords and secrets from URLs for safe logging
+function sanitizeUrl(rawUrl) {
+  if (!rawUrl) return '(not configured)';
+  try {
+    const u = new URL(rawUrl);
+    return `${u.protocol}//${u.username ? u.username + ':***@' : ''}${u.hostname}:${u.port || '5432'}${u.pathname}`;
+  } catch {
+    return '(invalid url format)';
+  }
+}
+
+// Strip credentials from arbitrary log strings
+function sanitizeLog(msg) {
+  if (typeof msg !== 'string') return msg;
+  return msg.replace(/(postgres(?:ql)?:\/\/[^:]+:)([^@]+)(@)/gi, '$1***$3');
+}
+
+function logToFile(msg) {
+  const sanitized = sanitizeLog(msg);
+  const line = `[${new Date().toISOString()}] ${sanitized}\n`;
+  try {
+    const exeLog = path.join(path.dirname(process.execPath), 'app-runtime.log');
+    fs.appendFileSync(exeLog, line);
+  } catch { }
+  try {
+    const logDir = app.getPath('userData');
+    if (!fs.existsSync(logDir)) {
+      fs.mkdirSync(logDir, { recursive: true });
+    }
+    fs.appendFileSync(path.join(logDir, 'app-runtime.log'), line);
+  } catch { }
+}
+
+process.on('uncaughtException', (err) => {
+  logToFile(`[UNCAUGHT EXCEPTION] ${err.stack || err.message}`);
+});
+
+process.on('unhandledRejection', (reason) => {
+  logToFile(`[UNHANDLED REJECTION] ${reason}`);
+});
+
+// Load environment variables from the bundled .env file
+function loadEnvVariables() {
+  const candidates = [
+    // 1. Packaged resources path: <InstallDir>\resources\.env
+    path.join(process.resourcesPath || '', '.env'),
+    // 2. Program directory: <InstallDir>\.env
+    path.join(path.dirname(process.execPath || ''), '.env'),
+    // 3. UserData directory: %APPDATA%\MSK Logistics ERP\.env
+    path.join(app.getPath('userData'), '.env'),
+    // 4. ASAR root or workspace root: __dirname/../.env
+    path.join(__dirname, '..', '.env'),
+    path.join(__dirname, '..', '..', '.env'),
+    path.join(__dirname, '..', 'server', '.env'),
+    // 5. CWD paths
+    path.join(process.cwd(), '.env'),
+    path.join(process.cwd(), 'server', '.env'),
+  ];
+
+  for (const envFile of candidates) {
+    try {
+      if (fs.existsSync(envFile)) {
+        logToFile(`Loading environment from: ${envFile}`);
+        const content = fs.readFileSync(envFile, 'utf8');
+        for (const line of content.split('\n')) {
+          const trimmed = line.trim();
+          if (trimmed && !trimmed.startsWith('#')) {
+            const eqIdx = trimmed.indexOf('=');
+            if (eqIdx > 0) {
+              const key = trimmed.slice(0, eqIdx).trim();
+              let val = trimmed.slice(eqIdx + 1).trim();
+              if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+                val = val.slice(1, -1);
+              }
+              if (!process.env[key]) {
+                process.env[key] = val;
+              }
+            }
+          }
+        }
+        if (process.env.DATABASE_URL) {
+          break;
+        }
+      }
+    } catch (e) {
+      logToFile(`Error reading ${envFile}: ${e.message}`);
+    }
+  }
+
+  logToFile(`Database status: ${process.env.DATABASE_URL ? sanitizeUrl(process.env.DATABASE_URL) : 'NOT CONFIGURED'}`);
+}
+
+// Pre-flight non-destructive check to verify the database server is reachable over internet
+function testDatabaseReachability(dbUrl, timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    if (!dbUrl || typeof dbUrl !== 'string') {
+      return resolve({ ok: false, error: 'DATABASE_URL is missing' });
+    }
+    try {
+      const u = new URL(dbUrl);
+      const port = parseInt(u.port || '5432', 10);
+      const host = u.hostname;
+      if (!host) {
+        return resolve({ ok: false, error: 'Database host is invalid' });
+      }
+
+      logToFile(`Testing network reachability to database host: ${host}:${port}`);
+      const socket = net.createConnection({ host, port }, () => {
+        socket.destroy();
+        logToFile(`Database host ${host}:${port} is reachable`);
+        resolve({ ok: true, host });
+      });
+
+      socket.setTimeout(timeoutMs);
+      socket.on('timeout', () => {
+        socket.destroy();
+        const err = `Connection to cloud database host ${host}:${port} timed out after ${timeoutMs / 1000}s.`;
+        logToFile(`[DB Timeout] ${err}`);
+        resolve({ ok: false, error: err, host });
+      });
+
+      socket.on('error', (err) => {
+        socket.destroy();
+        logToFile(`[DB Socket Error] ${err.message}`);
+        resolve({ ok: false, error: err.message, host });
+      });
+    } catch (err) {
+      resolve({ ok: false, error: err.message });
+    }
+  });
+}
+
+function checkServerHealth(port) {
+  return new Promise((resolve) => {
+    const req = http.get(`http://localhost:${port}/api/health`, (res) => {
+      let body = '';
+      res.on('data', (c) => (body += c));
+      res.on('end', () => {
+        try {
+          const json = JSON.parse(body);
+          const isMsk = json && json.app === 'MSK Logistic Solution ERP';
+          const dbVal = json?.database || 'UNKNOWN';
+          const databaseConfigured =
+            typeof json?.databaseConfigured === 'boolean'
+              ? json.databaseConfigured
+              : ['CONNECTED', 'CONFIGURED', 'DISCONNECTED'].includes(dbVal);
+          resolve({
+            active: res.statusCode < 500,
+            isMsk,
+            database: dbVal,
+            databaseConfigured,
+            databaseHealthy: Boolean(json?.databaseHealthy ?? (dbVal === 'CONNECTED' || dbVal === 'CONFIGURED')),
+          });
+        } catch {
+          resolve({ active: res.statusCode < 500, isMsk: false, database: 'UNKNOWN', databaseConfigured: false, databaseHealthy: false });
+        }
+      });
+    });
+    req.on('error', () => resolve({ active: false, isMsk: false, database: 'NONE', databaseConfigured: false, databaseHealthy: false }));
+    req.setTimeout(1500, () => {
+      req.destroy();
+      resolve({ active: false, isMsk: false, database: 'NONE', databaseConfigured: false, databaseHealthy: false });
+    });
+  });
+}
+
+function isPortAvailable(port) {
+  return new Promise((resolve) => {
+    const tester = net.createServer()
+      .once('error', () => resolve(false))
+      .once('listening', () => {
+        tester.close(() => resolve(true));
+      })
+      .listen(port, '127.0.0.1');
+  });
+}
+
+async function resolveServerPort(preferredPort) {
+  for (let p = preferredPort; p <= preferredPort + 10; p++) {
+    const health = await checkServerHealth(p);
+    if (health.active && health.isMsk && health.databaseConfigured) {
+      return { port: p, reuseExisting: true };
+    }
+    if (await isPortAvailable(p)) {
+      return { port: p, reuseExisting: false };
+    }
+  }
+  return { port: preferredPort, reuseExisting: false };
+}
+
+async function waitForServer(port, timeoutMs = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const health = await checkServerHealth(port);
+    if (health.active && health.isMsk && health.databaseConfigured) {
+      return true;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
+
+async function startServerIfNeeded() {
+  const basePort = Number(process.env.PORT || 5000);
+  logToFile(`Checking port availability starting at ${basePort}...`);
+  const resolved = await resolveServerPort(basePort);
+  serverPort = resolved.port;
+
+  if (resolved.reuseExisting) {
+    logToFile(`Verified MSK backend server already active on port ${serverPort}`);
+    return true;
+  }
+
+  const serverDir = path.join(__dirname, '..', 'server');
+  const serverScript = fs.existsSync(path.join(serverDir, 'dist', 'server.js'))
+    ? path.join(serverDir, 'dist', 'server.js')
+    : path.join(serverDir, 'dist', 'index.js');
+  const workingDir = app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, '..');
+
+  logToFile(`Spawning server process on port ${serverPort}: execPath=${process.execPath}, script=${serverScript}`);
+
+  try {
+    const env = {
+      ...process.env,
+      PORT: String(serverPort),
+      ELECTRON_RUN_AS_NODE: '1',
+      RESOURCES_PATH: process.resourcesPath || '',
+    };
+
+    serverProcess = spawn(process.execPath, [serverScript], {
+      cwd: workingDir,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+    });
+
+    serverProcess.stdout.on('data', (data) => {
+      const msg = sanitizeLog(data.toString().trim());
+      logToFile(`[Server stdout] ${msg}`);
+      console.log(`[Backend Server] ${msg}`);
+    });
+
+    serverProcess.stderr.on('data', (data) => {
+      const msg = sanitizeLog(data.toString().trim());
+      logToFile(`[Server stderr] ${msg}`);
+      console.error(`[Backend Server Error] ${msg}`);
+    });
+
+    serverProcess.on('error', (err) => {
+      logToFile(`[Server error] ${err.message}`);
+      console.error('Failed to start embedded server:', err);
+    });
+
+    serverProcess.on('exit', (code, signal) => {
+      logToFile(`[Server exit] code=${code}, signal=${signal}`);
+      console.log(`[Backend Server] Exited with code ${code}, signal ${signal}`);
+    });
+
+    return true;
+  } catch (err) {
+    logToFile(`[Server spawn exception] ${err.message}`);
+    console.warn('Could not launch server child process:', err.message);
+    return false;
+  }
+}
+
+function createMenu() {
+  const template = [
+    {
+      label: 'File',
+      submenu: [
+        {
+          label: 'Reload',
+          accelerator: 'CmdOrCtrl+R',
+          click: () => mainWindow?.webContents.reload(),
+        },
+        {
+          label: 'Force Reload',
+          accelerator: 'CmdOrCtrl+Shift+R',
+          click: () => mainWindow?.webContents.reloadIgnoringCache(),
+        },
+        { type: 'separator' },
+        {
+          label: 'Exit',
+          accelerator: 'CmdOrCtrl+Q',
+          click: () => app.quit(),
+        },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        {
+          label: 'Zoom In',
+          accelerator: 'CmdOrCtrl+Plus',
+          role: 'zoomIn',
+        },
+        {
+          label: 'Zoom Out',
+          accelerator: 'CmdOrCtrl+-',
+          role: 'zoomOut',
+        },
+        {
+          label: 'Reset Zoom (100%)',
+          accelerator: 'CmdOrCtrl+0',
+          role: 'resetZoom',
+        },
+        { type: 'separator' },
+        {
+          label: 'Toggle Full Screen',
+          accelerator: 'F11',
+          role: 'togglefullscreen',
+        },
+        {
+          label: 'Developer Tools',
+          accelerator: 'F12',
+          click: () => mainWindow?.webContents.toggleDevTools(),
+        },
+      ],
+    },
+    {
+      label: 'Help',
+      submenu: [
+        {
+          label: 'About MSK Logistics',
+          click: () => {
+            shell.openExternal('https://www.msklogisticsolution.in');
+          },
+        },
+      ],
+    },
+  ];
+
+  const menu = Menu.buildFromTemplate(template);
+  Menu.setApplicationMenu(menu);
+}
+
+function createWindow() {
+  if (mainWindow) return;
+
+  const distIcon = path.join(__dirname, '..', 'client', 'dist', 'images', 'msk-favicon.png');
+  const publicIcon = path.join(__dirname, '..', 'client', 'public', 'images', 'msk-favicon.png');
+  const windowIcon = fs.existsSync(distIcon) ? distIcon : publicIcon;
+
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1024,
+    minHeight: 700,
+    title: 'MSK Logistics — Enterprise Logistics Solution',
+    icon: windowIcon,
+    backgroundColor: '#062746',
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.cjs'),
+      additionalArguments: [`--app-version=${app.getVersion()}`],
+    },
+    show: false,
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    logToFile('mainWindow ready-to-show emitted, calling show()');
+    mainWindow.show();
+  });
+
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
+    logToFile(`[did-fail-load] code=${errorCode}, desc=${errorDescription}, url=${validatedURL}`);
+  });
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    logToFile('mainWindow successfully loaded page');
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('http:') || url.startsWith('https:')) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+let hasRegisteredVersionHandler = false;
+
+function loadMainApp() {
+  createWindow();
+  if (!hasRegisteredVersionHandler) {
+    hasRegisteredVersionHandler = true;
+    ipcMain.handle('updater:get-version', () => app.getVersion());
+  }
+  const targetUrl = getClientUrl();
+  logToFile(`Loading main application: ${targetUrl}`);
+  mainWindow.loadURL(targetUrl).catch((err) => {
+    logToFile(`Initial loadURL failed, retrying in 1s: ${err.message}`);
+    setTimeout(() => {
+      mainWindow?.loadURL(targetUrl).catch(() => {
+        const indexPath = path.join(__dirname, '..', 'client', 'dist', 'index.html');
+        mainWindow?.loadFile(indexPath).catch(() => { });
+      });
+    }, 1000);
+  });
+}
+
+// Application Lifecycle
+app.whenReady().then(async () => {
+  loadEnvVariables();
+  createMenu();
+
+  if (!process.env.DATABASE_URL) {
+    logToFile('FATAL: DATABASE_URL could not be found in bundled environment or system.');
+    dialog.showErrorBox(
+      'MSK Logistics ERP — Configuration Error',
+      'The application configuration (.env) is missing from the installation resources. Please reinstall the software.'
+    );
+    app.quit();
+    return;
+  }
+
+  // Pre-flight check network reachability to cloud database
+  const reachability = await testDatabaseReachability(process.env.DATABASE_URL);
+  if (!reachability.ok) {
+    logToFile(`Database unreachable: ${reachability.error}`);
+    // Non-fatal warning if offline; user will be able to retry when internet is restored
+    console.warn('Database host is currently unreachable. Launching application in offline/recovery mode.');
+  }
+
+  logToFile('Starting embedded backend server...');
+  await startServerIfNeeded();
+
+  if (!isDev) {
+    const ready = await waitForServer(serverPort, 25000);
+    if (!ready) {
+      logToFile('Backend server took longer than expected to report healthy, opening window anyway.');
+    }
+  }
+
+  loadMainApp();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      loadMainApp();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+let isCleaningUp = false;
+app.on('will-quit', (event) => {
+  if (!serverProcess || serverProcess.killed || serverProcess.exitCode !== null || isCleaningUp) {
+    return;
+  }
+
+  isCleaningUp = true;
+  event.preventDefault();
+
+  const finishQuit = () => {
+    serverProcess = null;
+    app.quit();
+  };
+
+  const forceTimer = setTimeout(() => {
+    try {
+      if (serverProcess && serverProcess.exitCode === null) {
+        serverProcess.kill('SIGTERM');
+      }
+    } catch { }
+    finishQuit();
+  }, 1500);
+
+  serverProcess.once('exit', () => {
+    clearTimeout(forceTimer);
+    finishQuit();
+  });
+
+  try {
+    if (typeof serverProcess.send === 'function' && serverProcess.connected) {
+      serverProcess.send({ type: 'SHUTDOWN' });
+    } else {
+      serverProcess.kill('SIGTERM');
+    }
+  } catch {
+    try {
+      serverProcess.kill('SIGTERM');
+    } catch { }
+  }
+});

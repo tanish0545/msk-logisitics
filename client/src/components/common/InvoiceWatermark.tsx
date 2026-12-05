@@ -1,19 +1,19 @@
 import React from 'react';
 
 interface InvoiceWatermarkProps {
-  opacity?: number; // Default 0.14 (14% opacity - bold, prominent corporate watermark)
-  maxWidth?: string; // Default 640px
+  opacity?: number; // Default 0.25 (25% opacity: clear professional corporate watermark with high legibility)
+  maxWidth?: string; // Default 360px (square emblem)
   className?: string;
 }
 
 /**
- * Shared official MSK Logistic Solution Invoice Watermark Component
- * Renders prominently in the exact horizontal and vertical center of every invoice page,
- * strictly behind all text, tables, totals, signatures, and QR codes.
+ * Shared official MSK Logistic Solution Standalone Emblem Invoice Watermark Component
+ * Renders the standalone MSK symbol/favicon emblem prominently in the exact horizontal
+ * and vertical center of every invoice page, strictly behind all text, tables, and totals.
  */
 export const InvoiceWatermark: React.FC<InvoiceWatermarkProps> = ({
   opacity = 0.14,
-  maxWidth = '640px',
+  maxWidth = '320px',
   className = '',
 }) => {
   return (
@@ -23,25 +23,27 @@ export const InvoiceWatermark: React.FC<InvoiceWatermarkProps> = ({
       style={{
         zIndex: 0,
         pointerEvents: 'none',
+        printColorAdjust: 'exact',
+        WebkitPrintColorAdjust: 'exact',
       }}
     >
       <img
         src="/images/msk-invoice-watermark.png"
         alt=""
-        className="w-[84%] max-w-[640px] object-contain block select-none pointer-events-none"
+        className="w-[46%] max-w-[320px] object-contain block select-none pointer-events-none"
         style={{
           opacity,
           maxWidth,
-          aspectRatio: '2 / 1',
+          aspectRatio: '1 / 1',
           pointerEvents: 'none',
           userSelect: 'none',
-          filter: 'contrast(1.15) saturate(1.1)',
+          printColorAdjust: 'exact',
+          WebkitPrintColorAdjust: 'exact',
         }}
         onError={(e) => {
-          // Graceful fallback if custom path is relocated
           const target = e.target as HTMLImageElement;
-          if (target && !target.src.includes('msk-logo.png')) {
-            target.src = '/images/msk-logo.png';
+          if (target && !target.src.includes('msk-favicon.png')) {
+            target.src = '/images/msk-favicon.png';
           }
         }}
       />

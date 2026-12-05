@@ -22,9 +22,13 @@ import {
   Info,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { Party, Exporter, Job, Container, ChargeMaster, Invoice, CompanySettings, Currency, BillFormatId, BillType, BILL_TYPE_LIST, CONTAINER_SIZES, CONTAINER_TYPES } from '../../types/index';
+import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_EMAIL } from '../../constants/company';
 import { Badge } from '../common/Badge';
 import { DateCalculationBox } from '../common/DateCalculationBox';
+import { StandardInvoiceHeader } from '../common/StandardInvoiceHeader';
+import { InvoiceWatermark } from '../common/InvoiceWatermark';
 import { getCurrencySymbol, formatCurrency } from '../../utils/currency';
 import { EmailSendModal } from '../email/EmailSendModal';
 import { ForwardingBillForm } from '../forwarding-bill/ForwardingBillForm';
@@ -45,6 +49,7 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { submittingRef, createdInvoiceIdRef, getSubmissionKey, markSaved } = useInvoiceSubmissionGuard(true);
 
   // Bill Type
   const [billType, setBillType] = useState<BillType | null>(initialBillType || null);
@@ -80,12 +85,12 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
   );
   const [selectedExporterId, setSelectedExporterId] = useState<string>('');
   const [selectedJobId, setSelectedJobId] = useState<string>('');
-  const [sbNumbers, setSbNumbers] = useState('6010085/18.08.2026, 6007882/17.08.2026');
+  const [sbNumbers, setSbNumbers] = useState('');
   const [consigneeName, setConsigneeName] = useState('');
   const [consigneeAddress, setConsigneeAddress] = useState('');
   const [notes, setNotes] = useState(getDefaultNotesForBillType(initialBillType));
   const [terms, setTerms] = useState(
-    '1. Payment due within 15 days of invoice date.\n2. Interest @ 18% p.a. charged for delayed payments.\n3. Subject to Mumbai Jurisdiction.'
+    '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.\n2. All business is transacted subject to standard Freight Forwarders Association Conditions.\n3. No claims for discrepancies will be entertained unless notified in writing within 7 days.\n4. Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.'
   );
 
   // Invoice Format (Standard Official Format 1)
@@ -104,59 +109,23 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
   const [createdInvoice, setCreatedInvoice] = useState<Invoice | null>(null);
   const [isEmailOpen, setIsEmailOpen] = useState(false);
 
-  // Containers List
-  const [containers, setContainers] = useState<any[]>([
-    {
-      containerNumber: 'TGBU3802319',
-      size: '40 FT',
-      type: 'HC',
-      cartingDate: '2026-08-10',
-      emptyGateInDate: '2026-08-12',
-      stuffingDate: '2026-08-18',
-      lddOutDate: '2026-08-25',
-      emptyGroundDays: 3,
-      daysAfterCarting: 8,
-      loadedGroundDays: 2,
-      isOverride: false,
-    },
-  ]);
+  // Inline Party Email Quick Update State
+  const [isEditingPartyEmail, setIsEditingPartyEmail] = useState(false);
+  const [tempPartyEmail, setTempPartyEmail] = useState('');
+  const [savingPartyEmail, setSavingPartyEmail] = useState(false);
 
-  // Line Items List
+  // Containers List (empty until user adds or selects from master)
+  const [containers, setContainers] = useState<any[]>([]);
+
+  // Line Items List (clean initial row; rate & SAC autofill via Charge Master)
   const [lineItems, setLineItems] = useState<any[]>([
     {
       srNo: 1,
-      description: 'Handling & Transportation Loaded Container (TGBU3802319 - 40HC)',
-      hsnSacCode: '996511',
-      quantity: 1,
-      unit: 'PER_CONTAINER',
-      rate: 12500,
-      discount: 0,
-    },
-    {
-      srNo: 2,
-      description: 'Logistics & Service Charges (TGBU3802319)',
+      description: '',
       hsnSacCode: '996719',
       quantity: 1,
       unit: 'PER_CONTAINER',
-      rate: 4500,
-      discount: 0,
-    },
-    {
-      srNo: 3,
-      description: 'Wooden Plywood ISPM-15 sheets',
-      hsnSacCode: '4415',
-      quantity: 5,
-      unit: 'PER_PIECE',
-      rate: 650,
-      discount: 0,
-    },
-    {
-      srNo: 4,
-      description: 'Dunnage Kraft Air Bags',
-      hsnSacCode: '3926',
-      quantity: 3,
-      unit: 'PER_PIECE',
-      rate: 850,
+      rate: 0,
       discount: 0,
     },
   ]);
@@ -312,12 +281,34 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
     setContainers(updated);
   };
 
+  const handleSavePartyEmail = async () => {
+    if (!selectedParty?.id || !tempPartyEmail.trim()) return;
+    const re = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+    if (!re.test(tempPartyEmail.trim())) {
+      alert('Please enter a valid email address.');
+      return;
+    }
+    setSavingPartyEmail(true);
+    try {
+      const updated = await api.updateParty(selectedParty.id, { email: tempPartyEmail.trim() });
+      setSelectedParty((prev) => (prev ? { ...prev, email: updated.email } : null));
+      setParties((prev) => prev.map((p) => (p.id === updated.id ? { ...p, email: updated.email } : p)));
+      setIsEditingPartyEmail(false);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update party email');
+    } finally {
+      setSavingPartyEmail(false);
+    }
+  };
+
   const handleSaveInvoice = async (finalStatus: 'DRAFT' | 'FINALIZED') => {
+    if (submittingRef.current) return;
     if (!selectedParty) {
       setError('Please select a Party');
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -325,7 +316,7 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
         ? (selectedParty.stateCode?.trim() !== (settings?.stateCode || '27').trim())
         : (forceTaxType === 'INTER_STATE');
 
-      const payload = {
+      const payload: any = {
         invoiceDate,
         dueDate,
         partyId: selectedParty.id,
@@ -338,7 +329,7 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
         containers,
         discountAmount: invoiceLevelDiscount,
         currency,
-        billType: billType || 'FORWARDING',
+        billType: billType || 'TAX_INVOICE',
         notes,
         terms,
         status: finalStatus,
@@ -350,12 +341,20 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
         forceInterState: isInter,
       };
 
-      const res = await api.createInvoice(payload);
+      let res: Invoice;
+      if (createdInvoiceIdRef.current) {
+        res = await api.updateInvoice(createdInvoiceIdRef.current, payload);
+      } else {
+        payload.idempotencyKey = getSubmissionKey();
+        res = await api.createInvoice(payload);
+        markSaved(res?.id);
+      }
       setCreatedInvoice(res);
       onSuccess(res);
     } catch (err: any) {
       setError(err.message || 'Failed to save invoice');
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -566,16 +565,61 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
 
                 {/* Stored Email and Phone Number for Sharing */}
                 <div className="pt-2 border-t border-slate-200/60 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200">
-                    <Mail className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                    <div className="truncate">
-                      <span className="text-[10px] text-slate-500 block leading-tight">Saved Email (for Invoice PDF):</span>
-                      {selectedParty.email ? (
-                        <span className="font-medium text-slate-900 truncate block">{selectedParty.email}</span>
-                      ) : (
-                        <span className="text-amber-600 italic">No email saved on file</span>
+                  <div className="p-2 rounded-lg bg-white border border-slate-200">
+                    <div className="flex items-start justify-between gap-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Mail className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                        <span className="text-[10px] text-slate-500 font-semibold block leading-tight">
+                          Saved Email (for Invoice PDF):
+                        </span>
+                      </div>
+                      {!isEditingPartyEmail && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTempPartyEmail(selectedParty.email || '');
+                            setIsEditingPartyEmail(true);
+                          }}
+                          className="text-[10px] text-blue-600 hover:text-blue-800 font-semibold underline shrink-0 cursor-pointer"
+                        >
+                          {selectedParty.email ? 'Edit' : '+ Add Email'}
+                        </button>
                       )}
                     </div>
+                    {isEditingPartyEmail ? (
+                      <div className="mt-1.5 flex items-center gap-1">
+                        <input
+                          type="email"
+                          value={tempPartyEmail}
+                          onChange={(e) => setTempPartyEmail(e.target.value)}
+                          placeholder="party@example.com"
+                          className="flex-1 text-[11px] rounded border border-slate-300 px-2 py-1 outline-none focus:border-red-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSavePartyEmail}
+                          disabled={savingPartyEmail || !tempPartyEmail.trim()}
+                          className="px-2 py-1 text-[10px] font-bold bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
+                        >
+                          {savingPartyEmail ? '...' : 'Save'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingPartyEmail(false)}
+                          className="px-1.5 py-1 text-[10px] text-slate-500 hover:text-slate-700"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="mt-0.5 truncate pl-5">
+                        {selectedParty.email ? (
+                          <span className="font-medium text-slate-900 truncate block font-mono text-[11px]">{selectedParty.email}</span>
+                        ) : (
+                          <span className="text-amber-600 italic text-[11px]">No email saved on file</span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 p-2 rounded-lg bg-white border border-slate-200">
@@ -583,9 +627,9 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                     <div className="truncate">
                       <span className="text-[10px] text-slate-500 block leading-tight">Saved Phone / Mobile:</span>
                       {selectedParty.mobile ? (
-                        <span className="font-medium text-slate-900 font-mono truncate block">{selectedParty.mobile}</span>
+                        <span className="font-medium text-slate-900 font-mono truncate block text-[11px]">{selectedParty.mobile}</span>
                       ) : (
-                        <span className="text-amber-600 italic">No phone saved on file</span>
+                        <span className="text-amber-600 italic text-[11px]">No phone saved on file</span>
                       )}
                     </div>
                   </div>
@@ -658,13 +702,13 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                   type="text"
                   value={sbNumbers}
                   onChange={(e) => setSbNumbers(e.target.value)}
-                  placeholder="e.g. 6010085/18.08.2026, 6007882/17.08.2026"
+                  placeholder="e.g. Enter Shipping Bill No. & Date"
                   className="w-full text-xs rounded-lg border border-slate-300 p-2.5 bg-white text-slate-900"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Consignee Name</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Recipient Name</label>
                 <input
                   type="text"
                   value={consigneeName}
@@ -704,7 +748,7 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                 className="flex items-center gap-1 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded-lg text-xs font-semibold"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>+ Add Container</span>
+                <span>Add Container</span>
               </button>
             </div>
 
@@ -734,7 +778,7 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
                   <div>
                     <label className="text-[11px] text-slate-500 block mb-0.5">Size</label>
                     <select
@@ -1277,55 +1321,18 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
             {/* Scrollable A4 Invoice Preview Frame */}
             <div className="max-h-[65vh] overflow-y-auto p-3 sm:p-6 bg-slate-200/60 rounded-xl border border-slate-300 flex justify-center shadow-inner">
               {/* A4 Invoice Preview Box */}
-              <div className="bg-white border border-slate-400 shadow-md text-[11px] space-y-0 font-sans w-full max-w-[820px] p-6 sm:p-8" style={{ minHeight: '1080px' }}>
-              {/* Header */}
-              <div className="border border-slate-800 grid grid-cols-12 items-center p-2 gap-2">
-                {/* Framed ISO logo box with text "ISO CERTIFIED 9001:2015" */}
-                <div className="col-span-2 flex flex-col items-center justify-center border border-slate-300 rounded-xs p-1 h-20">
-                  <img
-                    src={settings?.isoLogoUrl || '/images/iso-logo.png'}
-                    alt="ISO 9001:2015"
-                    className="h-12 w-auto object-contain"
+              <div className="relative overflow-hidden bg-white border-2 border-[#0F294A] shadow-md text-[11px] space-y-0 font-sans w-full max-w-[794px] flex flex-col justify-between" style={{ minHeight: '1040px' }}>
+                <InvoiceWatermark opacity={0.14} />
+                <div className="relative z-10 flex flex-col flex-1">
+                  <StandardInvoiceHeader
+                    settings={settings}
+                    documentTitle={settings?.invoiceTitle || 'TAX INVOICE (EXPORT STUFFING CONTAINER)'}
                   />
-                  <span className="text-[8px] font-bold text-slate-800 mt-1 uppercase text-center leading-none">
-                    ISO CERTIFIED 9001:2015
-                  </span>
-                </div>
-
-                <div className="col-span-7 text-center space-y-0.5 px-2">
-                  <h1 className="text-lg font-black tracking-tight text-slate-950 uppercase">
-                    {settings?.companyName || 'MSK LOGISTIC SOLUTION'}
-                  </h1>
-                  <p className="text-[10px] text-slate-700 font-medium">
-                    {settings?.address || 'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR'}, {settings?.city || 'Navi Mumbai'} {settings?.pincode || '400 614'}.
-                  </p>
-                  <p className="text-[10px] text-slate-900 font-bold">
-                    TAN NO: {settings?.tan || 'PNES72845D'} &nbsp; PAN NO: {settings?.pan || 'AXWPK4562G'} &nbsp; GST NO: {settings?.gstin || '27AXWPK4562G1ZX'}
-                  </p>
-                  <p className="text-[10px] text-slate-700 font-medium">
-                    Email id : {settings?.email || 'accounts@msklogisticsolution.com'} &nbsp; Mob No.{settings?.phone || '+91 8104592823'}
-                  </p>
-                </div>
-
-                {/* Framed MSK logo box */}
-                <div className="col-span-3 flex items-center justify-center border border-slate-300 rounded-xs p-1 h-20">
-                  <img
-                    src={settings?.logoUrl || '/images/msk-logo.png'}
-                    alt="MSK LOGISTIC SOLUTION"
-                    className="h-16 w-auto max-w-full object-contain"
-                  />
-                </div>
-              </div>
-
-              {/* Banner */}
-              <div className="bg-[#1f2937] text-white text-center py-1 font-bold text-xs tracking-wider border-x border-b border-slate-800 uppercase">
-                {settings?.invoiceTitle || 'TAX INVOICE (EXPORT STUFFING CONTAINER)'}
-              </div>
 
               {/* Inv No & Date */}
-              <div className="flex justify-between items-center px-3 py-1 border-x border-b border-slate-800 font-bold text-xs bg-slate-50/50">
+              <div className="flex justify-between items-center px-3 py-1.5 border-b-2 border-[#0F294A] font-bold text-xs bg-[#EEF3F8]/60">
                 <div>
-                  Invoice No: <span className="font-mono text-slate-950">(Auto: MSK/HT.../{new Date(invoiceDate).toLocaleDateString('en-US', { month: 'short' }).toUpperCase()}{String(new Date(invoiceDate).getFullYear()).slice(-2)})</span>
+                  Invoice No: <span className="font-mono text-[#0F294A]">(Auto: MSK/HT.../{new Date(invoiceDate).toLocaleDateString('en-US', { month: 'short' }).toUpperCase()}{String(new Date(invoiceDate).getFullYear()).slice(-2)})</span>
                 </div>
                 <div>
                   Invoice Date: <span className="text-slate-950">{new Date(invoiceDate).toLocaleDateString('en-GB')}</span>
@@ -1333,9 +1340,9 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
               </div>
 
               {/* Billed To / Consignee */}
-              <div className="grid grid-cols-2 border-x border-b border-slate-800 text-[10.5px]">
-                <div className="border-r border-slate-800">
-                  <div className="bg-slate-200 py-1 px-2 font-bold text-center border-b border-slate-800 text-[11px]">
+              <div className="grid grid-cols-2 border-b-2 border-[#0F294A] text-[10.5px] bg-transparent">
+                <div className="border-r-2 border-[#0F294A]">
+                  <div className="bg-[#EEF3F8]/80 text-[#0F294A] py-1 px-2 font-bold text-center border-b border-[#0F294A] text-[10.5px] uppercase tracking-wide">
                     Details of Receiver / Billed to
                   </div>
                   <div className="p-2 space-y-1">
@@ -1346,33 +1353,32 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="bg-slate-200 py-1 px-2 font-bold text-center border-b border-slate-800 text-[11px]">
-                    Details of Consignee / Shipped to
+                  <div className="bg-[#EEF3F8]/80 text-[#0F294A] py-1 px-2 font-bold text-center border-b border-[#0F294A] text-[10.5px] uppercase tracking-wide">
+                    Recipient Details / Delivery Details
                   </div>
                   <div className="p-2 space-y-1">
-                    <p><strong>Name:</strong> {consigneeName || '-'}</p>
-                    <p className="text-slate-700"><strong>Address:</strong> {consigneeAddress || '-'}</p>
-                    <p><strong>GSTIN:</strong> -</p>
-                    <p><strong>State:</strong> -</p>
+                    <p><strong>Name:</strong> {consigneeName || ''}</p>
+                    <p className="text-slate-700"><strong>Address:</strong> {consigneeAddress || ''}</p>
+                    <p><strong>GSTIN:</strong> </p>
+                    <p><strong>State:</strong> </p>
                   </div>
                 </div>
               </div>
 
               {/* Exporter & S/Bill */}
-              <div className="grid grid-cols-2 border-x border-b border-slate-800 font-bold text-[10.5px]">
-                <div className="p-1 px-2 border-r border-slate-800">
-                  EXPORTER NAME : <span className="font-semibold">{consigneeName || '-'}</span>
+              <div className="grid grid-cols-2 border-b-2 border-[#0F294A] font-bold text-[10.5px] bg-transparent">
+                <div className="p-1.5 px-2 border-r-2 border-[#0F294A]">
+                  EXPORTER NAME : <span className="font-semibold">{consigneeName || ''}</span>
                 </div>
-                <div className="p-1 px-2">
-                  S/BILL NO : <span className="font-mono font-semibold">{sbNumbers || '-'}</span>
+                <div className="p-1.5 px-2">
+                  S/BILL NO : <span className="font-mono font-semibold">{sbNumbers || ''}</span>
                 </div>
               </div>
 
-              {/* Containers Table (9 Columns matching Image 3) */}
               {/* Container Operational Details Table */}
               {containers.length > 0 && (
-                <div className="border-x border-b border-slate-800 bg-white">
-                  <table className="w-full text-[9px] text-center border-collapse table-fixed">
+                <div className="border-b-2 border-[#0F294A] bg-transparent">
+                  <table className="w-full text-[9px] text-center border-collapse table-fixed bg-transparent">
                     <colgroup>
                       <col style={{ width: '5%' }} />
                       <col style={{ width: '16%' }} />
@@ -1384,8 +1390,8 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                       <col style={{ width: '13%' }} />
                       <col style={{ width: '14%' }} />
                     </colgroup>
-                    <thead className="bg-slate-200 text-slate-900 font-bold border-b border-slate-800 text-[8px] uppercase tracking-tight leading-tight">
-                      <tr className="divide-x divide-slate-800">
+                    <thead className="bg-[#0F294A] text-white font-bold border-b border-[#0F294A] text-[8px] uppercase tracking-tight leading-tight">
+                      <tr className="divide-x divide-[#1E3A5F]">
                         <th className="py-1.5 px-0.5">SR NO</th>
                         <th className="py-1.5 px-1">CONTAINER NO</th>
                         <th className="py-1.5 px-0.5">SIZE</th>
@@ -1399,16 +1405,16 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                     </thead>
                     <tbody className="divide-y divide-slate-300">
                       {containers.map((c, i) => (
-                        <tr key={i} className="hover:bg-slate-50 divide-x divide-slate-800 text-[9px]">
+                        <tr key={i} className={`${i % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'} divide-x divide-slate-300 text-[9px]`}>
                           <td className="py-1 px-0.5 font-mono text-center">{i + 1}</td>
                           <td className="py-1 px-1 font-mono font-bold text-slate-950 truncate text-center">{c.containerNumber}</td>
                           <td className="py-1 px-0.5 text-center">{c.size}</td>
                           <td className="py-1 px-0.5 text-center">{c.type}</td>
                           <td className="py-1 px-0.5 font-mono text-center">{c.emptyGroundDays || 0}</td>
                           <td className="py-1 px-0.5 font-mono text-center">{c.loadedGroundDays || 0}</td>
-                          <td className="py-1 px-1.5 text-right font-mono">{c.htCharges ? `${getCurrencySymbol(currency)} ${formatCurrency(c.htCharges, currency)}` : '-'}</td>
-                          <td className="py-1 px-1.5 text-right font-mono">{c.logisticsCharges ? `${getCurrencySymbol(currency)} ${formatCurrency(c.logisticsCharges, currency)}` : '-'}</td>
-                          <td className="py-1 px-1.5 text-right font-mono">{c.emptyTransportCharges ? `${getCurrencySymbol(currency)} ${formatCurrency(c.emptyTransportCharges, currency)}` : '-'}</td>
+                          <td className="py-1 px-1.5 text-right font-mono">{c.htCharges ? `${getCurrencySymbol(currency)} ${formatCurrency(c.htCharges, currency)}` : ''}</td>
+                          <td className="py-1 px-1.5 text-right font-mono">{c.logisticsCharges ? `${getCurrencySymbol(currency)} ${formatCurrency(c.logisticsCharges, currency)}` : ''}</td>
+                          <td className="py-1 px-1.5 text-right font-mono">{c.emptyTransportCharges ? `${getCurrencySymbol(currency)} ${formatCurrency(c.emptyTransportCharges, currency)}` : ''}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1416,14 +1422,9 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                 </div>
               )}
 
-              {/* Section Divider Bar between Container Operational Details and Line Item Charges */}
-              {containers.length > 0 && (
-                <div className="h-2 bg-slate-100 border-x border-b border-slate-800 print:h-1.5" />
-              )}
-
-              {/* Line Items Table (7 Columns matching Image 3) */}
-              <div className="border-x border-b border-slate-800 bg-white">
-                <table className="w-full text-[9.5px] border-collapse table-fixed">
+              {/* Line Items Table */}
+              <div className="border-b-2 border-[#0F294A] flex-1 bg-transparent">
+                <table className="w-full text-[9.5px] border-collapse table-fixed bg-transparent">
                   <colgroup>
                     <col style={{ width: '5%' }} />
                     <col style={{ width: '43%' }} />
@@ -1433,8 +1434,8 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                     <col style={{ width: '12%' }} />
                     <col style={{ width: '12%' }} />
                   </colgroup>
-                  <thead className="bg-slate-200 text-slate-900 font-bold border-b border-slate-800 text-center text-[9px] uppercase tracking-tight leading-tight">
-                    <tr className="divide-x divide-slate-800">
+                  <thead className="bg-[#0F294A] text-white font-bold border-b border-[#0F294A] text-center text-[9px] uppercase tracking-tight leading-tight">
+                    <tr className="divide-x divide-[#1E3A5F]">
                       <th className="py-1.5 px-0.5">Sr</th>
                       <th className="py-1.5 px-2 text-left">Description</th>
                       <th className="py-1.5 px-1">HSN/SAC</th>
@@ -1448,7 +1449,7 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                     {lineItems.map((item, i) => {
                       const taxable = Math.max(0, item.quantity * item.rate - (item.discount || 0));
                       return (
-                        <tr key={i} className="hover:bg-slate-50 divide-x divide-slate-800 text-[9.5px]">
+                        <tr key={i} className={`${i % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'} divide-x divide-slate-300 text-[9.5px]`}>
                           <td className="py-1.5 px-0.5 text-center font-mono">{i + 1}</td>
                           <td className="py-1.5 px-2 text-left font-bold text-slate-900 leading-snug break-words">{item.description}</td>
                           <td className="py-1.5 px-1 text-center font-mono">{item.hsnSacCode}</td>
@@ -1459,18 +1460,29 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                         </tr>
                       );
                     })}
+                    {Array.from({ length: Math.max(0, 6 - lineItems.length) }).map((_, i) => (
+                      <tr key={`empty-wiz-${i}`} className="divide-x divide-slate-300 h-[24px] bg-transparent">
+                        <td className="py-1 px-0.5">&nbsp;</td>
+                        <td className="py-1 px-2">&nbsp;</td>
+                        <td className="py-1 px-1">&nbsp;</td>
+                        <td className="py-1 px-0.5">&nbsp;</td>
+                        <td className="py-1 px-1.5">&nbsp;</td>
+                        <td className="py-1 px-1.5">&nbsp;</td>
+                        <td className="py-1 px-1.5">&nbsp;</td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
 
               {/* Bottom Totals & Banking Details */}
-              <div className="grid grid-cols-12 border-x border-b border-slate-800 text-[10.5px]">
-                <div className="col-span-7 border-r border-slate-800 p-2 space-y-2">
-                  <p className="font-bold text-slate-800 text-[10px]">Total invoice amount in words:</p>
+              <div className="grid grid-cols-12 text-[10.5px] mt-auto bg-transparent">
+                <div className="col-span-7 border-r-2 border-[#0F294A] p-2.5 space-y-2 bg-transparent">
+                  <p className="font-bold text-[#0F294A] text-[10px] uppercase">Total invoice amount in words:</p>
                   <p className="font-bold text-slate-950 uppercase">{taxCalc?.amountInWords} ONLY</p>
                   
                   <div className="border-t border-slate-300 pt-1.5 space-y-0.5 text-[9.5px]">
-                    <p className="font-bold uppercase tracking-wider text-slate-900">OUR BANKING DETAILS:</p>
+                    <p className="font-bold uppercase tracking-wider text-[#0F294A]">OUR BANKING DETAILS:</p>
                     <p>Company name : <strong>{settings?.bankAccountName || settings?.companyName || 'MSK LOGISTIC SOLUTION'}</strong></p>
                     <p>A/C Number : <strong className="font-mono">{settings?.bankAccountNo || '574005000006'}</strong></p>
                     <p>Bank Name : <strong>{settings?.bankName || 'ICICI Bank'}</strong></p>
@@ -1479,39 +1491,40 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
                   </div>
                 </div>
 
-                <div className="col-span-5 divide-y divide-slate-300 text-right">
+                <div className="col-span-5 divide-y divide-slate-300 text-right bg-[#EEF3F8]/45">
                   <div className="flex justify-between p-1 px-2">
                     <span className="text-slate-600">Total Before Tax:</span>
                     <span className="font-mono font-semibold">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.taxableAmount, currency)}</span>
                   </div>
                   {taxCalc?.isInterState ? (
-                    <div className="flex justify-between p-1 px-2 text-[#7c3aed]">
+                    <div className="flex justify-between p-1 px-2 text-[#0F294A]">
                       <span>Add: IGST ({taxCalc?.igstRate}%):</span>
                       <span className="font-mono font-bold">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.igstAmount, currency)}</span>
                     </div>
                   ) : (
                     <>
-                      <div className="flex justify-between p-1 px-2 text-[#7c3aed]">
+                      <div className="flex justify-between p-1 px-2 text-[#0F294A]">
                         <span>Add: CGST ({taxCalc?.cgstRate}%):</span>
                         <span className="font-mono font-bold">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.cgstAmount, currency)}</span>
                       </div>
-                      <div className="flex justify-between p-1 px-2 text-[#7c3aed]">
+                      <div className="flex justify-between p-1 px-2 text-[#0F294A]">
                         <span>Add: SGST ({taxCalc?.sgstRate}%):</span>
                         <span className="font-mono font-bold">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.sgstAmount, currency)}</span>
                       </div>
                     </>
                   )}
-                  <div className="flex justify-between p-1.5 px-2 bg-slate-50 font-bold text-xs border-t border-slate-300">
-                    <span className="uppercase text-slate-900">TOTAL AFTER TAX:</span>
-                    <span className="font-mono text-red-600 font-black">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.grandTotal, currency)}</span>
+                  <div className="flex justify-between p-1.5 px-2 bg-[#0F294A] text-white font-bold text-xs border-t border-[#0F294A]">
+                    <span className="uppercase">TOTAL AFTER TAX:</span>
+                    <span className="font-mono font-black">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.grandTotal, currency)}</span>
                   </div>
-                  <div className="p-2 text-center text-[10px] space-y-1">
-                    <p className="font-bold text-slate-900 uppercase">{settings?.companyName || 'MSK LOGISTIC SOLUTION'}</p>
+                  <div className="p-2 text-center text-[10px] space-y-1 bg-transparent">
+                    <p className="font-bold text-[#0F294A] uppercase">{settings?.companyName || 'MSK LOGISTIC SOLUTION'}</p>
                     <div className="h-6"></div>
                     <p className="text-slate-600">Authorized Signatory</p>
                   </div>
                 </div>
               </div>
+                </div>
             </div>
             </div>
           </div>

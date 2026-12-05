@@ -1,8 +1,52 @@
 import prisma from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
+import { DEFAULT_HT_SERVICE_SPECS, HT_DEFAULT_SAC_CODE } from '../constants/htCharges.js';
+let htSeedPromise = null;
+let htSeedDone = false;
+export async function ensureDefaultHtChargesInDb() {
+    if (htSeedDone)
+        return;
+    if (htSeedPromise)
+        return htSeedPromise;
+    htSeedPromise = (async () => {
+        try {
+            const existing = await prisma.chargeMaster.findMany({
+                select: { id: true, code: true, name: true, defaultRate: true },
+            });
+            const byCode = new Map(existing.map((c) => [c.code, c]));
+            for (const spec of DEFAULT_HT_SERVICE_SPECS) {
+                if (byCode.has(spec.code))
+                    continue;
+                const legacySource = spec.legacyRateSourceCode ? byCode.get(spec.legacyRateSourceCode) : undefined;
+                await prisma.chargeMaster.create({
+                    data: {
+                        code: spec.code,
+                        name: spec.name,
+                        category: 'HANDLING_TRANSPORT',
+                        hsnSacCode: HT_DEFAULT_SAC_CODE,
+                        unit: 'PER_CONTAINER',
+                        defaultRate: legacySource?.defaultRate ?? 0,
+                        gstRate: 18.0,
+                        isActive: true,
+                        description: 'Standard H&T service preset (SAC 999799)',
+                    },
+                });
+            }
+            htSeedDone = true;
+        }
+        catch (err) {
+            console.warn('[ChargeMaster] Non-fatal H&T preset check warning:', err?.message);
+        }
+        finally {
+            htSeedPromise = null;
+        }
+    })();
+    return htSeedPromise;
+}
 export class ChargeController {
     static async getAll(req, res) {
         try {
+            await ensureDefaultHtChargesInDb();
             const { category, activeOnly } = req.query;
             const where = {};
             if (category)
@@ -12,6 +56,25 @@ export class ChargeController {
             const charges = await prisma.chargeMaster.findMany({
                 where,
                 orderBy: { code: 'asc' },
+            });
+            // Keep the 11 standard H&T presets ordered strictly 1..11 when present
+            const orderMap = new Map(DEFAULT_HT_SERVICE_SPECS.map((s, idx) => [s.name, idx]));
+            charges.sort((a, b) => {
+                const idxA = orderMap.get(a.name.trim().toUpperCase());
+                const idxB = orderMap.get(b.name.trim().toUpperCase());
+                if (idxA !== undefined && idxB !== undefined) {
+                    if (idxA !== idxB)
+                        return idxA - idxB;
+                    const aHt = a.code.startsWith('HT-') ? 0 : 1;
+                    const bHt = b.code.startsWith('HT-') ? 0 : 1;
+                    if (aHt !== bHt)
+                        return aHt - bHt;
+                }
+                if (idxA !== undefined)
+                    return -1;
+                if (idxB !== undefined)
+                    return 1;
+                return a.code.localeCompare(b.code);
             });
             return res.json(charges);
         }

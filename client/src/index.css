@@ -44,11 +44,78 @@
   }
 }
 
+/* ==========================================================================
+   MSK Brand Logo: Diagonal White Shine Hover Sweep Animation
+   ========================================================================== */
+@keyframes logoShineSweep {
+  0% {
+    transform: skewX(-20deg) translateX(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: skewX(-20deg) translateX(460%);
+    opacity: 0;
+  }
+}
+
+.logo-shine-streak {
+  position: absolute;
+  top: -60%;
+  left: -100%;
+  width: 50%;
+  height: 220%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    transparent 30%,
+    rgba(255, 255, 255, 0.08) 38%,
+    rgba(255, 255, 255, 0.55) 47%,
+    rgba(255, 255, 255, 0.95) 50%,
+    rgba(255, 255, 255, 0.55) 53%,
+    rgba(255, 255, 255, 0.08) 62%,
+    transparent 70%,
+    transparent 100%
+  );
+  transform: skewX(-20deg) translateX(0);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 10;
+}
+
+/* Trigger diagonal shine sweep smoothly on hover */
+.group:hover .logo-shine-streak,
+.group:focus-visible .logo-shine-streak {
+  animation: logoShineSweep 750ms cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+/* Respect user's motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .logo-shine-streak {
+    display: none !important;
+    animation: none !important;
+  }
+}
+
 /* Print Styles for A4 Logistics Invoices */
 @media print {
-  body {
+  * {
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+  html,
+  body,
+  #root {
     background: white !important;
     color: black !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
   }
   .no-print {
     display: none !important;
@@ -59,8 +126,19 @@
   .page-break {
     page-break-before: always;
   }
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  table.invoice-table-repeat thead {
+    display: table-header-group;
+  }
+  table.invoice-table-repeat tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
   @page {
     size: A4 portrait;
-    margin: 10mm;
+    margin: 8mm;
   }
 }

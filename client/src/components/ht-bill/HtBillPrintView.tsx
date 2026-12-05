@@ -4,12 +4,9 @@ import {
   X,
   Printer,
   Download,
-  CheckCircle,
-  ExternalLink,
   Copy,
   Check,
   ShieldCheck,
-  AlertCircle,
   Mail,
 } from 'lucide-react';
 import { Invoice } from '../../types/index';
@@ -17,6 +14,17 @@ import { formatCurrency, numberToIndianWords } from '../../utils/currency';
 import { EmailSendModal } from '../email/EmailSendModal';
 import { api } from '../../services/api';
 import { InvoiceWatermark } from '../common/InvoiceWatermark';
+import { StandardInvoiceHeader } from '../common/StandardInvoiceHeader';
+import {
+  MSK_COMPANY_NAME,
+  MSK_REGISTERED_OFFICE_ADDRESS,
+  MSK_PHONE,
+  MSK_EMAIL,
+  MSK_WEBSITE,
+  MSK_GSTIN,
+  MSK_PAN,
+  MSK_TAN,
+} from '../../constants/company';
 
 interface HtBillPrintViewProps {
   invoice: Invoice;
@@ -40,7 +48,7 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
 
   // Construct verification URL
   const verifyToken = invoice.verificationToken;
-  const origin = window.location.origin;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
   const base = isLocal ? 'https://logistics-rouge-omega.vercel.app' : origin;
   const verifyUrl = verifyToken
@@ -51,10 +59,10 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     QRCode.toDataURL(verifyUrl, {
-      width: 140,
-      margin: 1,
+      width: 300,
+      margin: 2,
       color: {
-        dark: '#0f172a',
+        dark: '#000000',
         light: '#ffffff',
       },
       errorCorrectionLevel: 'M',
@@ -62,6 +70,8 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
       .then((url) => setQrDataUrl(url))
       .catch((err) => console.error('Failed to generate QR code data URL:', err));
   }, [isOpen, verifyUrl]);
+
+  const [downloading, setDownloading] = useState(false);
 
   // Handle Escape key
   useEffect(() => {
@@ -78,14 +88,13 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
     window.print();
   };
 
-  const [downloading, setDownloading] = useState(false);
   const handleDownloadPdf = async () => {
     if (downloading) return;
     setDownloading(true);
     try {
       await api.downloadInvoicePdf(invoice.id, invoice.invoiceNumber);
     } catch (err: any) {
-      alert(err.message || 'Failed to download H & T Bill PDF. Please try again.');
+      alert(err.message || 'Failed to download Invoice PDF. Please try again.');
     } finally {
       setDownloading(false);
     }
@@ -98,12 +107,14 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
   };
 
   const settings = companySettings || {
-    companyName: 'MSK LOGISTIC SOLUTION',
-    address: 'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614.',
-    gstin: '27AXWPK4562G1ZX',
-    pan: 'AXWPK4562G',
-    email: 'accounts@msklogisticsolution.com',
-    website: 'www.msklogisticsolution.com',
+    companyName: MSK_COMPANY_NAME,
+    address: MSK_REGISTERED_OFFICE_ADDRESS,
+    gstin: MSK_GSTIN,
+    pan: MSK_PAN,
+    tan: MSK_TAN,
+    phone: MSK_PHONE,
+    email: MSK_EMAIL,
+    website: MSK_WEBSITE,
     bankName: 'ICICI Bank',
     bankAccountName: 'MSK LOGISTIC SOLUTION',
     bankAccountNo: '574005000006',
@@ -112,73 +123,80 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
   };
 
   const formatDate = (dateVal?: any) => {
-    if (!dateVal) return '-';
+    if (!dateVal) return '';
+    if (typeof dateVal === 'string') {
+      const trimmed = dateVal.trim();
+      const dmy = trimmed.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+      if (dmy) {
+        return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+      }
+    }
     const dt = new Date(dateVal);
-    if (isNaN(dt.getTime())) return '-';
-    return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    if (isNaN(dt.getTime())) return '';
+    const day = String(dt.getDate()).padStart(2, '0');
+    const month = String(dt.getMonth() + 1).padStart(2, '0');
+    const year = dt.getFullYear();
+    return `${day}/${month}/${year}`;
   };
 
-  const calcDays = (d1: any, d2: any, stored?: number) => {
-    if (stored !== undefined && stored !== null && Number(stored) > 0) return `${stored} Days`;
-    if (!d1 || !d2) return '-';
-    const dt1 = new Date(d1);
-    const dt2 = new Date(d2);
-    if (isNaN(dt1.getTime()) || isNaN(dt2.getTime())) return '-';
-    const utc1 = Date.UTC(dt1.getFullYear(), dt1.getMonth(), dt1.getDate());
-    const utc2 = Date.UTC(dt2.getFullYear(), dt2.getMonth(), dt2.getDate());
-    if (utc2 < utc1) return '-';
-    const diff = Math.floor((utc2 - utc1) / (1000 * 60 * 60 * 24)) + 1;
-    return `${diff} Days`;
+  const formatDotDate = (dateVal?: any) => {
+    const formatted = formatDate(dateVal);
+    return formatted ? formatted.replace(/\//g, '.') : '';
   };
 
-  const containers = (invoice.containers && invoice.containers.length > 0)
-    ? invoice.containers
-    : [
-        {
-          containerNumber: 'MSCU4810294',
-          size: "40' HC",
-          type: 'Dry',
-          emptyGateInDate: '2026-10-12',
-          stuffingDate: '2026-10-15',
-          cartingDate: '2026-10-19',
-          lddOutDate: '2026-10-24',
-          emptyGroundDays: 3,
-          daysAfterCarting: 4,
-          loadedGroundDays: 5,
-        },
-        {
-          containerNumber: 'MSCU9182740',
-          size: "40' HC",
-          type: 'Dry',
-          emptyGateInDate: '2026-10-12',
-          stuffingDate: '2026-10-16',
-          cartingDate: '2026-10-20',
-          lddOutDate: '2026-10-24',
-          emptyGroundDays: 4,
-          daysAfterCarting: 4,
-          loadedGroundDays: 4,
-        },
-      ];
+  // Dynamic containers & line items strictly from actual saved invoice data (no demo fallbacks)
+  const containers = Array.isArray(invoice.containers) ? invoice.containers : [];
+  const displayItems = Array.isArray(invoice.items) ? invoice.items : [];
 
-  const items = (invoice.items && invoice.items.length > 0)
-    ? invoice.items
-    : [
-        { srNo: 1, description: 'Ocean Freight Charges (Base Carrier Contracted Rates)', hsnSacCode: '996521', rate: 140000, quantity: 2, taxableValue: 280000 },
-        { srNo: 2, description: 'Empty Container Depot Supervision & Detention Fees (Total 7 Days)', hsnSacCode: '996719', rate: 1200, quantity: 7, taxableValue: 8400 },
-        { srNo: 3, description: 'Cargo Staging & Warehouse Handling (Cargo Days: Total 8 Days)', hsnSacCode: '996729', rate: 2500, quantity: 8, taxableValue: 20000 },
-        { srNo: 4, description: 'Loaded Ground Rent & Port Terminal Storage (Loaded Days: Total 9 Days)', hsnSacCode: '996711', rate: 1800, quantity: 9, taxableValue: 16200 },
-        { srNo: 5, description: 'Terminal Handling Charges (THC) & Origin Drayage Services', hsnSacCode: '996713', rate: 18500, quantity: 2, taxableValue: 37000 },
-      ];
+  // Tax calculations
+  const isInterState = Boolean(invoice.isInterState || (invoice.igstAmount && invoice.igstAmount > 0));
+  const cgstRate = invoice.cgstRate !== undefined ? invoice.cgstRate : 9;
+  const sgstRate = invoice.sgstRate !== undefined ? invoice.sgstRate : 9;
+  const igstRate = invoice.igstRate !== undefined ? invoice.igstRate : 18;
+  const totalGstRate = isInterState ? igstRate : (cgstRate + sgstRate);
 
-  const taxableAmount = invoice.taxableAmount || 361600;
-  const cgstAmount = invoice.cgstAmount !== undefined ? invoice.cgstAmount : 32544;
-  const sgstAmount = invoice.sgstAmount !== undefined ? invoice.sgstAmount : 32544;
-  const igstAmount = invoice.igstAmount !== undefined ? invoice.igstAmount : 0;
-  const grandTotal = invoice.grandTotal || 426688;
-  const cgstRate = invoice.cgstRate || 9;
-  const sgstRate = invoice.sgstRate || 9;
-  const igstRate = invoice.igstRate || 18;
-  const isInterState = igstAmount > 0;
+  // Compute calculated amounts for display
+  const itemsWithCalculations = displayItems.map((item: any, idx: number) => {
+    const qty = Number(item.quantity) || 1;
+    const rate = Number(item.rate) || 0;
+    const amount = item.amount !== undefined && item.amount !== null ? Number(item.amount) : qty * rate;
+    const discount = Number(item.discount) || 0;
+    const taxableValue = item.taxableValue !== undefined && item.taxableValue !== null
+      ? Number(item.taxableValue)
+      : Math.max(0, amount - discount);
+
+    const lineGst = isInterState
+      ? (item.igstAmount !== undefined && item.igstAmount !== null ? Number(item.igstAmount) : Math.round(taxableValue * (igstRate / 100) * 100) / 100)
+      : (item.cgstAmount !== undefined && item.sgstAmount !== undefined
+        ? Number(item.cgstAmount) + Number(item.sgstAmount)
+        : Math.round(taxableValue * (totalGstRate / 100) * 100) / 100);
+
+    const subTotal = item.totalAmount !== undefined && item.totalAmount !== null
+      ? Number(item.totalAmount)
+      : taxableValue + lineGst;
+
+    return {
+      srNo: item.srNo || idx + 1,
+      description: item.description,
+      hsnSacCode: item.hsnSacCode || '',
+      quantity: qty,
+      rate,
+      amount,
+      discount,
+      taxableValue,
+      gstAmount: lineGst,
+      subTotal,
+    };
+  });
+
+  const sumAmount = itemsWithCalculations.reduce((acc, it) => acc + it.amount, 0);
+  const sumDiscount = itemsWithCalculations.reduce((acc, it) => acc + it.discount, 0);
+  const taxableAmount = invoice.taxableAmount || itemsWithCalculations.reduce((acc, it) => acc + it.taxableValue, 0);
+  const cgstAmount = invoice.cgstAmount !== undefined ? invoice.cgstAmount : (isInterState ? 0 : Math.round(taxableAmount * (cgstRate / 100) * 100) / 100);
+  const sgstAmount = invoice.sgstAmount !== undefined ? invoice.sgstAmount : (isInterState ? 0 : Math.round(taxableAmount * (sgstRate / 100) * 100) / 100);
+  const igstAmount = invoice.igstAmount !== undefined ? invoice.igstAmount : (isInterState ? Math.round(taxableAmount * (igstRate / 100) * 100) / 100 : 0);
+  const totalGst = isInterState ? igstAmount : (cgstAmount + sgstAmount);
+  const grandTotal = invoice.grandTotal || (taxableAmount + totalGst);
 
   const rawWords = invoice.amountInWords || numberToIndianWords(grandTotal);
   let formattedWords = rawWords;
@@ -189,385 +207,471 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
     formattedWords = `${formattedWords} Only`;
   }
 
+  const isProformo = (invoice as any).subtype === 'PROFORMO' ||
+    (invoice as any).subtype === 'PERFORMO' ||
+    Boolean(invoice.notes && (invoice.notes.includes('[SUBTYPE:PROFORMO]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
+    (invoice as any).billType === 'PROFORMO' ||
+    (invoice as any).billType === 'PERFORMO';
+  const bannerTitle = isProformo ? 'PROFORMO INVOICE' : 'EXPORT TAX INVOICE';
+
+  // Derived metadata strictly from saved job/invoice/container records (no hardcoded fake defaults)
+  const containerTypeSummary = containers.length > 0
+    ? `${containers.length} x ${containers[0]?.size || ''} ${containers[0]?.type || ''}`.trim()
+    : '';
+  const vesselVoyage = invoice.vesselVoyage || invoice.job?.bookingDetails || '';
+  const portOfLoaded = invoice.portOfLoading || invoice.job?.port || '';
+  const portOfDischarge = invoice.portOfDischarge || invoice.job?.destination || '';
+
+  const bookingNo = (invoice as any).bookingNo || invoice.job?.bookingDetails || '';
+  const sealNo = (containers[0] as any)?.sealNo || '';
+  const grossWeight = (invoice as any).grossWeight || invoice.job?.shipmentRef || '';
+  const commodity = (invoice as any).commodity || invoice.job?.remarks || '';
+  const cfsStuffing = invoice.portOfLoading || (containers[0]?.emptyGateInDate ? `Gate-In: ${formatDate(containers[0]?.emptyGateInDate)}` : '');
+
   const sheetInner = (
-    <div className="relative overflow-hidden w-full h-full space-y-0">
+    <div className="relative overflow-hidden w-full h-full bg-white text-slate-900 font-sans border-2 border-[#0F294A] p-0 text-[10px] leading-tight flex flex-col justify-between print:border-[#0F294A] print:p-0" style={{ minHeight: '1040px' }}>
       {/* Subtle Centered Official MSK Logo Watermark (Behind all content) */}
-      <InvoiceWatermark />
-      <div className="relative z-10 space-y-0">
-      {/* ========================================== */}
-      {/* 1. TOP HEADER (QR CODE, MSK BRANDING & TAX INVOICE) */}
-        {/* ========================================== */}
-        <div className="border border-slate-900 grid grid-cols-12 items-center p-2.5 gap-3">
-          {/* QR Code Verification Box (Left) */}
-          <div className="col-span-2 flex flex-col items-center justify-center border border-slate-200 rounded p-1 bg-slate-50/50">
-            <span className="text-[7.5px] font-bold text-slate-800 mb-1 uppercase tracking-tight text-center">
-              Scan to Open Bill
-            </span>
-            {qrDataUrl ? (
-              <img src={qrDataUrl} alt="QR Verification" className="w-14 h-14 object-contain" />
-            ) : (
-              <div className="w-14 h-14 bg-slate-100 flex items-center justify-center text-[8px] text-slate-400">
-                QR Code
+      <InvoiceWatermark opacity={0.14} />
+
+      <div className="relative z-10 space-y-0 flex-1 flex flex-col">
+        {/* ============================================================ */}
+        {/* 1. MASTER STANDARDIZED HEADER & DOCUMENT STRIP */}
+        {/* ============================================================ */}
+        <StandardInvoiceHeader
+          settings={settings}
+          documentTitle={bannerTitle}
+          qrDataUrl={qrDataUrl}
+        />
+
+        {/* ============================================================ */}
+        {/* 2. BILL-TO AND DETAILS (50/50 TWO COLUMNS) */}
+        {/* ============================================================ */}
+        {(() => {
+          const printNotes = invoice.notes || '';
+          const printChaName = (invoice as any).chaName || (printNotes.match(/\[CHA:(.+?)\]/)?.[1]?.trim()) || '';
+          const printJobNo = (invoice as any).jobNumber || (printNotes.match(/\[JOB_NO:(.+?)\]/)?.[1]?.trim()) || invoice.job?.jobNumber || '';
+          const printJobDateStr = (invoice as any).jobDate
+            ? formatDate((invoice as any).jobDate)
+            : (printNotes.match(/\[JOB_DATE:(.+?)\]/)?.[1]?.trim()
+              ? formatDate(printNotes.match(/\[JOB_DATE:(.+?)\]/)?.[1]?.trim())
+              : (invoice.job?.createdAt ? formatDate(invoice.job.createdAt) : formatDate(invoice.invoiceDate)));
+          const printExporterName = invoice.exporter?.name || (invoice as any).exporterName || (printNotes.match(/\[EXPORTER_NAME:(.+?)\]/)?.[1]?.trim()) || '';
+
+          let printShippingBills: Array<{ sbNumber: string; sbDate?: string }> = [];
+          if (Array.isArray((invoice as any).shippingBills) && (invoice as any).shippingBills.length > 0) {
+            printShippingBills = (invoice as any).shippingBills.filter((s: any) => s && s.sbNumber && String(s.sbNumber).trim());
+          } else {
+            const sbMatch = printNotes.match(/\[SHIPPING_BILLS:(\[.*?\])\]/s);
+            if (sbMatch && sbMatch[1]) {
+              try {
+                printShippingBills = JSON.parse(sbMatch[1]).filter((s: any) => s && s.sbNumber && String(s.sbNumber).trim());
+              } catch { }
+            }
+          }
+
+          if (printShippingBills.length === 0 && (invoice.sbNumbers || invoice.shippingBillNo)) {
+            const rawSb = String(invoice.sbNumbers || invoice.shippingBillNo);
+            const parts = rawSb.split(',').map((s: string) => s.trim()).filter(Boolean);
+            printShippingBills = parts.map((part: string) => {
+              const [num, dt] = part.split('/').map((s: string) => s.trim());
+              return { sbNumber: num || part, sbDate: dt || '' };
+            });
+          }
+
+          return (
+            <div className="grid grid-cols-2 border-b-2 border-[#0F294A] text-[10px] bg-transparent">
+              {/* LEFT: BILL TO (RECIPIENT CUSTOMER) */}
+              <div className="p-2.5 sm:p-3 border-r-2 border-[#0F294A] space-y-1.5 bg-transparent">
+                <p className="font-black text-[#0F294A] uppercase tracking-wide text-[10px]">
+                  BILL TO (RECIPIENT CUSTOMER):
+                </p>
+                <p className="font-bold text-slate-950 text-[11px]">
+                  {invoice.billToName || ''}
+                </p>
+                <p className="text-slate-700 text-[9.5px] leading-snug whitespace-pre-line">
+                  {invoice.billToAddress || ''}
+                </p>
+                <p className="font-bold text-slate-950 pt-0.5">
+                  GSTIN : <span className="font-mono">{invoice.billToGstin || ''}</span>
+                </p>
+                <div className="pt-1 text-[9.5px] text-slate-800">
+                  <span className="font-medium">State : </span>
+                  <span className="font-bold text-slate-950">{invoice.billToState || ''}</span>
+                  <span className="font-medium ml-4">Code : </span>
+                  <span className="font-mono font-bold text-slate-950">{invoice.billToStateCode || ''}</span>
+                </div>
+              </div>
+
+              {/* RIGHT: DETAILS */}
+              <div className="p-2.5 sm:p-3 space-y-1.5 bg-[#EEF3F8]/40">
+                <p className="font-black text-[#0F294A] uppercase tracking-wide text-[10px]">
+                  DETAILS :
+                </p>
+                <div className="grid grid-cols-12 gap-y-1.5 text-[9.5px]">
+                  <span className="col-span-4 text-slate-600">Inv no / Date :</span>
+                  <div className="col-span-8 font-bold text-slate-950 font-mono flex flex-wrap items-center gap-x-3">
+                    <span>{invoice.invoiceNumber}</span>
+                    <span className="text-slate-400 font-normal">/</span>
+                    <span>{formatDate(invoice.invoiceDate)}</span>
+                  </div>
+
+                  <span className="col-span-4 text-slate-600">Job no / Date :</span>
+                  <div className="col-span-8 font-semibold text-slate-900 font-mono flex flex-wrap items-center gap-x-3">
+                    {printJobNo && <span>{printJobNo}</span>}
+                    {printJobNo && printJobDateStr && <span className="text-slate-400 font-normal">/</span>}
+                    {printJobNo && printJobDateStr && <span>{printJobDateStr}</span>}
+                  </div>
+
+                  {printShippingBills.length <= 1 ? (
+                    <>
+                      <span className="col-span-4 text-slate-600">Shipping Bill :</span>
+                      <div className="col-span-8 font-semibold text-slate-900 font-mono">
+                        {printShippingBills.length === 0 ? (
+                          <span>&nbsp;</span>
+                        ) : (
+                          <span>
+                            {printShippingBills[0].sbNumber}
+                            {printShippingBills[0].sbDate ? ` / ${formatDotDate(printShippingBills[0].sbDate)}` : ''}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="col-span-12 space-y-0.5 py-0.5">
+                      <span className="block text-slate-600">
+                        Shipping Bill ({printShippingBills.length}) :
+                      </span>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 font-semibold text-slate-900 font-mono text-[8.5px] leading-tight">
+                        {printShippingBills.slice(0, 10).map((sb, idx) => (
+                          <span key={idx} className="break-words">
+                            {idx + 1}. {sb.sbNumber}{sb.sbDate ? ` / ${formatDotDate(sb.sbDate)}` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <span className="col-span-4 text-slate-600">Exporter :</span>
+                  <span className="col-span-8 font-semibold text-slate-950 truncate" title={printExporterName}>
+                    {printExporterName}
+                  </span>
+
+                  <span className="col-span-4 text-slate-600">CHA name :</span>
+                  <span className="col-span-8 font-semibold text-slate-950 truncate" title={printChaName}>
+                    {printChaName}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ============================================================ */}
+        {/* 3. SHIPMENT INFORMATION (4-COLUMN HORIZONTAL TABLE) */}
+        {/* ============================================================ */}
+        <div className="border-b-2 border-[#0F294A] overflow-hidden bg-transparent print-avoid-break">
+          <table className="w-full text-center border-collapse text-[9.5px] bg-transparent">
+            <thead>
+              <tr className="bg-[#0F294A] text-white font-bold text-[9px] uppercase divide-x divide-[#1E3A5F]">
+                <th className="py-1.5 px-2 w-[25%]">Type of container</th>
+                <th className="py-1.5 px-2 w-[25%]">Vessel voyage</th>
+                <th className="py-1.5 px-2 w-[25%]">Port of Loaded</th>
+                <th className="py-1.5 px-2 w-[25%]">Port of Discharge</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="divide-x divide-slate-300 bg-transparent font-medium text-slate-900">
+                <td className="py-2 px-2 font-bold">{containerTypeSummary}</td>
+                <td className="py-2 px-2 font-mono">{vesselVoyage}</td>
+                <td className="py-2 px-2">{portOfLoaded}</td>
+                <td className="py-2 px-2">{portOfDischarge}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        {/* ============================================================ */}
+        {/* 4. CONTAINER DETAILS — CONTINUOUS 12-COLUMN TABLE */}
+        {/* ============================================================ */}
+        <div className="border-b-2 border-[#0F294A] overflow-hidden bg-transparent">
+          <table className="w-full text-center border-collapse text-[8px] leading-tight invoice-table-repeat bg-transparent">
+            <thead>
+              <tr className="bg-[#0F294A] text-white font-bold text-[7.5px] uppercase divide-x divide-[#1E3A5F]">
+                <th className="py-1.5 px-1 w-[4%] text-center">Sr. No.</th>
+                <th className="py-1.5 px-1.5 w-[13%] text-left">Container No.</th>
+                <th className="py-1.5 px-1 w-[5%] text-center">Size</th>
+                <th className="py-1.5 px-1 w-[5%] text-center">Type</th>
+                <th className="py-1.5 px-1 w-[8%] text-center">Empty In</th>
+                <th className="py-1.5 px-1 w-[8%] text-center">Carting Date</th>
+                <th className="py-1.5 px-1 w-[8%] text-center">Stuffing Date</th>
+                <th className="py-1.5 px-1 w-[9%] text-center">Loaded Container Out</th>
+                <th className="py-1.5 px-1 w-[8%] text-center">No. of Carting Days</th>
+                <th className="py-1.5 px-1 w-[6%] text-center">Empty GR</th>
+                <th className="py-1.5 px-1 w-[6%] text-center">Loaded GR</th>
+                <th className="py-1.5 px-1.5 w-[20%] text-left">Logistic Service</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-300">
+              {containers.length === 0 ? (
+                <tr className="bg-transparent">
+                  <td colSpan={12} className="py-2 px-2 text-center text-[8.5px] text-slate-400 italic">
+                    No container movement entries recorded for this invoice
+                  </td>
+                </tr>
+              ) : (
+                containers.map((c: any, i: number) => {
+                  const cCoNo = c.containerNumber || '';
+                  const cSize = c.size || '';
+                  const cType = c.type || '';
+                  const cEmptyIn = formatDate(c.emptyGateInDate);
+                  const cCarting = formatDate(c.cartingDate);
+                  const cStuffing = formatDate(c.stuffingDate);
+                  const cLoadedOut = formatDate(c.lddOutDate);
+                  const cService = c.logisticsService || (invoice as any).logisticsService || '';
+
+                  let cCartingDays = Number(c.daysAfterCarting || c.cartingDays || 0);
+                  if (!cCartingDays && c.cartingDate && c.stuffingDate) {
+                    const d1 = new Date(c.cartingDate);
+                    const d2 = new Date(c.stuffingDate);
+                    if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
+                      cCartingDays = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+                    }
+                  }
+
+                  let cEmptyGr: any = c.emptyGroundDays || c.emptyGr || 0;
+                  if (!cEmptyGr && c.emptyGateInDate && c.stuffingDate) {
+                    const d1 = new Date(c.emptyGateInDate);
+                    const d2 = new Date(c.stuffingDate);
+                    if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
+                      cEmptyGr = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+                    }
+                  }
+                  const emptyGrStr = typeof cEmptyGr === 'number'
+                    ? (cEmptyGr > 0 ? `${cEmptyGr} Days` : '')
+                    : (String(cEmptyGr || '').trim() === '0 Days' ? '' : String(cEmptyGr || ''));
+
+                  let cLoadedGr = c.loadedGr || '';
+                  if (!cLoadedGr) {
+                    if (Number(c.loadedGroundDays) > 0) {
+                      cLoadedGr = `${c.loadedGroundDays} Days`;
+                    } else if (c.stuffingDate && c.lddOutDate) {
+                      const d1 = new Date(c.stuffingDate);
+                      const d2 = new Date(c.lddOutDate);
+                      if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
+                        const lDays = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+                        if (lDays > 0) cLoadedGr = `${lDays} Days`;
+                      }
+                    }
+                  }
+
+                  return (
+                    <tr key={i} className={`divide-x divide-slate-200 ${i % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'}`}>
+                      <td className="py-1 px-1 font-mono text-center text-slate-700">{i + 1}</td>
+                      <td className="py-1 px-1.5 font-bold font-mono text-slate-950 text-left truncate">{cCoNo}</td>
+                      <td className="py-1 px-1 text-slate-800">{cSize}</td>
+                      <td className="py-1 px-1 text-slate-800">{cType}</td>
+                      <td className="py-1 px-1 text-slate-700">{cEmptyIn}</td>
+                      <td className="py-1 px-1 text-slate-700">{cCarting}</td>
+                      <td className="py-1 px-1 text-slate-700">{cStuffing}</td>
+                      <td className="py-1 px-1 text-slate-700">{cLoadedOut}</td>
+                      <td className="py-1 px-1 font-bold text-slate-900">{cCartingDays > 0 ? `${cCartingDays} Days` : ''}</td>
+                      <td className="py-1 px-1 text-slate-700">{emptyGrStr}</td>
+                      <td className="py-1 px-1 text-slate-700">{cLoadedGr}</td>
+                      <td className="py-1 px-1.5 font-medium text-slate-900 text-left truncate">{cService}</td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* ============================================================ */}
+        {/* 5. MAIN FINANCIAL TABLE (EXACT 10 COLUMNS IN ORDER) */}
+        {/* ============================================================ */}
+        <div className="border-b-2 border-[#0F294A] overflow-hidden flex-1 flex flex-col bg-transparent">
+          <table className="w-full text-left border-collapse text-[9px] invoice-table-repeat bg-transparent">
+            <thead>
+              <tr className="bg-[#0F294A] text-white font-bold text-[8px] uppercase divide-x divide-[#1E3A5F]">
+                <th className="py-2 px-1 text-center w-[4%]">Sr. No.</th>
+                <th className="py-2 px-1.5 w-[30%]">Description</th>
+                <th className="py-2 px-1 text-center w-[9%]">HSN/SAC Code</th>
+                <th className="py-2 px-1 text-center w-[5%]">Qty</th>
+                <th className="py-2 px-1 text-right w-[8%]">Rate</th>
+                <th className="py-2 px-1 text-right w-[10%]">Amount</th>
+                <th className="py-2 px-1 text-right w-[7%]">Discount</th>
+                <th className="py-2 px-1 text-right w-[10%]">Taxable value</th>
+                <th className="py-2 px-1 text-right w-[9%]">Total GST<br />(CGST + SGST)</th>
+                <th className="py-2 px-1.5 text-right w-[8%]">SubTotal</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {itemsWithCalculations.map((item, idx) => (
+                <tr key={idx} className={`divide-x divide-slate-200 ${idx % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'}`}>
+                  <td className="py-2 px-1 text-center font-mono text-slate-600">{item.srNo}</td>
+                  <td className="py-2 px-1.5 font-bold text-slate-950 leading-snug">
+                    {isProformo ? item.description : String(item.description || '').toUpperCase()}
+                  </td>
+                  <td className="py-2 px-1 text-center font-mono text-slate-700">{item.hsnSacCode}</td>
+                  <td className="py-2 px-1 text-center font-bold text-slate-900">{item.quantity}</td>
+                  <td className="py-2 px-1 text-right font-mono text-slate-800">{formatCurrency(item.rate)}</td>
+                  <td className="py-2 px-1 text-right font-mono text-slate-800">{formatCurrency(item.amount)}</td>
+                  <td className="py-2 px-1 text-right font-mono text-slate-600">{item.discount > 0 ? formatCurrency(item.discount) : ''}</td>
+                  <td className="py-2 px-1 text-right font-mono font-bold text-slate-950">{formatCurrency(item.taxableValue)}</td>
+                  <td className="py-2 px-1 text-right font-mono text-slate-800">{formatCurrency(item.gstAmount)}</td>
+                  <td className="py-2 px-1.5 text-right font-mono font-bold text-slate-950">{formatCurrency(item.subTotal)}</td>
+                </tr>
+              ))}
+              {/* Structured blank filler rows preserving bordered printable structure on sparse bills */}
+              {Array.from({ length: Math.max(0, 6 - itemsWithCalculations.length) }).map((_, idx) => (
+                <tr key={`empty-ht-${idx}`} className="divide-x divide-slate-200 h-[26px] bg-transparent">
+                  <td className="py-1.5 px-1">&nbsp;</td>
+                  <td className="py-1.5 px-1.5">&nbsp;</td>
+                  <td className="py-1.5 px-1">&nbsp;</td>
+                  <td className="py-1.5 px-1">&nbsp;</td>
+                  <td className="py-1.5 px-1">&nbsp;</td>
+                  <td className="py-1.5 px-1">&nbsp;</td>
+                  <td className="py-1.5 px-1">&nbsp;</td>
+                  <td className="py-1.5 px-1">&nbsp;</td>
+                  <td className="py-1.5 px-1">&nbsp;</td>
+                  <td className="py-1.5 px-1.5">&nbsp;</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* ============================================================ */}
+        {/* 6. TOTALS SECTION */}
+        {/* ============================================================ */}
+        <div className="grid grid-cols-12 border-b-2 border-[#0F294A] bg-transparent print-avoid-break">
+          {/* Left: Amount in Words */}
+          <div className="col-span-7 p-2.5 border-r-2 border-[#0F294A] flex flex-col justify-between bg-transparent">
+            <div className="space-y-1">
+              <span className="font-black text-[#0F294A] uppercase tracking-tight text-[9.5px] block">
+                Total Invoice Amount in words:
+              </span>
+              <p className="font-bold text-slate-900 text-[10px] leading-snug uppercase">
+                {formattedWords}
+              </p>
+            </div>
+            <div className="pt-2 text-[8px] text-slate-500 font-mono">
+              Note: System calculated according to GST Place of Supply rules.
+            </div>
+          </div>
+
+          {/* Right: Detailed Financial Summary */}
+          <div className="col-span-5 divide-y divide-slate-200 text-[9.5px] bg-[#EEF3F8]/45">
+            <div className="flex justify-between py-1 px-2">
+              <span className="text-slate-700">Subtotal</span>
+              <span className="font-mono font-bold text-slate-950">₹ {formatCurrency(sumAmount)}</span>
+            </div>
+            {sumDiscount > 0 && (
+              <div className="flex justify-between py-1 px-2 text-emerald-700">
+                <span>Discount Adjustment</span>
+                <span className="font-mono font-bold">- ₹ {formatCurrency(sumDiscount)}</span>
               </div>
             )}
-            <span className="text-[6.5px] text-slate-500 font-mono mt-0.5">MSK ERP</span>
-          </div>
-
-          {/* MSK Company Branding & Registration (Center-Left) */}
-          <div className="col-span-6 space-y-1">
-            <div className="flex items-center gap-2">
-              <img
-                src={settings?.logoUrl || '/images/msk-logo.png'}
-                alt="MSK Logo"
-                className="h-8 w-auto object-contain bg-white rounded"
-              />
-              <h1 className="text-base font-black tracking-tight text-red-600 uppercase">
-                {settings?.companyName || 'MSK LOGISTIC SOLUTION'}
-              </h1>
+            <div className="flex justify-between py-1 px-2 bg-[#EEF3F8]/70 font-semibold">
+              <span className="text-slate-800">Taxable Value</span>
+              <span className="font-mono text-slate-950">₹ {formatCurrency(taxableAmount)}</span>
             </div>
-            <p className="text-[9.5px] text-slate-700 leading-snug">
-              {settings?.address || 'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614.'}
-            </p>
-            <p className="text-[9.5px] font-bold text-slate-900">
-              GSTIN: <span className="font-mono">{settings?.gstin || '27AXWPK4562G1ZX'}</span> | PAN: <span className="font-mono">{settings?.pan || 'AXWPK4562G'}</span>
-            </p>
-            <p className="text-[8.5px] text-slate-500">
-              Email: {settings?.email || 'accounts@msklogisticsolution.com'} | Web: {settings?.website || 'www.msklogisticsolution.com'}
-            </p>
-          </div>
-
-          {/* Tax Invoice Details (Right) */}
-          <div className="col-span-4 text-right space-y-1 pl-2 border-l border-slate-200">
-            <h2 className="text-xl font-black text-slate-950 tracking-tight uppercase">
-              TAX INVOICE
-            </h2>
-            <p className="text-xs font-bold text-slate-900">
-              Invoice No: <span className="font-mono text-red-700 font-black">{invoice.invoiceNumber}</span>
-            </p>
-            <p className="text-[10.5px] text-slate-700">
-              Date: <span className="font-semibold text-slate-900">{formatDate(invoice.invoiceDate)}</span>
-            </p>
-            <p className="text-[10px] font-semibold text-slate-600">
-              Place of Supply: <span className="text-slate-900">{invoice.billToState ? `${invoice.billToState} (Code ${invoice.billToStateCode || '27'})` : 'Maharashtra (Code 27)'}</span>
-            </p>
-          </div>
-        </div>
-
-        {/* ========================================== */}
-        {/* 2. BILL TO & CONSIGNEE DETAILS (TWO COLUMNS) */}
-        {/* ========================================== */}
-        <div className="border border-slate-900 grid grid-cols-12 text-[10.5px]">
-          {/* Bill To */}
-          <div className="col-span-6 p-2.5 border-r border-slate-900 space-y-1 bg-white">
-            <div className="text-[10px] font-black text-slate-900 uppercase tracking-wider pb-0.5 border-b border-slate-100 flex items-center justify-between">
-              <span>BILL TO (RECIPIENT CUSTOMER):</span>
-            </div>
-            <p className="text-xs font-bold text-slate-950">{invoice.billToName || 'RECIPIENT PARTY'}</p>
-            <p className="text-slate-700 whitespace-pre-line leading-relaxed text-[10px]">
-              {invoice.billToAddress || 'Registered Office Address'}
-            </p>
-            <p className="text-slate-900 font-bold pt-1 text-[10px]">
-              GSTIN: <span className="font-mono">{invoice.billToGstin || 'URP'}</span>
-            </p>
-            <p className="text-slate-600 text-[10px]">
-              State: <span className="font-semibold text-slate-900">{invoice.billToState || 'Maharashtra'}</span> (Code: <span className="font-mono font-bold text-slate-900">{invoice.billToStateCode || '27'}</span>)
-            </p>
-          </div>
-
-          {/* Consignee Details */}
-          <div className="col-span-6 p-2.5 space-y-1 bg-slate-50/40">
-            <div className="text-[10px] font-black text-slate-900 uppercase tracking-wider pb-0.5 border-b border-slate-200">
-              CONSIGNEE DETAILS (SHIPPED TO):
-            </div>
-            <p className="text-xs font-bold text-slate-950">
-              {invoice.consigneeName || invoice.billToName || 'SAME AS BILL TO'}
-            </p>
-            <p className="text-slate-700 whitespace-pre-line leading-relaxed text-[10px]">
-              {invoice.consigneeAddress || invoice.billToAddress || 'Same Destination as Recipient Party'}
-            </p>
-            <p className="text-slate-500 text-[9.5px] italic pt-2">
-              Shipment Cargo Delivery / Port Consignment
-            </p>
-          </div>
-        </div>
-
-        {/* ========================================== */}
-        {/* 2B. SHIPMENT REFERENCE (FULL-WIDTH) */}
-        {/* ========================================== */}
-        <div className="border-x border-b border-slate-900 p-2 bg-slate-50/70 text-[10px]">
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-slate-700">
-            <div>
-              <span className="text-slate-500 block text-[9px] uppercase font-semibold">Exporter Name:</span>
-              <span className="font-bold text-slate-900 text-[10.5px] block truncate" title={invoice.exporter?.name || invoice.exporterName || 'N/A'}>
-                {invoice.exporter?.name || invoice.exporterName || 'N/A'}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[9px] uppercase font-semibold">Shipping Bill No:</span>
-              <span className="font-bold text-slate-900 font-mono text-[10.5px] block">
-                {invoice.sbNumbers || 'N/A'}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[9px] uppercase font-semibold">Vessel / Voyage:</span>
-              <span className="font-bold text-slate-900 font-mono text-[10.5px] block">
-                {invoice.vesselVoyage || 'Pacific Pioneer / V-042E'}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[9px] uppercase font-semibold">MBL / HBL No:</span>
-              <span className="font-bold text-slate-900 font-mono text-[10.5px] block">
-                {invoice.mblHbl || 'MEDU67201948 / AGLPNE0941'}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-500 block text-[9px] uppercase font-semibold">Port Load / Discharge:</span>
-              <span className="font-bold text-slate-900 text-[10px] block truncate">
-                {invoice.portOfLoading || 'Nhava Sheva'} / {invoice.portOfDischarge || 'Rotterdam'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* ========================================== */}
-        {/* 3. SECTION 1 — CONTAINER TRACKING, MILESTONES & PERIOD CALCULATIONS */}
-        {/* ========================================== */}
-        <div className="space-y-1">
-          <h3 className="text-xs font-black text-slate-900 uppercase tracking-tight">
-            1. CONTAINER TRACKING, MILESTONES & PERIOD CALCULATIONS
-          </h3>
-          <div className="border border-slate-900 overflow-hidden">
-            <table className="w-full text-center border-collapse text-[10px]">
-              <thead>
-                {/* Super-Header Row */}
-                <tr className="border-b border-slate-900 font-bold text-[9px] uppercase tracking-wider">
-                  <th className="bg-slate-800 text-white p-1 border-r border-slate-700 w-[25%]">
-                    Container Details
-                  </th>
-                  <th colSpan={4} className="bg-slate-700 text-white p-1 border-r border-slate-600">
-                    OPERATIONAL MILESTONE TIMELINE DATES (1 to 4)
-                  </th>
-                  <th colSpan={3} className="bg-slate-800 text-white p-1">
-                    INCLUSIVE DAYS BREAKDOWN (+1 DAY)
-                  </th>
-                </tr>
-                {/* Column Headers */}
-                <tr className="bg-slate-900 text-white font-bold text-[8.5px] uppercase border-b border-slate-900">
-                  <th className="p-1.5 border-r border-slate-700 text-left pl-2">CONTAINER NO. & SIZE/TYPE</th>
-                  <th className="p-1.5 border-r border-slate-700 w-[11%]">1. EMPTY IN DATE</th>
-                  <th className="p-1.5 border-r border-slate-700 w-[11%]">2. CARTING DATE</th>
-                  <th className="p-1.5 border-r border-slate-700 w-[11%]">3. STUFFING DATE</th>
-                  <th className="p-1.5 border-r border-slate-700 w-[11%]">4. LOADED OUT DATE</th>
-                  <th className="p-1.5 border-r border-slate-700 w-[11%]">EMPTY GROUND<br/><span className="text-[7.5px] font-normal text-teal-300">(IN TO STUFF +1)</span></th>
-                  <th className="p-1.5 border-r border-slate-700 w-[11%]">CARTING DAYS<br/><span className="text-[7.5px] font-normal text-teal-300">(CART TO STUFF +1)</span></th>
-                  <th className="p-1.5 w-[11%]">LOADED GROUND<br/><span className="text-[7.5px] font-normal text-teal-300">(STUFF TO OUT +1)</span></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {containers.map((c: any, idx: number) => {
-                  const emptyD = calcDays(c.emptyGateInDate, c.stuffingDate, c.emptyGroundDays);
-                  const cartingD = calcDays(c.cartingDate, c.stuffingDate, c.daysAfterCarting);
-                  const loadedD = calcDays(c.stuffingDate, c.lddOutDate, c.loadedGroundDays);
-
-                  return (
-                    <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
-                      <td className="p-1.5 border-r border-slate-200 text-left pl-2">
-                        <div className="font-bold text-slate-950 font-mono text-[11px]">
-                          {c.containerNumber}
-                        </div>
-                        <div className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 font-extrabold text-[9.5px] tracking-wide border border-blue-200">
-                          {c.size || "40 FT"} {c.type || 'HC'}
-                        </div>
-                      </td>
-                      {/* 1. Empty Container In Date */}
-                      <td className="p-1.5 border-r border-slate-200 text-slate-800 font-medium">
-                        {formatDate(c.emptyGateInDate)}
-                      </td>
-                      {/* 2. Carting Date */}
-                      <td className="p-1.5 border-r border-slate-200 text-slate-800 font-medium">
-                        {formatDate(c.cartingDate)}
-                      </td>
-                      {/* 3. Stuffing Date */}
-                      <td className="p-1.5 border-r border-slate-200 text-slate-800 font-medium">
-                        {formatDate(c.stuffingDate)}
-                      </td>
-                      {/* 4. Loaded Container Out Date */}
-                      <td className="p-1.5 border-r border-slate-200 text-slate-800 font-medium">
-                        {formatDate(c.lddOutDate)}
-                      </td>
-                      {/* Calculated Inclusive Days */}
-                      <td className="p-1.5 border-r border-slate-200 font-bold text-teal-700 bg-teal-50/40 font-mono text-[10.5px]">
-                        {emptyD}
-                      </td>
-                      <td className="p-1.5 border-r border-slate-200 font-bold text-teal-700 bg-teal-50/40 font-mono text-[10.5px]">
-                        {cartingD}
-                      </td>
-                      <td className="p-1.5 font-bold text-teal-700 bg-teal-50/40 font-mono text-[10.5px]">
-                        {loadedD}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* ========================================== */}
-        {/* 4. SECTION 2 — ITEMISED FINANCIAL CHARGE PARTICULARS */}
-        {/* ========================================== */}
-        <div className="space-y-1">
-          <h3 className="text-xs font-black text-slate-900 uppercase tracking-tight">
-            2. ITEMISED FINANCIAL CHARGE PARTICULARS
-          </h3>
-          <div className="border border-slate-900 overflow-hidden">
-            <table className="w-full text-left border-collapse text-[10px]">
-              <thead>
-                <tr className="bg-slate-900 text-white font-bold text-[8.5px] uppercase border-b border-slate-900">
-                  <th className="p-1.5 text-center w-[5%] border-r border-slate-700">SR.</th>
-                  <th className="p-1.5 border-r border-slate-700 w-[47%]">DESCRIPTION OF SERVICE CHARGES / OPERATIONS</th>
-                  <th className="p-1.5 text-center border-r border-slate-700 w-[10%]">SAC CODE</th>
-                  <th className="p-1.5 text-right border-r border-slate-700 w-[13%]">RATE (INR)</th>
-                  <th className="p-1.5 text-center border-r border-slate-700 w-[7%]">QTY</th>
-                  <th className="p-1.5 text-right w-[18%] pr-2">TAXABLE VALUE (INR)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {items.map((item: any, idx: number) => {
-                  const lineTaxable = item.taxableValue || item.amount || (item.rate * item.quantity);
-                  return (
-                    <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
-                      <td className="p-1.5 text-center text-slate-500 border-r border-slate-200">
-                        {item.srNo || idx + 1}
-                      </td>
-                      <td className="p-1.5 font-bold text-slate-900 border-r border-slate-200">
-                        {item.description}
-                      </td>
-                      <td className="p-1.5 text-center font-mono text-slate-700 border-r border-slate-200">
-                        {item.hsnSacCode || '996719'}
-                      </td>
-                      <td className="p-1.5 text-right font-mono text-slate-800 border-r border-slate-200">
-                        {formatCurrency(item.rate)}
-                      </td>
-                      <td className="p-1.5 text-center font-bold text-slate-900 border-r border-slate-200">
-                        {item.quantity}
-                      </td>
-                      <td className="p-1.5 text-right font-bold text-slate-950 font-mono pr-2">
-                        {formatCurrency(lineTaxable)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Totals Summary (Right-Aligned) */}
-          <div className="flex justify-end pt-0.5">
-            <div className="w-[280px] border border-slate-900 divide-y divide-slate-200 text-[10px] bg-white">
-              <div className="flex justify-between p-1.5">
-                <span className="font-bold text-slate-800">Subtotal Taxable Amount</span>
-                <span className="font-bold font-mono text-slate-950">₹ {formatCurrency(taxableAmount)}</span>
+            {isInterState ? (
+              <div className="flex justify-between py-1 px-2">
+                <span className="text-slate-700">IGST @ {igstRate}%</span>
+                <span className="font-mono font-bold text-slate-900">₹ {formatCurrency(igstAmount)}</span>
               </div>
-              {isInterState ? (
-                <div className="flex justify-between p-1.5">
-                  <span className="text-slate-600">IGST @ {igstRate}%</span>
-                  <span className="font-mono text-slate-800">₹ {formatCurrency(igstAmount)}</span>
+            ) : (
+              <>
+                <div className="flex justify-between py-1.5 px-2.5">
+                  <span className="text-slate-700">CGST @ {cgstRate}%</span>
+                  <span className="font-mono text-slate-900">₹ {formatCurrency(cgstAmount)}</span>
                 </div>
-              ) : (
-                <>
-                  <div className="flex justify-between p-1.5">
-                    <span className="text-slate-600">CGST @ {cgstRate}%</span>
-                    <span className="font-mono text-slate-800">₹ {formatCurrency(cgstAmount)}</span>
-                  </div>
-                  <div className="flex justify-between p-1.5">
-                    <span className="text-slate-600">SGST @ {sgstRate}%</span>
-                    <span className="font-mono text-slate-800">₹ {formatCurrency(sgstAmount)}</span>
-                  </div>
-                </>
-              )}
-              <div className="flex justify-between p-2 bg-slate-100/90 font-black text-[11px] border-t-2 border-slate-900">
-                <span className="text-slate-950 uppercase">Total Invoice Value (INR)</span>
-                <span className="text-red-700 font-mono text-xs">₹ {formatCurrency(grandTotal)}</span>
+                <div className="flex justify-between py-1.5 px-2.5">
+                  <span className="text-slate-700">SGST @ {sgstRate}%</span>
+                  <span className="font-mono text-slate-900">₹ {formatCurrency(sgstAmount)}</span>
+                </div>
+              </>
+            )}
+            <div className="flex justify-between py-1.5 px-2.5 font-semibold">
+              <span className="text-slate-800">Total GST ({isInterState ? 'IGST' : 'CGST + SGST'})</span>
+              <span className="font-mono text-slate-950">₹ {formatCurrency(totalGst)}</span>
+            </div>
+            <div className="flex justify-between py-2 px-2.5 bg-[#EEF3F8]/85 border-t-2 border-[#0F294A] font-black text-[11px]">
+              <span className="uppercase text-[#0F294A]">Total Invoice Value (INR)</span>
+              <span className="font-mono text-sm font-black text-[#DC2626]">₹ {formatCurrency(grandTotal)}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* ============================================================ */}
+        {/* 7. FOOTER — TERMS & CONDITIONS (LEFT) + BANK DETAILS (RIGHT) */}
+        {/* ============================================================ */}
+        <div className="mt-auto print-avoid-break">
+          <div className="grid grid-cols-12 border-b-2 border-[#0F294A] text-[9px] bg-transparent">
+            {/* LEFT: Terms & Conditions with 4th point */}
+            <div className="col-span-7 p-2.5 sm:p-3 border-r-2 border-[#0F294A] space-y-1.5 bg-transparent">
+              <h4 className="font-black text-[#0F294A] uppercase text-[9.5px]">Terms &amp; Conditions:</h4>
+              <ol className="list-decimal list-inside space-y-1 text-slate-700 text-[8.5px] leading-relaxed">
+                <li>Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.</li>
+                <li>All business is transacted subject to standard Freight Forwarders Association Conditions.</li>
+                <li>No claims for discrepancies will be entertained unless notified in writing within 7 days.</li>
+                <li className="font-semibold text-slate-900">Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.</li>
+              </ol>
+            </div>
+
+            {/* RIGHT: Bank Remittance Details */}
+            <div className="col-span-5 p-2.5 sm:p-3 bg-[#EEF3F8]/55 space-y-1.5">
+              <h4 className="font-black text-[#0F294A] uppercase text-[9.5px] pb-1 border-b border-slate-300">
+                Bank Remittance Details:
+              </h4>
+              <div className="grid grid-cols-3 gap-1 text-[8.5px]">
+                <span className="text-slate-600">Bank Name:</span>
+                <span className="col-span-2 font-bold text-slate-900">{settings?.bankName || 'ICICI Bank'}</span>
+                <span className="text-slate-600">A/C Name:</span>
+                <span className="col-span-2 font-bold text-slate-900">{settings?.bankAccountName || 'MSK LOGISTIC SOLUTION'}</span>
+                <span className="text-slate-600">A/C Number:</span>
+                <span className="col-span-2 font-mono font-bold text-slate-950">{settings?.bankAccountNo || '574005000006'}</span>
+                <span className="text-slate-600">IFSC Code:</span>
+                <span className="col-span-2 font-mono font-bold text-slate-950">{settings?.bankIfsc || 'ICIC0005740'}</span>
+                <span className="text-slate-600">Branch:</span>
+                <span className="col-span-2 text-slate-800">{settings?.bankBranch || 'Dronagiri Node (Nhava Sheva)'}</span>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* ========================================== */}
-        {/* 5. AMOUNT IN WORDS */}
-        {/* ========================================== */}
-        <div className="border border-slate-900 p-2 bg-slate-50/60 text-[10.5px]">
-          <span className="font-bold text-slate-950">Amount in words: </span>
-          <span className="font-bold text-slate-900">{formattedWords}</span>
-        </div>
-
-        {/* ========================================== */}
-        {/* 6. TERMS & CONDITIONS AND BANK REMITTANCE (TWO COLUMNS) */}
-        {/* ========================================== */}
-        <div className="border border-slate-900 grid grid-cols-12 text-[9.5px]">
-          {/* Terms & Conditions (Left) */}
-          <div className="col-span-7 p-2.5 border-r border-slate-900 space-y-1">
-            <h4 className="font-bold text-slate-950 uppercase text-[10px]">Terms & Conditions:</h4>
-            <ol className="list-decimal list-inside space-y-0.5 text-slate-700 text-[9px] leading-relaxed">
-              <li>Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.</li>
-              <li>All business is transacted subject to standard Freight Forwarders Association Conditions.</li>
-              <li>No claims for discrepancies will be entertained unless notified in writing within 7 days.</li>
-            </ol>
-          </div>
-
-          {/* Bank Remittance Details (Right - Framed as in Reference Image 2) */}
-          <div className="col-span-5 p-2.5 bg-slate-50/60 space-y-1">
-            <h4 className="font-bold text-slate-950 uppercase text-[10px] pb-0.5 border-b border-slate-200">
-              Bank Remittance Details:
-            </h4>
-            <div className="grid grid-cols-3 gap-0.5 text-[9px]">
-              <span className="text-slate-500">Bank Name:</span>
-              <span className="col-span-2 font-bold text-slate-900">{settings?.bankName || 'ICICI Bank'}</span>
-              <span className="text-slate-500">A/C Name:</span>
-              <span className="col-span-2 font-bold text-slate-900">{settings?.bankAccountName || 'MSK LOGISTIC SOLUTION'}</span>
-              <span className="text-slate-500">A/C Number:</span>
-              <span className="col-span-2 font-mono font-bold text-slate-950">{settings?.bankAccountNo || '574005000006'}</span>
-              <span className="text-slate-500">IFSC Code:</span>
-              <span className="col-span-2 font-mono font-bold text-slate-900">{settings?.bankIfsc || 'ICIC0005740'}</span>
-              <span className="text-slate-500">Branch:</span>
-              <span className="col-span-2 text-slate-800">{settings?.bankBranch || 'Dronagiri Node (Nhava Sheva)'}</span>
+          {/* 8. BOTTOM FOOTER BAR — DOCUMENT REF & AUTHORISED SIGNATORY */}
+          <div className="grid grid-cols-12 items-center p-2.5 sm:p-3 bg-transparent">
+            <div className="col-span-7 text-[8.5px] text-slate-600 space-y-1">
+              <p className="font-semibold text-[#0F294A]">
+                Document Verification Reference
+              </p>
+              <p className="text-[7.5px] font-mono text-slate-600">
+                Ref: {invoice.verificationToken ? invoice.verificationToken.slice(0, 16).toUpperCase() : (invoice.invoiceNumber || 'MSK-BILL')}
+              </p>
+              <p className="text-[7.5px] text-slate-500">
+                System-generated GST invoice. Scan top-right QR code to open PDF copy.
+              </p>
+            </div>
+            <div className="col-span-5 text-center space-y-1">
+              <p className="text-[9px] font-bold text-[#0F294A] uppercase">
+                For {settings?.companyName || 'MSK LOGISTIC SOLUTION'}
+              </p>
+              <div className="h-12 flex items-center justify-center">
+                {settings?.signatureUrl ? (
+                  <img src={settings.signatureUrl} alt="Signature" className="h-10 object-contain" />
+                ) : (
+                  <div className="w-32 border-b border-dashed border-slate-400 mt-6" />
+                )}
+              </div>
+              <p className="text-[8.5px] font-semibold text-slate-700">
+                Authorised Signatory
+              </p>
             </div>
           </div>
-        </div>
-
-        {/* ========================================== */}
-        {/* 7. SIGNATURE & STAMP FOOTER */}
-        {/* ========================================== */}
-        <div className="border border-slate-900 grid grid-cols-12 items-center p-2.5">
-          <div className="col-span-7 text-[9px] text-slate-500">
-            <p className="font-semibold text-slate-700">
-              Generated System Stamp: <span className="font-mono text-slate-900">MSK ERP Verified Authentic</span>
-            </p>
-            <p className="text-[8px] font-mono mt-0.5">
-              Ref: {invoice.verificationToken?.slice(0, 16).toUpperCase() || 'GENUINE-RECORD'}
-            </p>
+          <div className="flex justify-end pr-2 pt-0.5 pb-0.5 border-t border-slate-200 bg-[#EEF3F8]/40">
+            <span className="text-[7px] text-slate-500 font-mono">Page 1 of 1</span>
           </div>
-          <div className="col-span-5 text-center space-y-1">
-            <p className="text-[9.5px] font-bold text-slate-950 uppercase">
-              For {settings?.companyName || 'MSK LOGISTIC SOLUTION'}
-            </p>
-            <div className="h-6 flex items-center justify-center">
-              {settings?.signatureUrl ? (
-                <img src={settings.signatureUrl} alt="Signature" className="h-6 object-contain" />
-              ) : (
-                <div className="w-24 border-b border-dashed border-slate-400 mt-3" />
-              )}
-            </div>
-            <p className="text-[9px] font-semibold text-slate-600">
-              Authorised Signatory
-            </p>
-          </div>
-        </div>
-
-        {/* Page 1 of 1 Indicator */}
-        <div className="text-right text-[8.5px] text-slate-400 font-mono pt-1">
-          Page 1 of 1
         </div>
       </div>
     </div>
@@ -577,7 +681,7 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
     return (
       <div
         ref={printContainerRef}
-        className="bg-white text-slate-900 border border-slate-300 shadow-sm rounded-xl w-full p-6 sm:p-7 text-[11px] leading-tight font-sans space-y-3"
+        className="bg-white text-slate-900 border border-slate-300 shadow-sm rounded-xl w-full p-4 sm:p-6 text-[10px] leading-tight font-sans space-y-3"
       >
         {sheetInner}
       </div>
@@ -587,12 +691,12 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex justify-center p-0 sm:p-4 print:p-0 print:bg-white print:static">
       <div className="bg-slate-900 border border-slate-700/80 rounded-none sm:rounded-2xl w-full max-w-5xl h-full sm:h-[94vh] flex flex-col shadow-2xl overflow-hidden print:border-none print:shadow-none print:h-auto print:w-full">
-        {/* Top Control Bar - Sticky & Responsive */}
+        {/* Top Control Bar */}
         <div className="bg-slate-900/95 border-b border-slate-800 px-3 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 no-print sticky top-0 z-10 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-2 sm:gap-3">
             <span className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
               <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              <span>H & T Tax Invoice</span>
+              <span>Export Tax Invoice</span>
             </span>
             <span className="text-[11px] sm:text-xs text-slate-300 font-mono font-bold truncate max-w-[150px] sm:max-w-none">
               Ref: {invoice.invoiceNumber}
@@ -646,20 +750,18 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
           </div>
         </div>
 
-        {/* Scrollable Printable Document Container with Independent Horizontal & Vertical Scroll */}
+        {/* Scrollable Document Container */}
         <div className="flex-1 overflow-auto p-2 sm:p-6 md:p-8 flex justify-start sm:justify-center bg-slate-200/70 print:p-0 print:bg-white print:overflow-visible">
-          {/* Main A4 Document Sheet (Preserves true A4 layout on all mobile viewports) */}
           <div
             ref={printContainerRef}
-            className="bg-white text-slate-900 border border-slate-300 shadow-xl rounded-none w-[820px] min-w-[760px] p-6 sm:p-8 text-[11px] leading-tight font-sans print:shadow-none print:border-none print:p-0 print:max-w-none print:w-full print:min-w-0 my-0 space-y-3"
-            style={{ minHeight: '1080px' }}
+            className="bg-white text-slate-900 shadow-xl rounded-none w-[794px] min-w-[760px] p-4 sm:p-5 text-[10px] leading-tight font-sans print:shadow-none print:border-none print:p-0 print:max-w-none print:w-full print:min-w-0 my-0 space-y-0"
           >
             {sheetInner}
           </div>
         </div>
       </div>
 
-      {/* Email Sharing Modal */}
+      {/* Email Modal */}
       {isEmailOpen && (
         <EmailSendModal
           isOpen={isEmailOpen}

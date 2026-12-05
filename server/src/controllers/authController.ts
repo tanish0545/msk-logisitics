@@ -1,7 +1,10 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import prisma from '../prisma.js';
+import prisma, {
+  isDatabaseConnectionError,
+  getDatabaseConnectionErrorMessage,
+} from '../prisma.js';
 import { config } from '../config/index.js';
 import { AuthRequest, invalidateUserSession } from '../middleware/auth.js';
 import { logAudit } from '../middleware/audit.js';
@@ -71,6 +74,12 @@ export class AuthController {
         },
       });
     } catch (err: any) {
+      if (isDatabaseConnectionError(err)) {
+        return res.status(503).json({
+          error: getDatabaseConnectionErrorMessage(),
+          code: 'DATABASE_UNAVAILABLE',
+        });
+      }
       return res.status(500).json({
         error: config.isProduction ? 'Internal authentication service error' : err.message,
       });
@@ -147,6 +156,12 @@ export class AuthController {
 
       return res.json({ user });
     } catch (err: any) {
+      if (isDatabaseConnectionError(err)) {
+        return res.status(503).json({
+          error: getDatabaseConnectionErrorMessage(),
+          code: 'DATABASE_UNAVAILABLE',
+        });
+      }
       return res.status(500).json({
         error: config.isProduction ? 'Internal server error' : err.message,
       });
@@ -160,6 +175,126 @@ export class AuthController {
         orderBy: { name: 'asc' },
       });
       return res.json(users);
+    } catch (err: any) {
+      if (isDatabaseConnectionError(err)) {
+        return res.status(503).json({
+          error: getDatabaseConnectionErrorMessage(),
+          code: 'DATABASE_UNAVAILABLE',
+        });
+      }
+      return res.status(500).json({
+        error: config.isProduction ? 'Internal server error' : err.message,
+      });
+    }
+  }
+
+  static async createUser(req: AuthRequest, res: Response) {
+    try {
+      const { name, email, password, role } = req.body;
+      const cleanName = typeof name === 'string' ? name.trim() : '';
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const allowedRoles = ['ADMIN', 'ACCOUNT_MANAGER', 'DATA_ENTRY', 'BILLING', 'OPERATIONS', 'ACCOUNTANT', 'VIEWER'];
+
+      if (!cleanName || !cleanEmail || typeof password !== 'string') {
+        return res.status(400).json({ error: 'Name, email address, and password are required.' });
+      }
+      if (password.length < 8) {
+        return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+      }
+      const assignedRole = typeof role === 'string' && allowedRoles.includes(role.toUpperCase())
+        ? role.toUpperCase()
+        : 'DATA_ENTRY';
+
+      const existing = await prisma.user.findUnique({ where: { email: cleanEmail } });
+      if (existing) {
+        return res.status(409).json({ error: 'A user with this email already exists.' });
+      }
+
+      const passwordHash = await bcrypt.hash(password, 10);
+      const created = await prisma.user.create({
+        data: {
+          name: cleanName,
+          email: cleanEmail,
+          passwordHash,
+          role: assignedRole as any,
+          active: true,
+        },
+        select: { id: true, email: true, name: true, role: true, active: true, createdAt: true },
+      });
+
+      await logAudit({
+        action: 'CREATE',
+        entityType: 'SETTINGS',
+        entityId: created.id,
+        details: `Created user account ${created.email} (${created.role})`,
+        req,
+      });
+
+      return res.status(201).json(created);
+    } catch (err: any) {
+      return res.status(500).json({
+        error: config.isProduction ? 'Internal server error' : err.message,
+      });
+    }
+  }
+
+  static async updateUser(req: AuthRequest, res: Response) {
+    try {
+      const id = String(req.params.id || '');
+      const { name, role, active, newPassword } = req.body;
+      const allowedRoles = ['ADMIN', 'ACCOUNT_MANAGER', 'DATA_ENTRY', 'BILLING', 'OPERATIONS', 'ACCOUNTANT', 'VIEWER'];
+
+      const existing = await prisma.user.findUnique({ where: { id } });
+      if (!existing) {
+        return res.status(404).json({ error: 'User not found.' });
+      }
+
+      if (req.user?.id === existing.id) {
+        if (active === false) {
+          return res.status(400).json({ error: 'You cannot deactivate your own logged-in Administrator account.' });
+        }
+        if (role && String(role).toUpperCase() !== 'ADMIN') {
+          return res.status(400).json({ error: 'You cannot downgrade your own Administrator role.' });
+        }
+      }
+
+      const data: any = {};
+      if (typeof name === 'string' && name.trim()) {
+        data.name = name.trim();
+      }
+      if (typeof role === 'string') {
+        const upperRole = role.toUpperCase();
+        if (!allowedRoles.includes(upperRole)) {
+          return res.status(400).json({ error: 'Invalid role selected.' });
+        }
+        data.role = upperRole;
+      }
+      if (typeof active === 'boolean') {
+        data.active = active;
+      }
+      if (typeof newPassword === 'string' && newPassword.length > 0) {
+        if (newPassword.length < 8) {
+          return res.status(400).json({ error: 'New password must be at least 8 characters long.' });
+        }
+        data.passwordHash = await bcrypt.hash(newPassword, 10);
+      }
+
+      const updated = await prisma.user.update({
+        where: { id },
+        data,
+        select: { id: true, email: true, name: true, role: true, active: true, createdAt: true },
+      });
+
+      invalidateUserSession(id);
+      await logAudit({
+        action: 'UPDATE',
+        entityType: 'SETTINGS',
+        entityId: id,
+        details: `Updated user account ${updated.email} (role=${updated.role}, active=${updated.active}${data.passwordHash ? ', password reset' : ''})`,
+        req,
+      });
+
+      return res.json(updated);
     } catch (err: any) {
       return res.status(500).json({
         error: config.isProduction ? 'Internal server error' : err.message,

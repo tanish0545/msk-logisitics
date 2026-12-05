@@ -16,6 +16,8 @@ import {
   Loader2,
   CheckCircle2,
   Save,
+  X,
+  Tag,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { Party } from '../types/index';
@@ -38,7 +40,13 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
 }) => {
   const [party, setParty] = useState<Party | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'invoices' | 'jobs' | 'containers' | 'payments'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'rates' | 'invoices' | 'jobs' | 'containers' | 'payments'>('overview');
+
+  // Party-Specific Rates Configuration State
+  const [partyRates, setPartyRates] = useState<any[]>([]);
+  const [loadingRates, setLoadingRates] = useState(false);
+  const [savingRates, setSavingRates] = useState(false);
+  const [hasCustomRates, setHasCustomRates] = useState(false);
 
   // Edit Modal State
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -58,9 +66,89 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
     }
   };
 
+  const fetchRates = async () => {
+    if (!partyId) return;
+    setLoadingRates(true);
+    try {
+      const res = await api.getPartyRates(partyId);
+      setPartyRates(res.rates || []);
+      setHasCustomRates(res.hasCustomRates || false);
+    } catch (e) {
+      console.error('Error fetching party rates:', e);
+    } finally {
+      setLoadingRates(false);
+    }
+  };
+
   useEffect(() => {
     fetchParty();
+    fetchRates();
   }, [partyId]);
+
+  const handleRateChange = (idx: number, field: string, val: any) => {
+    setPartyRates((prev) => {
+      const copy = [...prev];
+      copy[idx] = { ...copy[idx], [field]: val };
+      return copy;
+    });
+  };
+
+  const handleAddRateRow = () => {
+    setPartyRates((prev) => [
+      ...prev,
+      {
+        id: `pr-new-${Date.now()}`,
+        srNo: prev.length + 1,
+        description: '',
+        hsnSacCode: '996719',
+        rate: 0,
+        unit: 'PER_CONTAINER',
+        gstRate: 18,
+        isActive: true,
+      },
+    ]);
+  };
+
+  const handleRemoveRateRow = (idx: number) => {
+    setPartyRates((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleLoadDefaults = async () => {
+    try {
+      const generalCharges = await api.getCharges(true);
+      if (generalCharges && generalCharges.length > 0) {
+        setPartyRates(generalCharges.map((cm: any, idx: number) => ({
+          id: `cm-${cm.id}`,
+          chargeMasterId: cm.id,
+          code: cm.code,
+          srNo: idx + 1,
+          description: cm.name,
+          hsnSacCode: cm.hsnSacCode || '996719',
+          rate: cm.defaultRate || 0,
+          unit: cm.unit || 'PER_CONTAINER',
+          gstRate: cm.gstRate || 18,
+          isActive: cm.isActive,
+        })));
+      } else {
+        setPartyRates([]);
+      }
+    } catch (err) {
+      console.error('Failed to load master tariff charges:', err);
+    }
+  };
+
+  const handleSaveRates = async () => {
+    setSavingRates(true);
+    try {
+      const res = await api.updatePartyRates(partyId, partyRates);
+      setHasCustomRates(res.hasCustomRates);
+      alert('Party rates saved successfully! Invoices generated for this party will now auto-fill with these rates.');
+    } catch (e: any) {
+      alert(e?.message || 'Failed to save party rates');
+    } finally {
+      setSavingRates(false);
+    }
+  };
 
   const openEditor = (section: 'party' | 'contact' | 'billing' | 'gst' | 'address') => {
     if (!party) return;
@@ -121,7 +209,7 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
           className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>+ Create Invoice for this Party</span>
+          <span>Create Invoice for this Party</span>
         </button>
       </div>
 
@@ -174,7 +262,7 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
 
         {/* Tab Navigation */}
         <div className="flex items-center gap-1 border-t border-slate-100 pt-3 text-xs">
-          {(['overview', 'invoices', 'jobs', 'containers', 'payments'] as const).map((tab) => (
+          {(['overview', 'rates', 'invoices', 'jobs', 'containers', 'payments'] as const).map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -184,11 +272,158 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
                   : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
               }`}
             >
-              {tab}
+              {tab === 'rates' ? 'Rates & Charges' : tab}
             </button>
           ))}
         </div>
       </div>
+
+      {/* Tab: Rates & Charges Configuration */}
+      {activeTab === 'rates' && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wide flex items-center gap-2">
+                Party-Specific Rates & Charges
+                {hasCustomRates ? (
+                  <Badge variant="green" size="sm">Custom Configured</Badge>
+                ) : (
+                  <Badge variant="amber" size="sm">Default Master Rates</Badge>
+                )}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Configure contracted rates for {party.legalName}. When generating invoices, these rates take top priority.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleLoadDefaults}
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              >
+                Reset to H&T Defaults
+              </button>
+              <button
+                type="button"
+                onClick={handleAddRateRow}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Charge
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveRates}
+                disabled={savingRates}
+                className="inline-flex items-center gap-1 px-4 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg shadow-sm transition-colors"
+              >
+                {savingRates ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                Save Rates
+              </button>
+            </div>
+          </div>
+
+          {loadingRates ? (
+            <div className="py-12 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+              <span>Loading party rates...</span>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 text-slate-600 font-semibold border-y border-slate-200">
+                  <tr>
+                    <th className="py-2.5 px-3 w-12 text-center">Sr.</th>
+                    <th className="py-2.5 px-3 min-w-[240px]">Charge Description</th>
+                    <th className="py-2.5 px-3 w-28">HSN/SAC</th>
+                    <th className="py-2.5 px-3 w-32">Rate (₹)</th>
+                    <th className="py-2.5 px-3 w-36">Billing Unit</th>
+                    <th className="py-2.5 px-3 w-24 text-center">GST %</th>
+                    <th className="py-2.5 px-3 w-20 text-center">Status</th>
+                    <th className="py-2.5 px-3 w-16 text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {partyRates.map((r, idx) => (
+                    <tr key={r.id || idx} className={`hover:bg-slate-50/80 ${!r.isActive ? 'opacity-60 bg-slate-50/40' : ''}`}>
+                      <td className="py-2 px-3 text-center font-mono text-slate-500">{idx + 1}</td>
+                      <td className="py-2 px-3">
+                        <input
+                          type="text"
+                          value={r.description || ''}
+                          onChange={(e) => handleRateChange(idx, 'description', e.target.value)}
+                          className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-medium text-slate-900 focus:border-blue-500 focus:ring-1 focus:ring-blue-200"
+                          placeholder="e.g. Handling & Transportation"
+                        />
+                      </td>
+                      <td className="py-2 px-3">
+                        <input
+                          type="text"
+                          value={r.hsnSacCode || ''}
+                          onChange={(e) => handleRateChange(idx, 'hsnSacCode', e.target.value)}
+                          className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono text-slate-800"
+                          placeholder="996719"
+                        />
+                      </td>
+                      <td className="py-2 px-3">
+                        <input
+                          type="number"
+                          value={r.rate}
+                          onChange={(e) => handleRateChange(idx, 'rate', Number(e.target.value))}
+                          className="w-full px-2 py-1 border border-slate-200 rounded text-xs font-mono font-bold text-slate-900 text-right"
+                          placeholder="0"
+                        />
+                      </td>
+                      <td className="py-2 px-3">
+                        <select
+                          value={r.unit || 'PER_CONTAINER'}
+                          onChange={(e) => handleRateChange(idx, 'unit', e.target.value)}
+                          className="w-full px-2 py-1 border border-slate-200 rounded text-xs text-slate-800 bg-white"
+                        >
+                          <option value="PER_CONTAINER">Per Container</option>
+                          <option value="LUMPSUM">Lumpsum (Fixed)</option>
+                          <option value="PER_DAY">Per Day</option>
+                          <option value="PER_MT">Per MT</option>
+                          <option value="PER_CBM">Per CBM</option>
+                        </select>
+                      </td>
+                      <td className="py-2 px-3 text-center">
+                        <select
+                          value={r.gstRate !== undefined ? r.gstRate : 18}
+                          onChange={(e) => handleRateChange(idx, 'gstRate', Number(e.target.value))}
+                          className="w-full px-1.5 py-1 border border-slate-200 rounded text-xs text-slate-800 bg-white text-center"
+                        >
+                          <option value={18}>18%</option>
+                          <option value={12}>12%</option>
+                          <option value={5}>5%</option>
+                          <option value={0}>0%</option>
+                        </select>
+                      </td>
+                      <td className="py-2 px-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={r.isActive !== false}
+                          onChange={(e) => handleRateChange(idx, 'isActive', e.target.checked)}
+                          className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-2 px-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRateRow(idx)}
+                          className="p-1 text-slate-400 hover:text-red-600 rounded"
+                          title="Remove Charge"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Tab: Overview (Detailed Sections with individual Edit buttons) */}
       {activeTab === 'overview' && (
@@ -232,7 +467,16 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
             <div className="space-y-2 text-xs">
               <p><span className="text-slate-400">Contact Person:</span> <strong className="text-slate-900">{party.contactPerson || 'N/A'}</strong></p>
               <p><span className="text-slate-400">Mobile Phone:</span> <span className="font-mono text-slate-800">{party.mobile || 'N/A'}</span></p>
-              <p><span className="text-slate-400">Email Address:</span> <span className="text-slate-800">{party.email || 'N/A'}</span></p>
+              <p>
+                <span className="text-slate-400">Email Address:</span>{' '}
+                {party.email ? (
+                  <a href={`mailto:${party.email}`} className="text-blue-600 hover:underline font-mono">
+                    {party.email}
+                  </a>
+                ) : (
+                  <span className="text-slate-500 italic">Not provided</span>
+                )}
+              </p>
             </div>
           </div>
 

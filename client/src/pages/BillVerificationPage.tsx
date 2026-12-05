@@ -26,6 +26,7 @@ import {
 import { api } from '../services/api';
 import { formatCurrency, getCurrencySymbol } from '../utils/currency';
 import { InvoicePrintView } from '../components/invoice/InvoicePrintView';
+import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_EMAIL } from '../constants/company';
 
 interface BillVerificationPageProps {
   token: string;
@@ -117,11 +118,11 @@ export const BillVerificationPage: React.FC<BillVerificationPageProps> = ({ toke
       {/* Top MSK Header */}
       <header className="max-w-4xl mx-auto w-full pt-2 pb-4 flex items-center justify-between border-b border-slate-800">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-white p-1 flex items-center justify-center shadow-md">
+          <div className="h-12 px-2 rounded-xl bg-white py-1 flex items-center justify-center shadow-md">
             <img
-              src="/images/msk-logo.png"
+              src="/images/msk-logistics-logo-transparent.png"
               alt="MSK Logo"
-              className="max-h-10 max-w-full object-contain"
+              className="max-h-10 w-auto object-contain"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
               }}
@@ -183,8 +184,8 @@ export const BillVerificationPage: React.FC<BillVerificationPageProps> = ({ toke
             </div>
             <div className="pt-2 text-xs text-slate-500">
               For verification queries, contact MSK Accounts:{' '}
-              <a href="mailto:accounts@msklogisticsolution.com" className="text-red-600 font-bold hover:underline">
-                accounts@msklogisticsolution.com
+              <a href={`mailto:${MSK_EMAIL}`} className="text-red-600 font-bold hover:underline">
+                {MSK_EMAIL}
               </a>
             </div>
           </div>
@@ -212,10 +213,10 @@ export const BillVerificationPage: React.FC<BillVerificationPageProps> = ({ toke
                     <ShieldCheck className="w-8 h-8 text-white" />
                   </div>
                   <span className="text-[10px] font-black uppercase tracking-widest bg-emerald-800/80 px-3 py-0.5 rounded-full mb-1">
-                    OFFICIAL VERIFIED DOCUMENT
+                    RECORD FOUND IN MSK LEDGER
                   </span>
                   <h2 className="text-xl sm:text-2xl font-black tracking-tight">
-                    Authentic {getBillTypeTitle(data.billType)}
+                    {getBillTypeTitle(data.billType)}
                   </h2>
                   <p className="text-xs text-emerald-100 mt-0.5">
                     Issued by {data.company?.name || 'MSK LOGISTIC SOLUTION'} • ISO 9001:2015 Certified
@@ -495,7 +496,7 @@ export const BillVerificationPage: React.FC<BillVerificationPageProps> = ({ toke
           </div>
         </div>
         <p className="text-[10px] text-slate-500">
-          OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614 • Phone: +91 8104592823 • Email: accounts@msklogisticsolution.com
+          {MSK_REGISTERED_OFFICE_ADDRESS} • Phone: +91 8104592823 • Email: {MSK_EMAIL}
         </p>
       </footer>
     </div>

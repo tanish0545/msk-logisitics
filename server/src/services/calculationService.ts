@@ -37,6 +37,31 @@ export interface TaxCalculationOptions {
   forceInterState?: boolean;
 }
 
+export interface ClearanceTaxCalculationResult extends TaxCalculationResult {
+  nonGstTotal: number;
+  advanceReceived: number;
+  netPayable: number;
+  reverseChargeTax: number;
+  lineResults: Array<{
+    currency: string;
+    rate: number;
+    quantity: number;
+    amountCur: number;
+    exchangeRate: number;
+    amountInr: number;
+    taxType: 'T' | 'P' | 'E' | 'R' | 'N';
+    nonGstValue: number;
+    taxableValue: number;
+    cgstRate: number;
+    cgstAmount: number;
+    sgstRate: number;
+    sgstAmount: number;
+    igstRate: number;
+    igstAmount: number;
+    totalInr: number;
+  }>;
+}
+
 export class CalculationService {
   /**
    * Calculate difference in full calendar days between two dates, INCLUSIVE of both start and end date (+1 day).
@@ -103,6 +128,177 @@ export class CalculationService {
         cartingDaysFormula: `Carting to Stuffing (inclusive +1 day) = ${computedCartingDays} days`,
         loadedRentFormula: `Stuffing to Loaded Out (inclusive +1 day) = ${computedLoadedDays} days`,
       },
+    };
+  }
+
+  /**
+   * Calculate Clearance Bill totals with per-line Currency, Exchange Rate, Tax Classification (T/P/E/R/N),
+   * CGST/SGST/IGST, Advance Received, Round-Off, Net Payable, and Reverse Charge GST.
+   */
+  static async calculateClearanceTaxes(
+    items: Array<{
+      description?: string;
+      hsnSacCode?: string;
+      currency?: string;
+      rate: number;
+      quantity: number;
+      exchangeRate?: number;
+      taxType?: string;
+      discount?: number;
+      cgstRate?: number;
+      sgstRate?: number;
+      igstRate?: number;
+    }>,
+    partyStateCode: string,
+    advanceReceived = 0,
+    options?: TaxCalculationOptions & { manualRoundOff?: number }
+  ): Promise<ClearanceTaxCalculationResult> {
+    let companyStateCode = '27';
+    let defaultCgstRate = 9.0;
+    let defaultSgstRate = 9.0;
+    let defaultIgstRate = 18.0;
+
+    if (process.env.DATABASE_URL) {
+      try {
+        const settings = await prisma.companySettings.findUnique({ where: { id: 'default' } });
+        if (settings) {
+          companyStateCode = settings.stateCode || '27';
+          defaultCgstRate = settings.cgstDefaultRate ?? 9.0;
+          defaultSgstRate = settings.sgstDefaultRate ?? 9.0;
+          defaultIgstRate = settings.igstDefaultRate ?? 18.0;
+        }
+      } catch { }
+    }
+
+    const isInterState = options?.forceInterState !== undefined
+      ? options.forceInterState
+      : (partyStateCode || '27').trim() !== companyStateCode.trim();
+
+    let nonGstTotal = 0;
+    let taxableTotal = 0;
+    let cgstTotal = 0;
+    let sgstTotal = 0;
+    let igstTotal = 0;
+    let rcmTaxTotal = 0;
+
+    const lineResults = items.map((item) => {
+      const cur = (item.currency || 'INR').toUpperCase();
+      const rate = Number(item.rate || 0);
+      const qty = Number(item.quantity ?? 1);
+      const amountCur = Math.round(rate * qty * 100) / 100;
+      const exRate = Number(item.exchangeRate ?? 1) || 1;
+      const amountInr = Math.round(amountCur * exRate * 100) / 100;
+      const taxTypeRaw = String(item.taxType || 'T').trim().toUpperCase().slice(0, 1);
+      const taxType = (['T', 'P', 'E', 'R', 'N'].includes(taxTypeRaw) ? taxTypeRaw : 'T') as 'T' | 'P' | 'E' | 'R' | 'N';
+
+      if (taxType === 'P' || taxType === 'E' || taxType === 'N') {
+        nonGstTotal += amountInr;
+        return {
+          currency: cur,
+          rate,
+          quantity: qty,
+          amountCur,
+          exchangeRate: exRate,
+          amountInr,
+          taxType,
+          nonGstValue: amountInr,
+          taxableValue: 0,
+          cgstRate: 0,
+          cgstAmount: 0,
+          sgstRate: 0,
+          sgstAmount: 0,
+          igstRate: 0,
+          igstAmount: 0,
+          totalInr: amountInr,
+        };
+      }
+
+      const lineCgstRate = isInterState
+        ? 0
+        : (item.cgstRate !== undefined ? Number(item.cgstRate) : (options?.customCgstRate ?? defaultCgstRate));
+      const lineSgstRate = isInterState
+        ? 0
+        : (item.sgstRate !== undefined ? Number(item.sgstRate) : (options?.customSgstRate ?? defaultSgstRate));
+      const lineIgstRate = isInterState
+        ? (item.igstRate !== undefined ? Number(item.igstRate) : (options?.customIgstRate ?? defaultIgstRate))
+        : 0;
+
+      const lineCgstAmt = Math.round(amountInr * (lineCgstRate / 100) * 100) / 100;
+      const lineSgstAmt = Math.round(amountInr * (lineSgstRate / 100) * 100) / 100;
+      const lineIgstAmt = Math.round(amountInr * (lineIgstRate / 100) * 100) / 100;
+      const lineTaxSum = Math.round((lineCgstAmt + lineSgstAmt + lineIgstAmt) * 100) / 100;
+
+      taxableTotal += amountInr;
+      if (taxType === 'R') {
+        rcmTaxTotal += lineTaxSum;
+      } else {
+        cgstTotal += lineCgstAmt;
+        sgstTotal += lineSgstAmt;
+        igstTotal += lineIgstAmt;
+      }
+
+      const lineTotal = taxType === 'R'
+        ? amountInr
+        : Math.round((amountInr + lineTaxSum) * 100) / 100;
+
+      return {
+        currency: cur,
+        rate,
+        quantity: qty,
+        amountCur,
+        exchangeRate: exRate,
+        amountInr,
+        taxType,
+        nonGstValue: 0,
+        taxableValue: amountInr,
+        cgstRate: lineCgstRate,
+        cgstAmount: lineCgstAmt,
+        sgstRate: lineSgstRate,
+        sgstAmount: lineSgstAmt,
+        igstRate: lineIgstRate,
+        igstAmount: lineIgstAmt,
+        totalInr: lineTotal,
+      };
+    });
+
+    nonGstTotal = Math.round(nonGstTotal * 100) / 100;
+    taxableTotal = Math.round(taxableTotal * 100) / 100;
+    const subtotalBeforeTax = Math.round((nonGstTotal + taxableTotal) * 100) / 100;
+    cgstTotal = Math.round(cgstTotal * 100) / 100;
+    sgstTotal = Math.round(sgstTotal * 100) / 100;
+    igstTotal = Math.round(igstTotal * 100) / 100;
+    const totalGst = Math.round((cgstTotal + sgstTotal + igstTotal) * 100) / 100;
+    const rawInvoiceTotal = Math.round((subtotalBeforeTax + totalGst) * 100) / 100;
+    const adv = Math.max(0, Math.round(Number(advanceReceived || 0) * 100) / 100);
+    const rawPayable = rawInvoiceTotal - adv;
+    const roundedPayable = Math.round(rawPayable);
+    const roundOff = options?.manualRoundOff !== undefined && !isNaN(options.manualRoundOff)
+      ? Math.round(Number(options.manualRoundOff) * 100) / 100
+      : Math.round((roundedPayable - rawPayable) * 100) / 100;
+    const netPayable = Math.round((rawPayable + roundOff) * 100) / 100;
+    const totalInvoiceValue = Math.round((rawInvoiceTotal + roundOff) * 100) / 100;
+
+    return {
+      currency: 'INR',
+      subtotal: subtotalBeforeTax,
+      discountAmount: 0,
+      taxableAmount: taxableTotal,
+      nonGstTotal,
+      isInterState,
+      cgstRate: isInterState ? 0 : (options?.customCgstRate ?? defaultCgstRate),
+      cgstAmount: cgstTotal,
+      sgstRate: isInterState ? 0 : (options?.customSgstRate ?? defaultSgstRate),
+      sgstAmount: sgstTotal,
+      igstRate: isInterState ? (options?.customIgstRate ?? defaultIgstRate) : 0,
+      igstAmount: igstTotal,
+      totalGst,
+      roundOff,
+      grandTotal: totalInvoiceValue,
+      advanceReceived: adv,
+      netPayable,
+      reverseChargeTax: Math.round(rcmTaxTotal * 100) / 100,
+      amountInWords: this.numberToWords(Math.max(0, netPayable), 'INR'),
+      lineResults,
     };
   }
 

@@ -12,14 +12,17 @@ import {
   Loader2,
   Save,
   CheckCircle2,
+  ClipboardList,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { Container, Party, Job, Exporter } from '../types/index';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { DateCalculationBox } from '../components/common/DateCalculationBox';
+import { DailyOperationalReportSection } from '../components/dataEntry/DailyOperationalReportSection';
 
 export const ContainersPage: React.FC = () => {
+  const [viewTab, setViewTab] = useState<'inventory' | 'daily_reports'>('inventory');
   const [containers, setContainers] = useState<Container[]>([]);
   const [parties, setParties] = useState<Party[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -99,10 +102,10 @@ export const ContainersPage: React.FC = () => {
       loadedGroundDays: 0,
       isOverride: false,
       overrideReason: '',
-      htCharges: 9500,
-      logisticsCharges: 3500,
-      emptyTransportCharges: 4500,
-      otherCharges: 1000,
+      htCharges: 0,
+      logisticsCharges: 0,
+      emptyTransportCharges: 0,
+      otherCharges: 0,
       status: 'ACTIVE',
       remarks: '',
     });
@@ -194,15 +197,49 @@ export const ContainersPage: React.FC = () => {
             Track gate-in, carting, stuffing, and LDD movements with automated ground rent calculations and overrides.
           </p>
         </div>
-        <button
-          onClick={handleOpenAdd}
-          className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>+ Add Container</span>
-        </button>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setViewTab('inventory')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                viewTab === 'inventory'
+                  ? 'bg-white text-blue-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Box className="w-3.5 h-3.5" />
+              <span>Container Inventory</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('daily_reports')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                viewTab === 'daily_reports'
+                  ? 'bg-white text-blue-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Daily Gate Reports</span>
+            </button>
+          </div>
+          {viewTab === 'inventory' && (
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>+ Add Container</span>
+            </button>
+          )}
+        </div>
       </div>
 
+      {viewTab === 'daily_reports' ? (
+        <DailyOperationalReportSection />
+      ) : (
+        <>
       {/* Filter and Table */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md w-full">
@@ -336,6 +373,8 @@ export const ContainersPage: React.FC = () => {
           </table>
         </div>
       </div>
+      </>
+      )}
 
       {/* Add / Edit Container Modal */}
       <Modal

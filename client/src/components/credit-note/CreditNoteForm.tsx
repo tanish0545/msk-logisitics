@@ -16,6 +16,7 @@ import {
   Info,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { Invoice, InvoiceItem, Party, CONTAINER_SIZES } from '../../types/index';
 import { CreditNotePrintView } from './CreditNotePrintView';
 import { formatCurrency, numberToWords } from '../../utils/currency';
@@ -57,6 +58,7 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
   const [existingInvoices, setExistingInvoices] = useState<Invoice[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [invoiceSearchQuery, setInvoiceSearchQuery] = useState('');
+  const { submittingRef, createdInvoiceIdRef, getSubmissionKey, markSaved } = useInvoiceSubmissionGuard(isOpen);
 
   // Selected Original Invoice
   const [selectedOriginalInvoice, setSelectedOriginalInvoice] = useState<Invoice | null>(null);
@@ -347,6 +349,7 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setErrorMsg(null);
 
     if (!selectedOriginalInvoice) {
@@ -364,6 +367,7 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
       return;
     }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     try {
       const payload: any = {
@@ -405,12 +409,20 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
         })),
       };
 
-      const saved = await api.createInvoice(payload);
+      let saved: Invoice;
+      if (createdInvoiceIdRef.current) {
+        saved = await api.updateInvoice(createdInvoiceIdRef.current, payload);
+      } else {
+        payload.idempotencyKey = getSubmissionKey();
+        saved = await api.createInvoice(payload);
+        markSaved(saved?.id);
+      }
       onSuccess(saved);
     } catch (err: any) {
       console.error('Failed to save credit note:', err);
       setErrorMsg(err.message || 'Failed to generate credit note');
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -419,9 +431,9 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+      <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5">
         <div
-          className="relative bg-white rounded-2xl shadow-2xl max-w-4xl w-full border border-slate-200 flex flex-col max-h-[94vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-xs"
+          className="relative bg-white rounded-2xl shadow-2xl max-w-5xl w-full border border-slate-200 flex flex-col max-h-[94vh] overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-xs"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}
@@ -512,6 +524,14 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
                       <span className="text-slate-500">Party:</span>
                       <span className="font-semibold text-slate-800 truncate max-w-[180px]">
                         {selectedOriginalInvoice.party?.legalName || selectedOriginalInvoice.billToName}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Email:</span>
+                      <span className="font-mono text-slate-700 truncate max-w-[180px]">
+                        {selectedOriginalInvoice.party?.email || (
+                          <span className="text-amber-600 italic">No email on file</span>
+                        )}
                       </span>
                     </div>
                     <div className="flex justify-between">
@@ -654,25 +674,45 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
                       className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
+                  <div className="grid grid-cols-12 gap-2">
+                    <div className="col-span-12 sm:col-span-6 min-w-0">
                       <label className="block text-[10px] text-slate-500 uppercase">GSTIN</label>
                       <input
                         type="text"
                         value={billToGstin}
                         onChange={(e) => setBillToGstin(e.target.value)}
                         placeholder="GSTIN"
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-mono text-slate-900 uppercase"
+                        className="w-full min-w-0 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-mono text-slate-900 uppercase"
                       />
                     </div>
-                    <div>
+                    <div className="col-span-12 sm:col-span-6 min-w-0">
                       <label className="block text-[10px] text-slate-500 uppercase">PAN</label>
                       <input
                         type="text"
                         value={billToPan}
                         onChange={(e) => setBillToPan(e.target.value)}
                         placeholder="PAN"
-                        className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-mono text-slate-900 uppercase"
+                        className="w-full min-w-0 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-mono text-slate-900 uppercase"
+                      />
+                    </div>
+                    <div className="col-span-8 sm:col-span-8 min-w-0">
+                      <label className="block text-[10px] text-slate-500 uppercase">State</label>
+                      <input
+                        type="text"
+                        value={billToState}
+                        onChange={(e) => setBillToState(e.target.value)}
+                        placeholder="State"
+                        className="w-full min-w-0 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
+                      />
+                    </div>
+                    <div className="col-span-4 sm:col-span-4 min-w-0">
+                      <label className="block text-[10px] text-slate-500 uppercase">State Code</label>
+                      <input
+                        type="text"
+                        value={billToStateCode}
+                        onChange={(e) => setBillToStateCode(e.target.value)}
+                        placeholder="27"
+                        className="w-full min-w-0 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-mono text-center text-slate-900 font-semibold"
                       />
                     </div>
                   </div>
@@ -743,7 +783,7 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
                     Credit Adjustment Table
                   </h3>
                   <p className="text-[10px] text-slate-400">
-                    6-column layout matching Credit Note reference format
+                    Itemized rate &amp; tax adjustments for this Credit Note
                   </p>
                 </div>
                 <button

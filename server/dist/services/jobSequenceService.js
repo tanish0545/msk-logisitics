@@ -2,27 +2,27 @@ import prisma from '../prisma.js';
 export const JOB_FORMATS = {
     FORMAT_1: {
         type: 'FORMAT_1',
-        label: 'Format 1 — Job Number',
+        label: 'Annual FY Job Number',
         prefix: 'jobNo-',
         example: 'jobNo-0001-26-27',
         resetsWithFY: true,
-        description: 'Format: jobNo-0001-26-27 (resets each Indian financial year)',
+        description: 'Series: jobNo-0001-26-27 (resets each Indian financial year)',
     },
     FORMAT_2: {
         type: 'FORMAT_2',
-        label: 'Format 2 — Job Number / MSK',
+        label: 'MSK Continuous Job Number',
         prefix: 'JONNo./MSK/',
         example: 'JONNo./MSK/0001',
         resetsWithFY: false,
-        description: 'Format: JONNo./MSK/0001 (continuous global sequential)',
+        description: 'Series: JONNo./MSK/0001 (continuous global sequential)',
     },
     FORMAT_3: {
         type: 'FORMAT_3',
-        label: 'Format 3 — Financial Year Job Number',
+        label: 'FY Prefix Job Number',
         prefix: 'JOb No/',
         example: 'JOb No/26-27/0001',
         resetsWithFY: true,
-        description: 'Format: JOb No/26-27/0001 (resets each Indian financial year)',
+        description: 'Series: JOb No/26-27/0001 (resets each Indian financial year)',
     },
 };
 export class JobSequenceService {

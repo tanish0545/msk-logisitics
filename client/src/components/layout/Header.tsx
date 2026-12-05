@@ -2,17 +2,11 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Search,
   Plus,
-  Ship,
   Box,
   Users,
   FileText,
   LogOut,
-  Bell,
-  CheckCircle2,
-  Clock,
-  ChevronDown,
   Loader2,
-  ShieldCheck,
   Menu,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -37,32 +31,29 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleMobileNav,
 }) => {
   const { user, logout } = useAuth();
+  const isOperator = user?.role === 'DATA_ENTRY';
+  const canBill = !isOperator && user?.role !== 'VIEWER';
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
 
   const profileMenuRef = useRef<HTMLDivElement>(null);
-  const notificationsRef = useRef<HTMLDivElement>(null);
 
-  // Close dropdown menus when clicking outside
+  // Close dropdown menu when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Node;
       if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
         setProfileMenuOpen(false);
       }
-      if (notificationsRef.current && !notificationsRef.current.contains(target)) {
-        setNotificationsOpen(false);
-      }
     };
 
-    if (profileMenuOpen || notificationsOpen) {
+    if (profileMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [profileMenuOpen, notificationsOpen]);
+  }, [profileMenuOpen]);
 
   const handleSignOut = async () => {
     if (isSigningOut) return;
@@ -81,7 +72,12 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
-  const roleDisplay = user?.role === 'ACCOUNT_MANAGER' ? 'ACCOUNT' : (user?.role || 'ADMIN');
+  const roleDisplay =
+    user?.role === 'ACCOUNT_MANAGER'
+      ? 'ACCOUNT'
+      : user?.role === 'DATA_ENTRY'
+      ? 'OPERATOR'
+      : (user?.role || 'ADMIN');
   const userInitials = user?.name ? user.name.charAt(0).toUpperCase() : 'A';
 
   return (
@@ -118,93 +114,54 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
       </div>
 
-      {/* Right: Quick Action Buttons, Notifications & User Profile */}
+      {/* Right: Quick Action Buttons & User Profile */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-        {/* + Create Invoice Primary Button */}
-        <button
-          onClick={onOpenInvoiceWizard}
-          className="flex items-center gap-1 sm:gap-1.5 text-xs font-bold bg-[#ED1C24] text-white hover:bg-[#c91219] px-2.5 sm:px-4 py-2 rounded-lg shadow-xs shadow-red-500/20 transition-all hover:scale-[1.01] active:scale-95 cursor-pointer shrink-0 min-h-[38px]"
-          title="Create New Invoice"
-        >
-          <Plus className="w-3.5 h-3.5 stroke-[3]" />
-          <span className="hidden sm:inline">+ Create Invoice</span>
-          <span className="sm:hidden font-bold">Invoice</span>
-        </button>
-
-        {/* Quick Action Pill Buttons (Party, Job, Container) */}
-        <div className="hidden lg:flex items-center gap-2 border-r border-[#DCE6F1] pr-3">
+        {/* Create Invoice Primary Button (Billing / Admin / Accounts only) */}
+        {canBill && (
           <button
-            onClick={onOpenAddPartyModal}
-            className="flex items-center gap-1.5 text-xs font-semibold bg-white text-[#102B4E] hover:bg-slate-50 border border-[#DCE6F1] px-3 py-1.5 rounded-lg transition-all shadow-2xs"
-            title="Add Party"
+            onClick={onOpenInvoiceWizard}
+            className="flex items-center gap-1 sm:gap-1.5 text-xs font-bold bg-[#ED1C24] text-white hover:bg-[#c91219] px-2.5 sm:px-4 py-2 rounded-lg shadow-xs shadow-red-500/20 transition-all hover:scale-[1.01] active:scale-95 cursor-pointer shrink-0 min-h-[38px]"
+            title="Create New Invoice"
           >
-            <Users className="w-3.5 h-3.5 text-slate-600" />
-            <span>Party</span>
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <span className="hidden sm:inline">Create Invoice</span>
+            <span className="sm:hidden font-bold">Invoice</span>
           </button>
-          <button
-            onClick={onOpenAddJobModal}
-            className="flex items-center gap-1.5 text-xs font-semibold bg-white text-[#102B4E] hover:bg-slate-50 border border-[#DCE6F1] px-3 py-1.5 rounded-lg transition-all shadow-2xs"
-            title="Add Job"
-          >
-            <FileText className="w-3.5 h-3.5 text-slate-600" />
-            <span>Job</span>
-          </button>
-          <button
-            onClick={onOpenAddContainerModal}
-            className="flex items-center gap-1.5 text-xs font-semibold bg-white text-[#102B4E] hover:bg-slate-50 border border-[#DCE6F1] px-3 py-1.5 rounded-lg transition-all shadow-2xs"
-            title="Add Container"
-          >
-            <Box className="w-3.5 h-3.5 text-slate-600" />
-            <span>Container</span>
-          </button>
-        </div>
+        )}
 
-        {/* Notification Bell Control */}
-        <div className="relative" ref={notificationsRef}>
-          <button
-            onClick={() => setNotificationsOpen(!notificationsOpen)}
-            className="p-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 hover:text-red-600 transition-colors relative shadow-2xs"
-            title="Operational Alerts"
-          >
-            <Bell className="w-4 h-4" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#e11d2e] ring-2 ring-white"></span>
-          </button>
+        {/* Quick Action Pill Buttons (Role-scoped) */}
+        {user?.role !== 'VIEWER' && (
+          <div className="hidden md:flex items-center gap-1 sm:gap-1.5 border-r border-[#DCE6F1] pr-2 sm:pr-3">
+            {canBill && (
+              <button
+                onClick={onOpenAddPartyModal}
+                className="flex items-center gap-1 text-xs font-semibold bg-white text-[#102B4E] hover:bg-slate-50 border border-[#DCE6F1] px-2 sm:px-2.5 py-1.5 rounded-lg transition-all shadow-2xs cursor-pointer"
+                title="Add Party"
+              >
+                <Users className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                <span className="hidden xl:inline">Party</span>
+              </button>
+            )}
+            <button
+              onClick={onOpenAddJobModal}
+              className="flex items-center gap-1 text-xs font-semibold bg-white text-[#102B4E] hover:bg-slate-50 border border-[#DCE6F1] px-2 sm:px-2.5 py-1.5 rounded-lg transition-all shadow-2xs cursor-pointer"
+              title="Add Job"
+            >
+              <FileText className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              <span className="hidden xl:inline">Job</span>
+            </button>
+            <button
+              onClick={onOpenAddContainerModal}
+              className="flex items-center gap-1 text-xs font-semibold bg-white text-[#102B4E] hover:bg-slate-50 border border-[#DCE6F1] px-2 sm:px-2.5 py-1.5 rounded-lg transition-all shadow-2xs cursor-pointer"
+              title="Add Container"
+            >
+              <Box className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+              <span className="hidden xl:inline">Container</span>
+            </button>
+          </div>
+        )}
 
-          {notificationsOpen && (
-            <div className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] bg-white border border-slate-200 rounded-xl shadow-xl py-2 z-50 text-xs">
-              <div className="px-3 pb-2 border-b border-slate-100 flex items-center justify-between">
-                <span className="font-bold text-slate-900">Operational Alerts</span>
-                <span className="text-[10px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded font-bold">2 Live</span>
-              </div>
-              <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
-                <div className="p-2.5 hover:bg-slate-50 transition-colors flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold text-slate-800">GST Portal Sync Online</p>
-                    <p className="text-[10px] text-slate-500">Live GSTIN verification active for JNPT port parties.</p>
-                  </div>
-                </div>
-                <div className="p-2.5 hover:bg-slate-50 transition-colors flex items-start gap-2">
-                  <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold text-slate-800">CFS Carting Tracking</p>
-                    <p className="text-[10px] text-slate-500">Empty & Loaded ground days calculating automatically.</p>
-                  </div>
-                </div>
-              </div>
-              <div className="pt-2 px-3 border-t border-slate-100 text-center">
-                <button
-                  onClick={() => setNotificationsOpen(false)}
-                  className="text-[11px] font-semibold text-red-600 hover:text-red-700"
-                >
-                  Close Alerts
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* User Profile matching reference: Rose circle avatar 'A', bold 'ADMIN', 'MSK System Administrator' */}
+        {/* User Profile */}
         <div className="relative" ref={profileMenuRef}>
           <button
             onClick={() => setProfileMenuOpen(!profileMenuOpen)}
@@ -213,11 +170,11 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="w-8 h-8 rounded-full bg-[#b85b6b] text-white flex items-center justify-center font-bold text-xs uppercase shadow-xs shrink-0">
               {userInitials}
             </div>
-            <div className="hidden sm:block leading-tight">
-              <span className="font-black text-xs text-slate-900 tracking-tight block uppercase">
+            <div className="hidden sm:block leading-tight min-w-0">
+              <span className="font-black text-xs text-slate-900 tracking-tight block uppercase truncate max-w-[120px]">
                 {roleDisplay}
               </span>
-              <span className="text-[10.5px] text-slate-500 font-medium block truncate max-w-[140px]">
+              <span className="text-[10.5px] text-slate-500 font-medium block truncate max-w-[110px] md:max-w-[130px] xl:max-w-[160px]">
                 {user?.name || 'MSK System Administrator'}
               </span>
             </div>

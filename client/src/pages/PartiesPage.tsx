@@ -82,8 +82,19 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
     e.preventDefault();
     setSaving(true);
     setError(null);
+    if (newParty.email && newParty.email.trim()) {
+      const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+      if (!emailRegex.test(newParty.email.trim())) {
+        setError(`"${newParty.email.trim()}" is not a valid email address format. Please provide a valid email or leave it blank.`);
+        setSaving(false);
+        return;
+      }
+    }
     try {
-      await api.createParty(newParty);
+      await api.createParty({
+        ...newParty,
+        email: newParty.email ? newParty.email.trim() : '',
+      });
       setIsAddModalOpen(false);
       setNewParty({
         legalName: '',
@@ -114,8 +125,19 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
     if (!editingParty) return;
     setSaving(true);
     setError(null);
+    if (editingParty.email && editingParty.email.trim()) {
+      const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+      if (!emailRegex.test(editingParty.email.trim())) {
+        setError(`"${editingParty.email.trim()}" is not a valid email address format. Please provide a valid email or leave it blank.`);
+        setSaving(false);
+        return;
+      }
+    }
     try {
-      await api.updateParty(editingParty.id, editingParty);
+      await api.updateParty(editingParty.id, {
+        ...editingParty,
+        email: editingParty.email ? editingParty.email.trim() : '',
+      });
       setIsEditModalOpen(false);
       fetchParties();
     } catch (err: any) {
@@ -243,7 +265,15 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                     </td>
                     <td className="p-3.5">
                       <p className="font-medium text-slate-800">{p.contactPerson || 'N/A'}</p>
-                      <p className="text-[10px] text-slate-500 font-mono">{p.mobile || p.email || '-'}</p>
+                      <div className="flex flex-col text-[10.5px] text-slate-500 font-mono mt-0.5 space-y-0.5">
+                        {p.mobile && <span>{p.mobile}</span>}
+                        {p.email && (
+                          <span className="text-blue-600 truncate max-w-[170px]" title={p.email}>
+                            {p.email}
+                          </span>
+                        )}
+                        {!p.mobile && !p.email && <span>-</span>}
+                      </div>
                     </td>
                     <td className="p-3.5">
                       <p className="text-slate-800">{p.city}</p>
@@ -449,6 +479,16 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                 className="w-full rounded border border-slate-300 p-2 text-xs"
               />
             </div>
+            <div className="sm:col-span-2">
+              <label className="block font-medium text-slate-700 mb-1">Email ID</label>
+              <input
+                type="email"
+                value={newParty.email}
+                onChange={(e) => setNewParty({ ...newParty, email: e.target.value })}
+                placeholder="e.g. accounts@clientcompany.com"
+                className="w-full rounded border border-slate-300 p-2 text-xs"
+              />
+            </div>
           </div>
 
           <div className="flex justify-end gap-2 pt-4 border-t border-slate-100">
@@ -557,6 +597,16 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                   type="text"
                   value={editingParty.mobile || ''}
                   onChange={(e) => setEditingParty({ ...editingParty, mobile: e.target.value })}
+                  className="w-full rounded border border-slate-300 p-2 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-slate-700 mb-1">Email ID</label>
+                <input
+                  type="email"
+                  value={editingParty.email || ''}
+                  onChange={(e) => setEditingParty({ ...editingParty, email: e.target.value })}
+                  placeholder="e.g. accounts@clientcompany.com"
                   className="w-full rounded border border-slate-300 p-2 text-xs"
                 />
               </div>

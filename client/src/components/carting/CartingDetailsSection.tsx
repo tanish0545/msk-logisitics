@@ -29,14 +29,20 @@ import { CartingRecord, CartingReferenceData } from '../../types/index';
 
 interface CartingDetailsSectionProps {
   embedded?: boolean; // if true, adapts header for embedding inside DataEntryModule
+  externalTab?: 'form' | 'records';
+  externalSearch?: string;
 }
 
-export const CartingDetailsSection: React.FC<CartingDetailsSectionProps> = ({ embedded = false }) => {
+export const CartingDetailsSection: React.FC<CartingDetailsSectionProps> = ({
+  embedded = false,
+  externalTab,
+  externalSearch,
+}) => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
 
   // Sub-tab state: 'form' | 'records'
-  const [activeTab, setActiveTab] = useState<'form' | 'records'>('form');
+  const [activeTab, setActiveTab] = useState<'form' | 'records'>(externalTab || 'form');
 
   // Reference Data state
   const [refData, setRefData] = useState<CartingReferenceData>({
@@ -81,7 +87,18 @@ export const CartingDetailsSection: React.FC<CartingDetailsSectionProps> = ({ em
   const [totalRecords, setTotalRecords] = useState(0);
 
   // Search & Filter State
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(externalSearch || '');
+
+  useEffect(() => {
+    if (externalTab) setActiveTab(externalTab);
+  }, [externalTab]);
+
+  useEffect(() => {
+    if (externalSearch !== undefined) {
+      setSearchQuery(externalSearch);
+      if (externalSearch.trim()) setActiveTab('records');
+    }
+  }, [externalSearch]);
   const [filterParty, setFilterParty] = useState('');
   const [filterAgent, setFilterAgent] = useState('');
   const [filterStartDate, setFilterStartDate] = useState('');
@@ -177,7 +194,7 @@ export const CartingDetailsSection: React.FC<CartingDetailsSectionProps> = ({ em
       return;
     }
     if (!consignee.trim()) {
-      setFormError('Please enter Consignee name.');
+      setFormError('Please enter Recipient name.');
       return;
     }
     if (!cha.trim()) {
@@ -431,7 +448,7 @@ export const CartingDetailsSection: React.FC<CartingDetailsSectionProps> = ({ em
                   Carting Details Data Entry Form
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Complete all 12 operational fields below to register cargo carting into the database.
+                  Fill in the cargo carting details below to save to the register.
                 </p>
               </div>
 
@@ -1101,7 +1118,7 @@ export const CartingDetailsSection: React.FC<CartingDetailsSectionProps> = ({ em
                   <p className="font-medium text-slate-800">{viewingRecord.shipper}</p>
                 </div>
                 <div className="p-3.5 rounded-xl border border-slate-200 space-y-1.5">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Consignee Details</span>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Recipient Details</span>
                   <p className="font-medium text-slate-800">{viewingRecord.consignee}</p>
                 </div>
               </div>

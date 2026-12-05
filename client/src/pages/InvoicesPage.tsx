@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense, lazy } from 'react';
 import {
   FileText,
   Search,
@@ -39,6 +39,10 @@ import { Invoice, BillType } from '../types/index';
 import { Badge } from '../components/common/Badge';
 import { EmailSendModal } from '../components/email/EmailSendModal';
 import { formatCurrencyWithSymbol } from '../utils/currency';
+
+const HtBillForm = lazy(() => import('../components/ht-bill/HtBillForm').then((m) => ({ default: m.HtBillForm })));
+const EmptyContainerForm = lazy(() => import('../components/empty-container/EmptyContainerForm').then((m) => ({ default: m.EmptyContainerForm })));
+const ClearanceBillForm = lazy(() => import('../components/clearance-bill/ClearanceBillForm').then((m) => ({ default: m.ClearanceBillForm })));
 
 interface InvoicesPageProps {
   onCreateInvoice: (billType?: BillType | 'STANDARD') => void;
@@ -96,6 +100,9 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
   const [editTerms, setEditTerms] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [editingFullHt, setEditingFullHt] = useState<Invoice | null>(null);
+  const [editingFullEc, setEditingFullEc] = useState<Invoice | null>(null);
+  const [editingFullClearance, setEditingFullClearance] = useState<Invoice | null>(null);
 
   // Debounce search input by 300ms
   useEffect(() => {
@@ -171,9 +178,42 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     setEmailModalOpen(true);
   };
 
-  const handleOpenEdit = (inv: Invoice) => {
+  const handleOpenEdit = async (inv: Invoice) => {
     if (inv.status === 'CANCELLED') {
       alert('Cancelled invoices cannot be edited.');
+      return;
+    }
+    if (
+      inv.billType === 'HT_BILL' ||
+      (inv as any).subtype === 'PROFORMO' ||
+      (inv as any).subtype === 'PERFORMO' ||
+      (inv as any).billType === 'PROFORMO' ||
+      (inv as any).billType === 'PERFORMO'
+    ) {
+      try {
+        const full = await api.getInvoice(inv.id);
+        setEditingFullHt(full);
+      } catch {
+        setEditingFullHt(inv);
+      }
+      return;
+    }
+    if (inv.billType === 'CLEARANCE_BILL') {
+      try {
+        const full = await api.getInvoice(inv.id);
+        setEditingFullClearance(full);
+      } catch {
+        setEditingFullClearance(inv);
+      }
+      return;
+    }
+    if (inv.billType === 'EMPTY_CONTAINER') {
+      try {
+        const full = await api.getInvoice(inv.id);
+        setEditingFullEc(full);
+      } catch {
+        setEditingFullEc(inv);
+      }
       return;
     }
     setEditingInvoice(inv);
@@ -320,8 +360,8 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     {
       id: 'STANDARD' as const,
       name: 'Standard Tax Invoice',
-      tag: 'Format 1',
-      description: '9-column container table, GST breakdown, dual logo & bank credentials',
+      tag: 'Tax Invoice',
+      description: 'Container & particulars billing table, GST breakdown, and bank remittance details',
       icon: FileText,
       accent: 'border-l-red-600 hover:border-red-600',
       badgeBg: 'bg-red-50 text-red-700 border-red-200',
@@ -329,7 +369,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     {
       id: 'EMPTY_CONTAINER' as const,
       name: 'Empty Container Bill',
-      tag: 'Format 2',
+      tag: 'Empty Yard',
       description: 'Container movement, yard positioning, lift-on/off & equipment drayage',
       icon: Box,
       accent: 'border-l-teal-600 hover:border-teal-600',
@@ -337,8 +377,8 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     },
     {
       id: 'CREDIT_NOTE' as const,
-      name: 'Credit Note Bill',
-      tag: 'Format 3',
+      name: 'Credit Note',
+      tag: 'Credit Note',
       description: 'Rate adjustments, discount allowances, billing revisions & tax credits',
       icon: Receipt,
       accent: 'border-l-purple-600 hover:border-purple-600',
@@ -347,7 +387,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     {
       id: 'HT_BILL' as const,
       name: 'H & T Bill',
-      tag: 'Format 4',
+      tag: 'Haulage',
       description: 'Haulage, local transport carting, stuffed trailer freight & road dispatch',
       icon: Truck,
       accent: 'border-l-amber-600 hover:border-amber-600',
@@ -356,11 +396,20 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     {
       id: 'FORWARDING' as const,
       name: 'Forwarding Bill',
-      tag: 'Format 5',
+      tag: 'Forwarding',
       description: 'Freight forwarding, liner charges, ocean BL documentation & agency handling',
       icon: Ship,
       accent: 'border-l-blue-600 hover:border-blue-600',
       badgeBg: 'bg-blue-50 text-blue-700 border-blue-200',
+    },
+    {
+      id: 'CLEARANCE_BILL' as const,
+      name: 'Clearance Bill',
+      tag: 'Clearance',
+      description: 'Customs clearance tax invoice with shipment/SB details, FX currency & GST summary',
+      icon: FileText,
+      accent: 'border-l-indigo-600 hover:border-indigo-600',
+      badgeBg: 'bg-indigo-50 text-indigo-700 border-indigo-200',
     },
   ];
 
@@ -388,6 +437,19 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-blue-100 text-blue-800 border border-blue-200">
             <Ship className="w-2.5 h-2.5" /> Forwarding Bill
+          </span>
+        );
+      case 'CLEARANCE_BILL':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 text-indigo-800 border border-indigo-200">
+            <FileText className="w-2.5 h-2.5" /> Clearance Bill
+          </span>
+        );
+      case 'PROFORMO':
+      case 'PERFORMO':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800 border border-amber-200">
+            <Truck className="w-2.5 h-2.5" /> Proformo Invoice
           </span>
         );
       default:
@@ -461,7 +523,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Centralized register for Tax Invoices, Empty Container, Credit Notes, H&T, and Forwarding Bills.
+                Centralized register for Tax Invoices, Empty Container, Credit Notes, H&T, Forwarding, and Clearance Bills.
               </p>
             </div>
           </div>
@@ -477,21 +539,13 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
             <RefreshCw className={`w-3.5 h-3.5 text-slate-600 ${refreshing ? 'animate-spin text-red-600' : ''}`} />
             <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
-
-          <button
-            onClick={() => onCreateInvoice('STANDARD')}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md shadow-red-900/20 transition-all cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Tax Invoice</span>
-          </button>
         </div>
       </div>
 
       {/* ========================================================
           2. BILL FORMAT SELECTION CARDS
           ======================================================== */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3">
         {billFormats.map((fmt) => {
           const Icon = fmt.icon;
           const isCurrentFilter = typeFilter === fmt.id;
@@ -571,6 +625,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
             { id: 'CREDIT_NOTE', label: 'Credit Notes' },
             { id: 'HT_BILL', label: 'H & T Bills' },
             { id: 'FORWARDING', label: 'Forwarding' },
+            { id: 'CLEARANCE_BILL', label: 'Clearance Bills' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -1140,18 +1195,18 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Consignee Name</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Recipient Name</label>
                   <input
                     type="text"
                     value={editConsigneeName}
                     onChange={(e) => setEditConsigneeName(e.target.value)}
-                    placeholder="Overseas Buyer / Consignee"
+                    placeholder="Overseas Buyer / Recipient"
                     className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-1 focus:ring-red-500 font-medium"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Consignee Address</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Recipient / Delivery Address</label>
                   <input
                     type="text"
                     value={editConsigneeAddress}
@@ -1223,6 +1278,49 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
           invoice={selectedInvoiceForEmail}
         />
       )}
+
+      {/* Reopen / Edit Full H&T & Empty Container Forms */}
+      <Suspense fallback={null}>
+        {editingFullHt && (
+          <HtBillForm
+            isOpen={Boolean(editingFullHt)}
+            initialInvoice={editingFullHt}
+            onClose={() => setEditingFullHt(null)}
+            onSuccess={async (saved) => {
+              setEditingFullHt(null);
+              setInvoices((prev) => prev.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
+              await fetchInvoices(true);
+              onPrintInvoice(saved);
+            }}
+          />
+        )}
+        {editingFullEc && (
+          <EmptyContainerForm
+            isOpen={Boolean(editingFullEc)}
+            initialInvoice={editingFullEc}
+            onClose={() => setEditingFullEc(null)}
+            onSuccess={async (saved) => {
+              setEditingFullEc(null);
+              setInvoices((prev) => prev.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
+              await fetchInvoices(true);
+              onPrintInvoice(saved);
+            }}
+          />
+        )}
+        {editingFullClearance && (
+          <ClearanceBillForm
+            isOpen={Boolean(editingFullClearance)}
+            initialInvoice={editingFullClearance}
+            onClose={() => setEditingFullClearance(null)}
+            onSuccess={async (saved) => {
+              setEditingFullClearance(null);
+              setInvoices((prev) => prev.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
+              await fetchInvoices(true);
+              onPrintInvoice(saved);
+            }}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

@@ -84,11 +84,11 @@ export const CreditNoteVerificationPage: React.FC<CreditNoteVerificationPageProp
       {/* Top Banner Header */}
       <header className="max-w-xl mx-auto w-full pt-4 pb-2 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-lg">
+          <div className="h-10 px-2 rounded-xl bg-white py-1 flex items-center justify-center shadow-lg">
             <img
-              src="/images/msk-logo.png"
+              src="/images/msk-logistics-logo-transparent.png"
               alt="MSK Logo"
-              className="max-h-8 max-w-8 object-contain"
+              className="max-h-8 w-auto object-contain"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
               }}

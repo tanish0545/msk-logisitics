@@ -15,11 +15,13 @@ import {
   PartyOutstandingSummary,
   DataEntryRecord,
   DataEntryReferenceData,
+  OperationalContextData,
   CartingRecord,
   CartingReferenceData,
 } from '../types/index';
 
-const API_BASE = '/api';
+const isFile = typeof window !== 'undefined' && window.location.protocol === 'file:';
+const API_BASE = isFile ? 'http://localhost:5000/api' : '/api';
 
 function getHeaders(): HeadersInit {
   const token = localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token');
@@ -32,14 +34,58 @@ function getHeaders(): HeadersInit {
   return headers;
 }
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_BASE}${endpoint}`, {
-    ...options,
-    headers: {
-      ...getHeaders(),
-      ...(options.headers || {}),
-    },
-  });
+export function generateIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `ik_${crypto.randomUUID()}`;
+  }
+  return `ik_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
+}
+
+async function request<T>(
+  endpoint: string,
+  options: RequestInit & { timeoutMs?: number } = {}
+): Promise<T> {
+  const { timeoutMs = 45000, signal: externalSignal, ...fetchOptions } = options;
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${endpoint}`, {
+      ...fetchOptions,
+      signal: controller.signal,
+      headers: {
+        ...getHeaders(),
+        ...(fetchOptions.headers || {}),
+      },
+    });
+  } catch (err: any) {
+    if (timedOut || err?.name === 'AbortError') {
+      throw new Error(
+        'Request timed out waiting for the server. Please check Invoices/Drafts to confirm if it already saved before trying again.'
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
 
   if (!res.ok) {
     if (res.status === 401 && !endpoint.includes('/auth/login')) {
@@ -75,6 +121,16 @@ export const api = {
     }),
   getMe: () => request<{ user: User }>('/auth/me'),
   getUsers: () => request<User[]>('/auth/users'),
+  createUser: (data: { name: string; email: string; role: string; password: string }) =>
+    request<User>('/auth/users', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateUser: (id: string, data: { name?: string; role?: string; active?: boolean; newPassword?: string }) =>
+    request<User>(`/auth/users/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
 
   // GST
   lookupGSTIN: (gstin: string) =>
@@ -99,6 +155,18 @@ export const api = {
     }),
   deleteParty: (id: string) =>
     request<{ message: string }>(`/parties/${id}`, { method: 'DELETE' }),
+  getPartyRates: (id: string) =>
+    request<{ partyId: string; partyName: string; hasCustomRates: boolean; rates: any[] }>(`/parties/${id}/rates`),
+  updatePartyRates: (id: string, rates: any[]) =>
+    request<{ success: boolean; partyId: string; hasCustomRates: boolean; rates: any[] }>(`/parties/${id}/rates`, {
+      method: 'PUT',
+      body: JSON.stringify({ rates }),
+    }),
+  resolvePartyRates: (id: string, billType: string = 'HT', containerCount: number = 1, requestedDescriptions?: string[]) =>
+    request<{ partyId: string; containerCount: number; items: any[] }>(`/parties/${id}/resolve-rates`, {
+      method: 'POST',
+      body: JSON.stringify({ billType, containerCount, requestedDescriptions }),
+    }),
 
   // Exporters
   getExporters: () => request<Exporter[]>('/exporters'),
@@ -202,9 +270,10 @@ export const api = {
     request<{ message: string }>(`/charges/${id}`, { method: 'DELETE' }),
 
   // Invoices
-  getNextInvoiceNumber: (billType: string, invoiceDate?: string) => {
+  getNextInvoiceNumber: (billType: string, invoiceDate?: string, subtype?: string) => {
     const params = new URLSearchParams();
     if (billType) params.append('billType', billType);
+    if (subtype) params.append('subtype', subtype);
     if (invoiceDate) params.append('invoiceDate', invoiceDate);
     return request<{ nextInvoiceNumber: string }>(`/invoices/next-number?${params.toString()}`);
   },
@@ -255,10 +324,10 @@ export const api = {
       body: JSON.stringify(data),
     }),
   createInvoice: (data: any) => {
-    const idempotencyKey =
-      data.idempotencyKey || `ik_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
+    const idempotencyKey = data.idempotencyKey || generateIdempotencyKey();
     return request<Invoice>('/invoices', {
       method: 'POST',
+      timeoutMs: 70000,
       headers: {
         'Idempotency-Key': idempotencyKey,
       },
@@ -268,11 +337,13 @@ export const api = {
   updateInvoice: (id: string, data: any) =>
     request<Invoice>(`/invoices/${id}`, {
       method: 'PUT',
+      timeoutMs: 70000,
       body: JSON.stringify(data),
     }),
   finalizeInvoice: (id: string) =>
     request<Invoice>(`/invoices/${id}/finalize`, {
       method: 'POST',
+      timeoutMs: 70000,
     }),
   cancelInvoice: (id: string, reason?: string) =>
     request<Invoice>(`/invoices/${id}/cancel`, {
@@ -414,13 +485,6 @@ export const api = {
   getWhatsAppTemplates: () => request<WhatsAppTemplate[]>('/whatsapp/templates'),
   testWhatsAppConnection: () => request<any>('/whatsapp/test-connection'),
 
-  // AI Chatbot
-  sendChatMessage: (message: string, history: any[] = []) =>
-    request<any>('/chat', {
-      method: 'POST',
-      body: JSON.stringify({ message, history }),
-    }),
-
   // Settings
   getSettings: () => request<CompanySettings>('/settings'),
   updateSettings: (data: Partial<CompanySettings>) =>
@@ -443,8 +507,82 @@ export const api = {
     return request<AuditLog[]>(`/audit?${params.toString()}`);
   },
 
-  // Operational Data Entry Module
+  // Operational Data Entry Module (Daily Operational Report & Excel Export)
   getDataEntryReferenceData: () => request<DataEntryReferenceData>('/data-entry/reference-data'),
+  getDataEntryOperationalContext: () => request<OperationalContextData>('/data-entry/operational-context'),
+  getDataEntryNextNumber: () => request<{ nextNumber: string }>('/data-entry/next-number'),
+  exportDataEntriesExcel: async (params: Record<string, string | number> = {}): Promise<void> => {
+    const token = localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token');
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.append(k, String(v));
+    });
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch(`${API_BASE}/data-entry/export-excel?${qs.toString()}`, {
+      headers,
+    });
+
+    if (!res.ok) {
+      let errMessage = 'Failed to export Excel report.';
+      try {
+        const data = await res.json();
+        if (data.error) errMessage = data.error;
+      } catch {}
+      throw new Error(errMessage);
+    }
+
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `MSK_Operations_Report_${dateStr}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+  },
+  exportDataEntriesOnePageExcel: async (sessionData: {
+    partyName?: string;
+    jobNumber?: string;
+    reportDate?: string;
+    cartingRows: any[];
+    stuffingRows: any[];
+  }): Promise<void> => {
+    const token = localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token');
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    const res = await fetch(`${API_BASE}/data-entry/export-excel`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ sessionData }),
+    });
+
+    if (!res.ok) {
+      let errMessage = 'Failed to generate one-page Excel report.';
+      try {
+        const data = await res.json();
+        if (data.error) errMessage = data.error;
+      } catch {}
+      throw new Error(errMessage);
+    }
+
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `MSK_Operations_Report_${dateStr}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+  },
   createDataEntry: (data: any) =>
     request<{ success: boolean; message: string; record: DataEntryRecord }>('/data-entry', {
       method: 'POST',

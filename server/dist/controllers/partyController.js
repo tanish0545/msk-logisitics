@@ -95,6 +95,16 @@ export class PartyController {
                 return res.status(400).json({ error: 'Legal Name, GSTIN, and Registered Address are required' });
             }
             const cleanGstin = gstin.trim().toUpperCase();
+            // Validate and clean optional email if provided
+            let cleanEmail = null;
+            if (email !== undefined && email !== null && String(email).trim() !== '') {
+                const trimmed = String(email).trim();
+                const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+                if (!emailRegex.test(trimmed)) {
+                    return res.status(400).json({ error: `Invalid email address format: "${trimmed}". Please provide a valid email or leave it blank.` });
+                }
+                cleanEmail = trimmed;
+            }
             // Check duplicate GSTIN
             const existing = await prisma.party.findUnique({ where: { gstin: cleanGstin } });
             if (existing) {
@@ -118,7 +128,7 @@ export class PartyController {
                     pincode: pincode || '400001',
                     contactPerson,
                     mobile,
-                    email,
+                    email: cleanEmail,
                     vendorCode,
                     notes,
                     isGstVerified: Boolean(isGstVerified),
@@ -152,6 +162,20 @@ export class PartyController {
             delete data.id;
             delete data.createdAt;
             delete data.updatedAt;
+            // Validate email format if provided during update
+            if (data.email !== undefined) {
+                if (data.email !== null && String(data.email).trim() !== '') {
+                    const trimmed = String(data.email).trim();
+                    const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+                    if (!emailRegex.test(trimmed)) {
+                        return res.status(400).json({ error: `Invalid email address format: "${trimmed}". Please provide a valid email or leave it blank.` });
+                    }
+                    data.email = trimmed;
+                }
+                else {
+                    data.email = null;
+                }
+            }
             // Mark as manual override if edited after verification
             if (existing.isGstVerified) {
                 data.hasManualOverride = true;
@@ -195,6 +219,282 @@ export class PartyController {
             });
             invalidateDashboardCache();
             return res.json({ message: 'Party deleted successfully' });
+        }
+        catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    static async getPartyRates(req, res) {
+        try {
+            const { id } = req.params;
+            const party = await prisma.party.findUnique({
+                where: { id },
+                select: { id: true, legalName: true, tradeName: true, notes: true },
+            });
+            if (!party) {
+                return res.status(404).json({ error: 'Party not found' });
+            }
+            let parsedCustomRates = [];
+            let hasCustomRates = false;
+            if (party.notes) {
+                const match = party.notes.match(/\[PARTY_RATES_START\]([\s\S]*?)\[PARTY_RATES_END\]/) ||
+                    party.notes.match(/\[PARTY_RATES:(\[[\s\S]*?\])\]/);
+                if (match && match[1]) {
+                    try {
+                        parsedCustomRates = JSON.parse(match[1]);
+                        hasCustomRates = Array.isArray(parsedCustomRates) && parsedCustomRates.length > 0;
+                    }
+                    catch (e) {
+                        console.error('Failed to parse party rates JSON:', e);
+                    }
+                }
+            }
+            const masterCharges = await prisma.chargeMaster.findMany({
+                where: { isActive: true },
+                orderBy: { code: 'asc' },
+            });
+            let rates = [];
+            if (hasCustomRates) {
+                // Build authoritative resolved rates list:
+                // Priority 1: Active party-specific tariff override
+                // Priority 2: Active general master tariff (ChargeMaster.defaultRate)
+                const matchedCustomIds = new Set();
+                rates = masterCharges.map((cm, idx) => {
+                    const override = parsedCustomRates.find((p) => {
+                        if (p.chargeMasterId && p.chargeMasterId === cm.id)
+                            return true;
+                        const pDesc = String(p.description || '').trim().toLowerCase();
+                        const cmName = cm.name.trim().toLowerCase();
+                        return pDesc === cmName;
+                    });
+                    if (override && override.isActive !== false) {
+                        if (override.id)
+                            matchedCustomIds.add(override.id);
+                        return {
+                            id: override.id || `pr-${cm.id}`,
+                            chargeMasterId: cm.id,
+                            code: cm.code,
+                            srNo: idx + 1,
+                            description: override.description || cm.name,
+                            hsnSacCode: override.hsnSacCode || cm.hsnSacCode || '996719',
+                            rate: Number(override.rate) !== undefined && !isNaN(Number(override.rate)) ? Number(override.rate) : (cm.defaultRate || 0),
+                            unit: override.unit || cm.unit || 'PER_CONTAINER',
+                            gstRate: override.gstRate !== undefined ? Number(override.gstRate) : (cm.gstRate || 18),
+                            isActive: true,
+                            isPartyOverride: true,
+                            isDefaultMaster: false,
+                        };
+                    }
+                    // Fallback to Master Tariff (Priority 2)
+                    return {
+                        id: `cm-${cm.id}`,
+                        chargeMasterId: cm.id,
+                        code: cm.code,
+                        srNo: idx + 1,
+                        description: cm.name,
+                        hsnSacCode: cm.hsnSacCode || '996719',
+                        rate: cm.defaultRate || 0,
+                        unit: cm.unit || 'PER_CONTAINER',
+                        gstRate: cm.gstRate || 18,
+                        isActive: cm.isActive,
+                        isPartyOverride: false,
+                        isDefaultMaster: true,
+                    };
+                });
+                // Also include any party custom rates that don't match any existing master charge
+                const remainingCustom = parsedCustomRates.filter((p) => p.isActive !== false && (!p.id || !matchedCustomIds.has(p.id)) && !masterCharges.some((cm) => cm.name.trim().toLowerCase() === String(p.description || '').trim().toLowerCase()));
+                remainingCustom.forEach((p) => {
+                    rates.push({
+                        id: p.id || `pr-extra-${Date.now()}`,
+                        chargeMasterId: p.chargeMasterId || null,
+                        code: p.code || undefined,
+                        srNo: rates.length + 1,
+                        description: p.description,
+                        hsnSacCode: p.hsnSacCode || '996719',
+                        rate: Number(p.rate) || 0,
+                        unit: p.unit || 'PER_CONTAINER',
+                        gstRate: p.gstRate !== undefined ? Number(p.gstRate) : 18,
+                        isActive: true,
+                        isPartyOverride: true,
+                        isDefaultMaster: false,
+                    });
+                });
+            }
+            else {
+                // No custom rates configured for party: Map directly from active ChargeMaster
+                rates = masterCharges.map((ch, idx) => ({
+                    id: `cm-${ch.id}`,
+                    chargeMasterId: ch.id,
+                    code: ch.code,
+                    srNo: idx + 1,
+                    description: ch.name,
+                    hsnSacCode: ch.hsnSacCode || '996719',
+                    rate: ch.defaultRate || 0,
+                    unit: ch.unit || 'PER_CONTAINER',
+                    gstRate: ch.gstRate || 18,
+                    isActive: ch.isActive,
+                    isPartyOverride: false,
+                    isDefaultMaster: true,
+                }));
+            }
+            return res.json({
+                partyId: party.id,
+                partyName: party.legalName || party.tradeName,
+                hasCustomRates,
+                rates,
+            });
+        }
+        catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    static async updatePartyRates(req, res) {
+        try {
+            const { id } = req.params;
+            const { rates } = req.body;
+            if (!Array.isArray(rates)) {
+                return res.status(400).json({ error: 'Rates array is required' });
+            }
+            const party = await prisma.party.findUnique({ where: { id } });
+            if (!party) {
+                return res.status(404).json({ error: 'Party not found' });
+            }
+            const cleanRates = rates.map((r, idx) => ({
+                id: r.id || `pr-${Date.now()}-${idx + 1}`,
+                srNo: idx + 1,
+                description: String(r.description || '').trim(),
+                hsnSacCode: String(r.hsnSacCode || '996719').trim(),
+                rate: Number(r.rate) || 0,
+                unit: String(r.unit || 'PER_CONTAINER').trim(),
+                gstRate: Number(r.gstRate !== undefined ? r.gstRate : 18),
+                isActive: r.isActive !== false,
+            })).filter((r) => r.description.length > 0);
+            const existingNotes = party.notes || '';
+            const notesWithoutRates = existingNotes
+                .replace(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/g, '')
+                .replace(/\[PARTY_RATES:[\s\S]*?\]/g, '')
+                .trim();
+            const updatedNotes = notesWithoutRates
+                ? `${notesWithoutRates}\n[PARTY_RATES_START]${JSON.stringify(cleanRates)}[PARTY_RATES_END]`
+                : `[PARTY_RATES_START]${JSON.stringify(cleanRates)}[PARTY_RATES_END]`;
+            const updated = await prisma.party.update({
+                where: { id },
+                data: { notes: updatedNotes },
+            });
+            await logAudit({
+                action: 'UPDATE',
+                entityType: 'PARTY',
+                entityId: id,
+                details: `Configured party-specific rates (${cleanRates.length} charges) for ${updated.legalName}`,
+                req,
+            });
+            return res.json({
+                success: true,
+                partyId: updated.id,
+                hasCustomRates: cleanRates.length > 0,
+                rates: cleanRates,
+            });
+        }
+        catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    static async resolveRates(req, res) {
+        try {
+            const { id } = req.params;
+            const { billType = 'HT', containerCount = 1, requestedDescriptions } = req.body;
+            const party = await prisma.party.findUnique({
+                where: { id },
+                select: { id: true, legalName: true, notes: true },
+            });
+            if (!party) {
+                return res.status(404).json({ error: 'Party not found' });
+            }
+            let partyRates = [];
+            if (party.notes) {
+                const match = party.notes.match(/\[PARTY_RATES_START\]([\s\S]*?)\[PARTY_RATES_END\]/) ||
+                    party.notes.match(/\[PARTY_RATES:(\[[\s\S]*?\])\]/);
+                if (match && match[1]) {
+                    try {
+                        partyRates = JSON.parse(match[1]);
+                    }
+                    catch (e) {
+                        console.error('Error parsing party rates in resolveRates:', e);
+                    }
+                }
+            }
+            const chargeMasterItems = await prisma.chargeMaster.findMany({
+                where: { isActive: true },
+                orderBy: { code: 'asc' },
+            });
+            const descriptionsToResolve = Array.isArray(requestedDescriptions) && requestedDescriptions.length > 0
+                ? requestedDescriptions
+                : (partyRates.length > 0
+                    ? partyRates.filter((r) => r.isActive !== false).map((r) => r.description)
+                    : chargeMasterItems.map((cm) => cm.name));
+            const resolvedItems = descriptionsToResolve.map((desc, idx) => {
+                const normalizedDesc = desc.trim().toLowerCase();
+                const cmMatch = chargeMasterItems.find((cm) => cm.name.trim().toLowerCase() === normalizedDesc ||
+                    cm.name.trim().toLowerCase().includes(normalizedDesc) ||
+                    normalizedDesc.includes(cm.name.trim().toLowerCase()));
+                const partyRateMatch = partyRates.find((p) => p.isActive !== false && ((p.chargeMasterId && cmMatch && p.chargeMasterId === cmMatch.id) ||
+                    p.description.trim().toLowerCase() === normalizedDesc ||
+                    p.description.trim().toLowerCase().includes(normalizedDesc) ||
+                    normalizedDesc.includes(p.description.trim().toLowerCase())));
+                if (partyRateMatch) {
+                    const unit = partyRateMatch.unit || cmMatch?.unit || 'PER_CONTAINER';
+                    const qty = unit === 'PER_CONTAINER' ? Math.max(1, Number(containerCount)) : 1;
+                    const rate = Number(partyRateMatch.rate) || 0;
+                    return {
+                        srNo: idx + 1,
+                        chargeMasterId: partyRateMatch.chargeMasterId || cmMatch?.id || null,
+                        code: cmMatch?.code || undefined,
+                        description: partyRateMatch.description,
+                        hsnSacCode: partyRateMatch.hsnSacCode || cmMatch?.hsnSacCode || '996719',
+                        rate,
+                        unit,
+                        quantity: qty,
+                        amount: rate * qty,
+                        gstRate: partyRateMatch.gstRate !== undefined ? Number(partyRateMatch.gstRate) : (cmMatch?.gstRate || 18),
+                        source: 'PARTY_RATE',
+                    };
+                }
+                if (cmMatch) {
+                    const unit = cmMatch.unit || 'PER_CONTAINER';
+                    const qty = unit === 'PER_CONTAINER' ? Math.max(1, Number(containerCount)) : 1;
+                    const rate = Number(cmMatch.defaultRate) || 0;
+                    return {
+                        srNo: idx + 1,
+                        chargeMasterId: cmMatch.id,
+                        code: cmMatch.code,
+                        description: cmMatch.name,
+                        hsnSacCode: cmMatch.hsnSacCode || '996719',
+                        rate,
+                        unit,
+                        quantity: qty,
+                        amount: rate * qty,
+                        gstRate: cmMatch.gstRate || 18,
+                        source: 'CHARGE_MASTER',
+                    };
+                }
+                return {
+                    srNo: idx + 1,
+                    chargeMasterId: null,
+                    description: desc,
+                    hsnSacCode: '996719',
+                    rate: 0,
+                    unit: 'PER_CONTAINER',
+                    quantity: Math.max(1, Number(containerCount)),
+                    amount: 0,
+                    gstRate: 18,
+                    source: 'ZERO_DEFAULT',
+                };
+            });
+            return res.json({
+                partyId: party.id,
+                containerCount: Number(containerCount) || 1,
+                items: resolvedItems,
+            });
         }
         catch (err) {
             return res.status(500).json({ error: err.message });

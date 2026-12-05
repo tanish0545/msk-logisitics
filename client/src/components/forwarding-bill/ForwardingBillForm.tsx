@@ -18,8 +18,10 @@ import {
   Truck,
   RotateCcw,
   Check,
+  Mail,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { Invoice, Party, Job, Container, CONTAINER_SIZES } from '../../types/index';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
 import { ForwardingBillPrintView } from './ForwardingBillPrintView';
@@ -69,6 +71,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
   const [jobs, setJobs] = useState<Job[]>([]);
   const [settings, setSettings] = useState<any>(null);
   const [loadingMasters, setLoadingMasters] = useState(false);
+  const { submittingRef, createdInvoiceIdRef, getSubmissionKey, markSaved } = useInvoiceSubmissionGuard(isOpen);
 
   // Invoice Metadata (Rows 7 & 8)
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -90,83 +93,28 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
   const [stateAndCode, setStateAndCode] = useState('Maharashtra / 27');
   const [selectedPartyStateCode, setSelectedPartyStateCode] = useState('27');
 
-  // CONTAINER / SHIPMENT DETAILS (Rows 10 - 18)
-  const [containerNo, setContainerNo] = useState('MSKU3802319');
+  // CONTAINER / SHIPMENT DETAILS (start clean blank)
+  const [containerNo, setContainerNo] = useState('');
   const [containerSize, setContainerSize] = useState('40 FT');
-  const [jobBookingNo, setJobBookingNo] = useState('JOB-2026-0819');
-  const [blAwbNo, setBlAwbNo] = useState('MEDU67201948');
-  const [shippingLine, setShippingLine] = useState('MAERSK LINE');
-  const [vesselVoyage, setVesselVoyage] = useState('MSC VALENCIA / 241E');
-  const [cfsPort, setCfsPort] = useState('Nhava Sheva (INNSA) / Dronagiri CFS');
-  const [vehicleNo, setVehicleNo] = useState('MH-46-AR-8812');
+  const [jobBookingNo, setJobBookingNo] = useState('');
+  const [blAwbNo, setBlAwbNo] = useState('');
+  const [shippingLine, setShippingLine] = useState('');
+  const [vesselVoyage, setVesselVoyage] = useState('');
+  const [cfsPort, setCfsPort] = useState('');
+  const [vehicleNo, setVehicleNo] = useState('');
 
-  // SERVICE / CHARGES DETAILS (Rows 20 - 33)
+  // SERVICE / CHARGES DETAILS (start clean blank editable row; preset loader available)
   const [chargeItems, setChargeItems] = useState<ForwardingChargeItem[]>([
     {
       id: 'fwd-item-1',
       srNo: 1,
-      description: 'Ocean Freight',
-      hsnSacCode: '996511',
-      quantity: 1,
-      rate: 35000,
-      taxableAmount: 35000,
-      gstRate: 18,
-      gstAmount: 6300,
-    },
-    {
-      id: 'fwd-item-2',
-      srNo: 2,
-      description: 'Transportation Charges',
-      hsnSacCode: '996511',
-      quantity: 1,
-      rate: 14500,
-      taxableAmount: 14500,
-      gstRate: 18,
-      gstAmount: 2610,
-    },
-    {
-      id: 'fwd-item-3',
-      srNo: 3,
-      description: 'CFS Charges',
+      description: '',
       hsnSacCode: '996719',
       quantity: 1,
-      rate: 8500,
-      taxableAmount: 8500,
+      rate: 0,
+      taxableAmount: 0,
       gstRate: 18,
-      gstAmount: 1530,
-    },
-    {
-      id: 'fwd-item-4',
-      srNo: 4,
-      description: 'Terminal Handling Charges',
-      hsnSacCode: '996719',
-      quantity: 1,
-      rate: 6500,
-      taxableAmount: 6500,
-      gstRate: 18,
-      gstAmount: 1170,
-    },
-    {
-      id: 'fwd-item-5',
-      srNo: 5,
-      description: 'Documentation Charges',
-      hsnSacCode: '996719',
-      quantity: 1,
-      rate: 2500,
-      taxableAmount: 2500,
-      gstRate: 18,
-      gstAmount: 450,
-    },
-    {
-      id: 'fwd-item-6',
-      srNo: 6,
-      description: 'Customs Clearance Charges',
-      hsnSacCode: '996719',
-      quantity: 1,
-      rate: 5500,
-      taxableAmount: 5500,
-      gstRate: 18,
-      gstAmount: 990,
+      gstAmount: 0,
     },
   ]);
 
@@ -174,6 +122,10 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
   const [selectedPresetService, setSelectedPresetService] = useState('');
   const [partySearchTerm, setPartySearchTerm] = useState('');
   const [isPartyDropdownOpen, setIsPartyDropdownOpen] = useState(false);
+  const [partyEmail, setPartyEmail] = useState('');
+  const [isEditingPartyEmail, setIsEditingPartyEmail] = useState(false);
+  const [tempPartyEmail, setTempPartyEmail] = useState('');
+  const [savingPartyEmail, setSavingPartyEmail] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -228,12 +180,34 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
     const addr = p.registeredAddress || p.billingAddress || '';
     setBillingAddress(addr);
     setCustomerGstin(p.gstin || '');
+    setPartyEmail(p.email || '');
+    setIsEditingPartyEmail(false);
     const stateName = p.state || 'Maharashtra';
     const sCode = p.stateCode || '27';
     setSelectedPartyStateCode(sCode);
     setStateAndCode(`${stateName} / ${sCode}`);
     setPlaceOfSupply(`${stateName} (${sCode})`);
     setIsPartyDropdownOpen(false);
+  };
+
+  const handleSavePartyEmail = async () => {
+    if (!partyId || !tempPartyEmail.trim()) return;
+    const re = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+    if (!re.test(tempPartyEmail.trim())) {
+      alert('Please enter a valid email address.');
+      return;
+    }
+    setSavingPartyEmail(true);
+    try {
+      const updated = await api.updateParty(partyId, { email: tempPartyEmail.trim() });
+      setPartyEmail(updated.email || '');
+      setParties((prev) => prev.map((p) => (p.id === updated.id ? { ...p, email: updated.email } : p)));
+      setIsEditingPartyEmail(false);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update party email');
+    } finally {
+      setSavingPartyEmail(false);
+    }
   };
 
   // Determine whether supply is inter-state
@@ -394,25 +368,27 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
       cfsPort,
       vehicleNo,
     }),
-    containers: [
-      {
-        id: 'cont-1',
-        invoiceId: 'fwd-preview-id',
-        containerNumber: containerNo,
-        size: containerSize,
-        type: 'GP',
-        emptyGroundDays: 0,
-        daysAfterCarting: 0,
-        loadedGroundDays: 0,
-        htCharges: 0,
-        logisticsCharges: totalTaxableValue,
-        emptyTransportCharges: 0,
-      },
-    ],
-    items: chargeItems.map((ci) => ({
+    containers: containerNo.trim()
+      ? [
+          {
+            id: 'cont-1',
+            invoiceId: 'fwd-preview-id',
+            containerNumber: containerNo.trim().toUpperCase(),
+            size: containerSize,
+            type: 'GP',
+            emptyGroundDays: 0,
+            daysAfterCarting: 0,
+            loadedGroundDays: 0,
+            htCharges: 0,
+            logisticsCharges: totalTaxableValue,
+            emptyTransportCharges: 0,
+          },
+        ]
+      : [],
+    items: chargeItems.filter((ci) => ci.description.trim() || ci.taxableAmount > 0).map((ci, idx) => ({
       id: ci.id,
       invoiceId: 'fwd-preview-id',
-      srNo: ci.srNo,
+      srNo: idx + 1,
       description: ci.description,
       hsnSacCode: ci.hsnSacCode,
       quantity: ci.quantity,
@@ -434,20 +410,27 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
   };
 
   const handleSaveInvoice = async (finalStatus: 'DRAFT' | 'FINALIZED') => {
+    if (submittingRef.current) return;
     if (!partyId) {
       setErrorMessage('Please select a Customer / Party.');
       return;
     }
-    if (chargeItems.length === 0) {
+    const activeChargeItems = chargeItems.filter((ci) => ci.description.trim().length > 0 || Number(ci.taxableAmount) > 0);
+    if (activeChargeItems.length === 0) {
       setErrorMessage('Please add at least one service/charge item.');
       return;
     }
+    if (activeChargeItems.some((ci) => !ci.description.trim())) {
+      setErrorMessage('Every entered charge item must include a service description.');
+      return;
+    }
 
+    submittingRef.current = true;
     setSubmitting(true);
     setErrorMessage(null);
 
     try {
-      const payload = {
+      const payload: any = {
         invoiceDate,
         dueDate,
         partyId,
@@ -471,16 +454,18 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
           cfsPort,
           vehicleNo,
         }),
-        containers: [
-          {
-            containerNumber: containerNo,
-            size: containerSize,
-            type: 'GP',
-          },
-        ],
-        items: chargeItems.map((ci) => ({
-          srNo: ci.srNo,
-          description: ci.description,
+      containers: containerNo.trim()
+          ? [
+              {
+                containerNumber: containerNo.trim().toUpperCase(),
+                size: containerSize,
+                type: 'GP',
+              },
+            ]
+          : [],
+        items: activeChargeItems.map((ci, idx) => ({
+          srNo: idx + 1,
+          description: ci.description.trim(),
           hsnSacCode: ci.hsnSacCode,
           quantity: ci.quantity,
           unit: 'PER_CONTAINER',
@@ -494,7 +479,14 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
         customTotalGstRate: 18,
       };
 
-      const created = await api.createInvoice(payload);
+      let created: Invoice;
+      if (createdInvoiceIdRef.current) {
+        created = await api.updateInvoice(createdInvoiceIdRef.current, payload);
+      } else {
+        payload.idempotencyKey = getSubmissionKey();
+        created = await api.createInvoice(payload);
+        markSaved(created?.id);
+      }
 
       // If requested FINALIZED, finalize explicitly to update ledgers & document cache
       let finalInvoice = created;
@@ -512,6 +504,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
       console.error('Error saving forwarding invoice:', err);
       setErrorMessage(err.message || 'Failed to save Forwarding Bill. Please check input values.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -531,7 +524,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
               <div>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-black uppercase tracking-wider bg-red-500/30 border border-red-400/40 text-red-200 px-2 py-0.5 rounded">
-                    FORWARDING BILL — EXCEL CONTAINER FORMAT
+                    FORWARDING BILL
                   </span>
                   <span className="text-xs text-slate-300 font-mono">
                     {invoiceNumber || 'MSK/FWD/...'}
@@ -563,7 +556,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
           </div>
 
           {/* Form Scroll Body */}
-          <div className="overflow-y-auto p-4 sm:p-6 space-y-5 flex-1 bg-slate-50/50">
+          <div className="overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5 flex-1 bg-slate-50/50">
             {errorMessage && (
               <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl flex items-center gap-3 text-red-700 text-sm">
                 <AlertCircle className="w-5 h-5 shrink-0" />
@@ -754,6 +747,66 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
                         />
                       </div>
                     </div>
+
+                    {/* Party Email Details with Quick Edit */}
+                    {partyId && (
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 mt-2">
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Mail className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                            <span className="text-[10px] text-slate-500 font-semibold block leading-tight">
+                              Party Email (for Invoice PDF):
+                            </span>
+                          </div>
+                          {!isEditingPartyEmail && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTempPartyEmail(partyEmail);
+                                setIsEditingPartyEmail(true);
+                              }}
+                              className="text-[10px] text-blue-600 hover:text-blue-800 font-semibold underline shrink-0 cursor-pointer"
+                            >
+                              {partyEmail ? 'Edit' : '+ Add Email'}
+                            </button>
+                          )}
+                        </div>
+                        {isEditingPartyEmail ? (
+                          <div className="mt-1.5 flex items-center gap-1">
+                            <input
+                              type="email"
+                              value={tempPartyEmail}
+                              onChange={(e) => setTempPartyEmail(e.target.value)}
+                              placeholder="party@example.com"
+                              className="flex-1 text-[11px] rounded border border-slate-300 px-2 py-0.5 outline-none focus:border-red-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleSavePartyEmail}
+                              disabled={savingPartyEmail || !tempPartyEmail.trim()}
+                              className="px-2 py-0.5 text-[10px] font-bold bg-red-600 text-white rounded hover:bg-red-700 disabled:opacity-50"
+                            >
+                              {savingPartyEmail ? '...' : 'Save'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setIsEditingPartyEmail(false)}
+                              className="px-1.5 py-0.5 text-[10px] text-slate-500 hover:text-slate-700"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="mt-0.5 truncate pl-5">
+                            {partyEmail ? (
+                              <span className="font-medium text-slate-900 truncate block font-mono text-[11px]">{partyEmail}</span>
+                            ) : (
+                              <span className="text-amber-600 italic text-[11px]">No email saved in Party Master</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

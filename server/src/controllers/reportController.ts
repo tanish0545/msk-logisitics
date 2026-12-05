@@ -1,9 +1,10 @@
 import { Response } from 'express';
-import prisma from '../prisma.js';
+import prisma, { handleDatabaseError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 
-// High-speed in-memory cache for dashboard aggregates (reduces database latency by 80%)
+// High-speed in-memory cache + in-flight request coalescing for dashboard aggregates
 let cachedDashboard: { data: any; expiresAt: number } | null = null;
+let inFlightDashboardPromise: Promise<any> | null = null;
 const DASHBOARD_CACHE_TTL_MS = 15 * 1000; // 15 seconds
 
 export function invalidateDashboardCache() {
@@ -18,129 +19,158 @@ export class ReportController {
         return res.json(cachedDashboard.data);
       }
 
-      const now = new Date();
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+      if (inFlightDashboardPromise) {
+        const payload = await inFlightDashboardPromise;
+        return res.json(payload);
+      }
 
-      // Execute optimized database aggregate queries in parallel
-      const [
-        totalParties,
-        activeJobs,
-        totalContainers,
-        validInvoiceAgg,
-        thisMonthInvoiceAgg,
-        pendingInvoicesCount,
-        recentInvoices,
-        recentJobs,
-        activeContainers,
-        upcomingInvoices,
-        sixMonthsInvoices,
-        // Container TEU counts via indexed queries
-        total40Count,
-        today20Count,
-        today40Count,
-        month20Count,
-        month40Count,
-        active20Count,
-        active40Count,
-        containerStatusGroups,
-        invoiceStatusGroups,
-      ] = await Promise.all([
-        prisma.party.count(),
-        prisma.job.count({ where: { status: 'ACTIVE' } }),
-        prisma.container.count(),
-        // 1. All valid invoices financial totals (PostgreSQL aggregate)
-        prisma.invoice.aggregate({
-          where: { status: { not: 'CANCELLED' } },
-          _sum: {
-            totalGst: true,
-            balanceAmount: true,
-          },
-        }),
-        // 2. This month's invoices aggregate
-        prisma.invoice.aggregate({
-          where: {
-            status: { not: 'CANCELLED' },
-            invoiceDate: { gte: startOfMonth },
-          },
-          _sum: {
-            grandTotal: true,
-          },
-          _count: {
-            _all: true,
-          },
-        }),
-        // 3. Pending invoices count
-        prisma.invoice.count({
-          where: {
-            status: { not: 'CANCELLED' },
-            balanceAmount: { gt: 0 },
-          },
-        }),
-        // 4. Recent Invoices (limit 8)
-        prisma.invoice.findMany({
-          take: 8,
-          orderBy: { invoiceDate: 'desc' },
-          include: {
-            party: { select: { legalName: true, gstin: true } },
-            containers: { select: { containerNumber: true } },
-          },
-        }),
-        // 5. Recent Jobs (limit 5)
-        prisma.job.findMany({
-          take: 5,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            party: { select: { legalName: true } },
-            exporter: { select: { name: true } },
-            _count: { select: { containers: true } },
-          },
-        }),
-        // 6. Active Containers (limit 6)
-        prisma.container.findMany({
-          where: { status: { not: 'COMPLETED' } },
-          take: 6,
-          orderBy: { updatedAt: 'desc' },
-          include: {
-            party: { select: { legalName: true } },
-            job: { select: { jobNumber: true } },
-          },
-        }),
-        // 7. Upcoming due invoices (limit 5)
-        prisma.invoice.findMany({
-          where: {
-            dueDate: { not: null },
-            balanceAmount: { gt: 0 },
-          },
-          take: 5,
-          orderBy: { dueDate: 'asc' },
-          include: { party: { select: { legalName: true } } },
-        }),
-        // 8. Invoices from last 6 months only (for monthly revenue trend)
-        prisma.invoice.findMany({
-          where: {
-            status: { not: 'CANCELLED' },
-            invoiceDate: { gte: sixMonthsAgo },
-          },
-          select: {
-            invoiceDate: true,
-            grandTotal: true,
-            totalGst: true,
-            billType: true,
-          },
-        }),
-        // 9. Container TEUs (20 FT = 1 TEU, 40/45 FT = 2 TEUs)
-        prisma.container.count({ where: { size: { contains: '40' } } }),
-        prisma.container.count({ where: { createdAt: { gte: startOfToday }, size: { not: { contains: '40' } } } }),
-        prisma.container.count({ where: { createdAt: { gte: startOfToday }, size: { contains: '40' } } }),
-        prisma.container.count({ where: { createdAt: { gte: startOfMonth }, size: { not: { contains: '40' } } } }),
-        prisma.container.count({ where: { createdAt: { gte: startOfMonth }, size: { contains: '40' } } }),
-        prisma.container.count({ where: { status: { notIn: ['COMPLETED', 'CANCELLED'] }, size: { not: { contains: '40' } } } }),
-        prisma.container.count({ where: { status: { notIn: ['COMPLETED', 'CANCELLED'] }, size: { contains: '40' } } }),
-        prisma.container.groupBy({ by: ['status'], _count: { id: true } }),
-        prisma.invoice.groupBy({ by: ['status'], _count: { id: true } }),
-      ]);
+      inFlightDashboardPromise = (async () => {
+        const now = new Date();
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+        const sevenDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+
+        // Execute database queries in bounded batches (<= 8 per wave) to never saturate Neon pooler
+        const [
+          totalParties,
+          activeJobs,
+          totalContainers,
+          validInvoiceAgg,
+          thisMonthInvoiceAgg,
+          pendingInvoicesCount,
+          recentInvoices,
+          recentJobs,
+        ] = await Promise.all([
+          prisma.party.count(),
+          prisma.job.count({ where: { status: 'ACTIVE' } }),
+          prisma.container.count(),
+          prisma.invoice.aggregate({
+            where: { status: { not: 'CANCELLED' } },
+            _sum: {
+              totalGst: true,
+              balanceAmount: true,
+            },
+          }),
+          prisma.invoice.aggregate({
+            where: {
+              status: { not: 'CANCELLED' },
+              invoiceDate: { gte: startOfMonth },
+            },
+            _sum: {
+              grandTotal: true,
+            },
+            _count: {
+              _all: true,
+            },
+          }),
+          prisma.invoice.count({
+            where: {
+              status: { not: 'CANCELLED' },
+              balanceAmount: { gt: 0 },
+            },
+          }),
+          prisma.invoice.findMany({
+            take: 8,
+            orderBy: { invoiceDate: 'desc' },
+            include: {
+              party: { select: { legalName: true, gstin: true } },
+              containers: { select: { containerNumber: true } },
+            },
+          }),
+          prisma.job.findMany({
+            take: 5,
+            orderBy: { createdAt: 'desc' },
+            include: {
+              party: { select: { legalName: true } },
+              exporter: { select: { name: true } },
+              _count: { select: { containers: true } },
+            },
+          }),
+        ]);
+
+        const [
+          activeContainers,
+          upcomingInvoices,
+          sixMonthsInvoices,
+          sevenDayContainers,
+          outstandingInvoices,
+          recentAuditLogs,
+          thisMonthPaymentsAgg,
+        ] = await Promise.all([
+          prisma.container.findMany({
+            where: { status: { not: 'COMPLETED' } },
+            take: 6,
+            orderBy: { updatedAt: 'desc' },
+            include: {
+              party: { select: { legalName: true } },
+              job: { select: { jobNumber: true } },
+            },
+          }),
+          prisma.invoice.findMany({
+            where: {
+              dueDate: { not: null },
+              balanceAmount: { gt: 0 },
+            },
+            take: 5,
+            orderBy: { dueDate: 'asc' },
+            include: { party: { select: { legalName: true } } },
+          }),
+          prisma.invoice.findMany({
+            where: {
+              status: { not: 'CANCELLED' },
+              invoiceDate: { gte: sixMonthsAgo },
+            },
+            select: {
+              invoiceDate: true,
+              grandTotal: true,
+              totalGst: true,
+              billType: true,
+            },
+          }),
+          prisma.container.findMany({
+            where: { createdAt: { gte: sevenDaysAgo } },
+            select: { size: true, createdAt: true },
+          }),
+          prisma.invoice.findMany({
+            where: {
+              status: { not: 'CANCELLED' },
+              balanceAmount: { gt: 0 },
+            },
+            select: { balanceAmount: true, dueDate: true, invoiceDate: true },
+          }),
+          prisma.auditLog.findMany({
+            take: 6,
+            orderBy: { createdAt: 'desc' },
+            select: { id: true, action: true, entityType: true, details: true, userName: true, createdAt: true },
+          }),
+          prisma.payment.aggregate({
+            where: { paymentDate: { gte: startOfMonth } },
+            _sum: { amount: true },
+          }),
+        ]);
+
+        const [
+          total40Count,
+          today20Count,
+          today40Count,
+          month20Count,
+          month40Count,
+          active20Count,
+          active40Count,
+          containerStatusGroups,
+          invoiceStatusGroups,
+        ] = await Promise.all([
+          prisma.container.count({ where: { size: { contains: '40' } } }),
+          prisma.container.count({ where: { createdAt: { gte: startOfToday }, size: { not: { contains: '40' } } } }),
+          prisma.container.count({ where: { createdAt: { gte: startOfToday }, size: { contains: '40' } } }),
+          prisma.container.count({ where: { createdAt: { gte: startOfMonth }, size: { not: { contains: '40' } } } }),
+          prisma.container.count({ where: { createdAt: { gte: startOfMonth }, size: { contains: '40' } } }),
+          prisma.container.count({ where: { status: { notIn: ['COMPLETED', 'CANCELLED'] }, size: { not: { contains: '40' } } } }),
+          prisma.container.count({ where: { status: { notIn: ['COMPLETED', 'CANCELLED'] }, size: { contains: '40' } } }),
+          prisma.container.groupBy({ by: ['status'], _count: { id: true } }),
+          prisma.invoice.groupBy({ by: ['status'], _count: { id: true } }),
+        ]);
 
       const totalGstCollected = validInvoiceAgg._sum.totalGst || 0;
       const outstandingAmount = validInvoiceAgg._sum.balanceAmount || 0;
@@ -194,12 +224,57 @@ export class ReportController {
         status: inv.status,
       }));
 
+      // 7-Day TEU volume trend from actual container records
+      const teuTrend: { day: string; dateLabel: string; teus: number; count: number }[] = [];
+      for (let i = 6; i >= 0; i--) {
+        const dStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const dEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i + 1);
+        const dayLabel = dStart.toLocaleDateString('en-US', { weekday: 'short' });
+        const dateLabel = dStart.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+        const dayContainers = sevenDayContainers.filter((c) => {
+          const dt = new Date(c.createdAt);
+          return dt >= dStart && dt < dEnd;
+        });
+        const dayTeus = dayContainers.reduce((s, c) => s + ((c.size || '').includes('40') ? 2 : 1), 0);
+        teuTrend.push({
+          day: dayLabel,
+          dateLabel,
+          teus: dayTeus,
+          count: dayContainers.length,
+        });
+      }
+
+      // Global Accounts Receivable aging buckets
+      const agingBuckets = { current: 0, bucket30: 0, bucket60: 0, bucket90Plus: 0 };
+      const todayMs = now.getTime();
+      for (const inv of outstandingInvoices) {
+        const refDate = inv.dueDate ? new Date(inv.dueDate) : new Date(inv.invoiceDate);
+        const daysOverdue = Math.floor((todayMs - refDate.getTime()) / (1000 * 60 * 60 * 24));
+        const bal = Number(inv.balanceAmount || 0);
+        if (daysOverdue <= 0) agingBuckets.current += bal;
+        else if (daysOverdue <= 30) agingBuckets.bucket30 += bal;
+        else if (daysOverdue <= 60) agingBuckets.bucket60 += bal;
+        else agingBuckets.bucket90Plus += bal;
+      }
+
+      const recentActivities = recentAuditLogs.map((log) => ({
+        id: log.id,
+        action: log.action,
+        entityType: log.entityType,
+        details: log.details || `${log.action} ${log.entityType}`,
+        userName: log.userName || 'System',
+        createdAt: log.createdAt,
+      }));
+
+      const thisMonthCollections = thisMonthPaymentsAgg._sum.amount || 0;
+
       const payload = {
         totalParties,
         activeJobs,
         totalContainers,
         invoicesThisMonth,
         thisMonthBilling,
+        thisMonthCollections,
         totalGstCollected,
         outstandingAmount,
         pendingInvoicesCount,
@@ -213,6 +288,9 @@ export class ReportController {
         containerStatusCounts,
         invoiceStatusCounts,
         monthlyTrend,
+        teuTrend,
+        agingBuckets,
+        recentActivities,
         upcomingActivities,
       };
 
@@ -221,8 +299,18 @@ export class ReportController {
         expiresAt: nowMs + DASHBOARD_CACHE_TTL_MS,
       };
 
-      return res.json(payload);
+      return payload;
+      })();
+
+      try {
+        const payload = await inFlightDashboardPromise;
+        return res.json(payload);
+      } finally {
+        inFlightDashboardPromise = null;
+      }
     } catch (err: any) {
+      inFlightDashboardPromise = null;
+      if (handleDatabaseError(res, err)) return;
       return res.status(500).json({ error: err.message });
     }
   }
@@ -232,7 +320,9 @@ export class ReportController {
       const parties = await prisma.party.findMany({
         include: {
           invoices: {
+            where: { status: { not: 'CANCELLED' } },
             select: {
+              billType: true,
               grandTotal: true,
               taxableAmount: true,
               totalGst: true,
@@ -245,11 +335,12 @@ export class ReportController {
       });
 
       const report = parties.map((p) => {
-        const totalBilled = p.invoices.reduce((sum, i) => sum + i.grandTotal, 0);
-        const taxable = p.invoices.reduce((sum, i) => sum + i.taxableAmount, 0);
-        const gst = p.invoices.reduce((sum, i) => sum + i.totalGst, 0);
+        const sign = (billType?: string | null) => (billType === 'CREDIT_NOTE' ? -1 : 1);
+        const totalBilled = p.invoices.reduce((sum, i) => sum + sign(i.billType) * i.grandTotal, 0);
+        const taxable = p.invoices.reduce((sum, i) => sum + sign(i.billType) * i.taxableAmount, 0);
+        const gst = p.invoices.reduce((sum, i) => sum + sign(i.billType) * i.totalGst, 0);
         const paid = p.invoices.reduce((sum, i) => sum + i.paidAmount, 0);
-        const balance = p.invoices.reduce((sum, i) => sum + i.balanceAmount, 0);
+        const balance = p.invoices.reduce((sum, i) => sum + (i.billType === 'CREDIT_NOTE' ? 0 : i.balanceAmount), 0);
 
         return {
           partyId: p.id,
@@ -269,6 +360,7 @@ export class ReportController {
 
       return res.json(report);
     } catch (err: any) {
+      if (handleDatabaseError(res, err)) return;
       return res.status(500).json({ error: err.message });
     }
   }
@@ -285,6 +377,7 @@ export class ReportController {
 
       return res.json(invoices);
     } catch (err: any) {
+      if (handleDatabaseError(res, err)) return;
       return res.status(500).json({ error: err.message });
     }
   }

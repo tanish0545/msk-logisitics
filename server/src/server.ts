@@ -1,8 +1,13 @@
 import express from 'express';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import app from './app.js';
 import { config } from './config/index.js';
+import prisma, {
+  ensureDatabaseConnectedOnStartup,
+  disconnectDatabase,
+} from './prisma.js';
 import { ensureDefaultAccounts } from './services/accountProvisionService.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -27,11 +32,99 @@ app.get('*', (req, res, next) => {
 // Always export default app for serverless / Vercel deployment
 export default app;
 
-if (!process.env.VERCEL) {
-  app.listen(config.port, '0.0.0.0', async () => {
-    await ensureDefaultAccounts();
-    console.log(`🚀 LogiBill ERP Server running on http://localhost:${config.port}`);
+const globalServerState = globalThis as unknown as {
+  __mskHttpServer?: http.Server | null;
+  __mskBootstrapped?: boolean;
+};
+
+let isShuttingDown = false;
+
+async function gracefulShutdown(signal: string): Promise<void> {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+
+  console.log(`[Server] Received ${signal}. Closing HTTP server before disconnecting PostgreSQL...`);
+
+  const activeServer = globalServerState.__mskHttpServer;
+  try {
+    if (activeServer && activeServer.listening) {
+      await new Promise<void>((resolve) => {
+        const timeout = setTimeout(() => {
+          (activeServer as any).closeAllConnections?.();
+          resolve();
+        }, 3000);
+
+        activeServer.close(() => {
+          clearTimeout(timeout);
+          resolve();
+        });
+        (activeServer as any).closeIdleConnections?.();
+      });
+      console.log('[Server] HTTP server stopped accepting new requests.');
+    }
+  } catch (err: any) {
+    console.warn('[Server] Error closing HTTP server:', err?.message || err);
+  } finally {
+    globalServerState.__mskHttpServer = null;
+    await disconnectDatabase();
+    console.log('[Server] Prisma disconnected cleanly.');
+    process.exit(0);
+  }
+}
+
+async function bootstrap(): Promise<void> {
+  if (globalServerState.__mskBootstrapped && globalServerState.__mskHttpServer?.listening) {
+    return;
+  }
+  globalServerState.__mskBootstrapped = true;
+
+  console.log(`[Database] Initializing PostgreSQL connection (${config.database.sanitizedUrl})`);
+
+  // Verify PostgreSQL connectivity before dependent operations run
+  const dbReady = await ensureDatabaseConnectedOnStartup(2);
+  if (dbReady) {
+    console.log('[Database] PostgreSQL connectivity verified.');
+    if (process.env.NODE_ENV === 'development' && process.env.ENABLE_AUTO_PROVISION === 'true') {
+      try {
+        await ensureDefaultAccounts();
+      } catch (err: any) {
+        console.warn('Initial account provisioning skipped:', err.message);
+      }
+    }
+  } else {
+    console.error('[Database] Initial PostgreSQL connectivity check failed. Starting API in degraded recovery mode.');
+  }
+
+  // Ensure any stale HTTP server reference from a previous hot evaluation is closed first
+  if (globalServerState.__mskHttpServer?.listening) {
+    await new Promise<void>((resolve) => globalServerState.__mskHttpServer!.close(() => resolve()));
+  }
+
+  const httpServer = app.listen(config.port, () => {
+    console.log(`🚀 MSK Logistics ERP Server running on http://localhost:${config.port}`);
     console.log(`📡 GST Integration: ${config.gst.isMock ? 'MOCK SANDBOX' : 'LIVE GSP'}`);
     console.log(`💬 WhatsApp Integration: ${config.whatsapp.isMock ? 'MOCK SANDBOX' : 'LIVE CLOUD API'}`);
+  });
+
+  globalServerState.__mskHttpServer = httpServer;
+
+  // Bind shutdown handlers once per process
+  process.removeAllListeners('SIGINT');
+  process.removeAllListeners('SIGTERM');
+  process.once('SIGINT', () => void gracefulShutdown('SIGINT'));
+  process.once('SIGTERM', () => void gracefulShutdown('SIGTERM'));
+  process.on('message', (msg: any) => {
+    if (msg === 'SHUTDOWN' || (msg && msg.type === 'SHUTDOWN')) {
+      void gracefulShutdown('IPC_SHUTDOWN');
+    }
+  });
+}
+
+if (!process.env.VERCEL) {
+  void prisma; // Ensure singleton initialization side effects run deterministically
+  bootstrap().catch(async (err) => {
+    console.error('[Server] Fatal bootstrap failure:', err);
+    await disconnectDatabase();
+    process.exit(1);
   });
 }

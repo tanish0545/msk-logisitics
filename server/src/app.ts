@@ -2,11 +2,17 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import { config } from './config/index.js';
-import apiRouter from './routes/api.js';
-
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { config } from './config/index.js';
+import {
+  verifyDatabaseConnection,
+  isDatabaseConnectionError,
+  getDatabaseConnectionErrorMessage,
+} from './prisma.js';
+import apiRouter from './routes/api.js';
+import { InvoiceController } from './controllers/invoiceController.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,9 +50,14 @@ app.use(
       // Allow requests with no origin (like mobile apps, curl, or same-origin server requests)
       if (!origin) return callback(null, true);
 
-      // Check if origin is allowed
+      // Check if origin is allowed (including the active local desktop server origin when Electron selects an alternate port)
+      const activeLocalOrigins = [
+        `http://localhost:${config.port}`,
+        `http://127.0.0.1:${config.port}`,
+      ];
       if (
         config.allowedOrigins.includes(origin) ||
+        activeLocalOrigins.includes(origin) ||
         origin.endsWith('.vercel.app') ||
         (!config.isProduction && (origin.includes('localhost') || origin.includes('127.0.0.1')))
       ) {
@@ -108,15 +119,33 @@ app.use(
   })
 );
 
-// Health Check Handler (Safe public endpoint for uptime monitors)
-const healthHandler = (_req: express.Request, res: express.Response) => {
-  res.json({
-    status: 'ONLINE',
+// Health Check Handler (Reports real PostgreSQL connectivity without exposing secrets)
+const healthHandler = async (_req: express.Request, res: express.Response) => {
+  const configured = Boolean(process.env.DATABASE_URL);
+  if (!configured) {
+    return res.json({
+      status: 'DEGRADED',
+      app: 'MSK Logistic Solution ERP',
+      timestamp: new Date().toISOString(),
+      gstMode: config.gst.isMock ? 'MOCK_SANDBOX' : 'LIVE_GSP',
+      whatsappMode: config.whatsapp.isMock ? 'MOCK_SANDBOX' : 'LIVE_META_CLOUD_API',
+      database: 'NEEDS_DATABASE_URL',
+      databaseConfigured: false,
+      databaseHealthy: false,
+      environment: config.environment,
+    });
+  }
+
+  const dbCheck = await verifyDatabaseConnection({ timeoutMs: 16000, maxCacheAgeMs: 15000 });
+  return res.json({
+    status: dbCheck.ok ? 'ONLINE' : 'DEGRADED',
     app: 'MSK Logistic Solution ERP',
     timestamp: new Date().toISOString(),
     gstMode: config.gst.isMock ? 'MOCK_SANDBOX' : 'LIVE_GSP',
     whatsappMode: config.whatsapp.isMock ? 'MOCK_SANDBOX' : 'LIVE_META_CLOUD_API',
-    database: process.env.DATABASE_URL ? 'CONFIGURED' : 'NEEDS_DATABASE_URL',
+    database: dbCheck.ok ? 'CONNECTED' : 'DISCONNECTED',
+    databaseConfigured: true,
+    databaseHealthy: dbCheck.ok,
     environment: config.environment,
   });
 };
@@ -124,13 +153,108 @@ const healthHandler = (_req: express.Request, res: express.Response) => {
 app.get('/api/health', healthHandler);
 app.get('/health', healthHandler);
 
-// API Routes mounted on both /api and / to handle Vercel rewrites seamlessly
+// Read-only live database connectivity verification endpoint (always runs fresh ping)
+app.get('/api/health/db', async (_req: express.Request, res: express.Response) => {
+  if (!process.env.DATABASE_URL) {
+    return res.status(503).json({
+      status: 'NOT_CONFIGURED',
+      database: 'NEEDS_DATABASE_URL',
+      databaseHealthy: false,
+      error: 'DATABASE_CONFIGURATION_REQUIRED',
+      message: 'Database connection string is not configured.',
+    });
+  }
+
+  const dbCheck = await verifyDatabaseConnection({ force: true, timeoutMs: 18000 });
+  if (dbCheck.ok) {
+    return res.json({
+      status: 'CONNECTED',
+      database: 'CONNECTED',
+      databaseHealthy: true,
+    });
+  }
+
+  return res.status(503).json({
+    status: 'UNREACHABLE',
+    database: 'DISCONNECTED',
+    databaseHealthy: false,
+    error: 'DATABASE_UNAVAILABLE',
+    message: getDatabaseConnectionErrorMessage(),
+  });
+});
+
+// Direct Public Bill PDF Opening (Scan QR -> Native Mobile PDF Viewer)
+// Exactly matches requirement: Scan QR -> Original Bill PDF opens directly in phone viewer
+app.get([
+  '/bills/:token',
+  '/bills/:token.pdf',
+  '/bill/:token',
+  '/bill/:token.pdf',
+  '/verify-bill/:token/pdf',
+  '/credit-notes/verify/:token',
+  '/invoices/verify/:token',
+  '/ht-bills/verify/:token',
+  '/empty-containers/verify/:token',
+], InvoiceController.streamDirectBillPdf);
+
+app.get('/verify-bill/:token', InvoiceController.verifyBill);
+
+// Authenticated & Public API routes mounted strictly on /api
 app.use('/api', apiRouter);
-app.use('/', apiRouter);
+
+// Resolve and serve static frontend SPA (client/dist) in development, production, and packaged Electron (app.asar)
+function getClientDistPath(): string | null {
+  const resourcesPath = process.env.RESOURCES_PATH || (process as any).resourcesPath || '';
+  const candidates = [
+    path.resolve(__dirname, '../../client/dist'),
+    path.resolve(__dirname, '../client/dist'),
+    path.resolve(process.cwd(), 'client/dist'),
+    path.resolve(resourcesPath, 'app.asar/client/dist'),
+    path.resolve(resourcesPath, 'app/client/dist'),
+    path.resolve(resourcesPath, 'client/dist'),
+  ];
+  for (const c of candidates) {
+    if (c && fs.existsSync(path.join(c, 'index.html'))) {
+      return c;
+    }
+  }
+  return null;
+}
+
+const clientDist = getClientDistPath();
+if (clientDist) {
+  console.log(`[Express] Serving static client SPA from: ${clientDist}`);
+  app.use(express.static(clientDist));
+
+  // SPA Fallback: serve index.html for non-API, non-static GET routes
+  app.get('*', (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/images') ||
+      req.path.startsWith('/assets') ||
+      req.path.startsWith('/bills') ||
+      req.path.startsWith('/bill') ||
+      req.path.startsWith('/verify-bill') ||
+      req.path.startsWith('/credit-notes/verify') ||
+      req.path.startsWith('/invoices/verify') ||
+      req.path.startsWith('/ht-bills/verify') ||
+      req.path.startsWith('/empty-containers/verify')
+    ) {
+      return next();
+    }
+    res.sendFile(path.join(clientDist, 'index.html'));
+  });
+}
 
 // Centralized Production Error Handling Middleware (prevents stack trace leaks)
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Unhandled server error:', err);
+  if (isDatabaseConnectionError(err)) {
+    return res.status(503).json({
+      error: getDatabaseConnectionErrorMessage(),
+      code: 'DATABASE_UNAVAILABLE',
+    });
+  }
   if (err.message && err.message.includes('CORS policy')) {
     return res.status(403).json({ error: err.message });
   }

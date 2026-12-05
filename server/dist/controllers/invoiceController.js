@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import prisma from '../prisma.js';
+import prisma, { handleDatabaseError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 import { CalculationService } from '../services/calculationService.js';
 import { PDFService } from '../services/pdfService.js';
@@ -7,6 +7,171 @@ import { EmailService } from '../services/emailService.js';
 import { SequenceService } from '../services/sequenceService.js';
 import { DocumentService } from '../services/documentService.js';
 import { invalidateDashboardCache } from './reportController.js';
+import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_EMAIL, MSK_WEBSITE, MSK_PHONE, MSK_TAN, } from '../constants/company.js';
+const STANDARD_HT_OPTIONS_NORMALIZED = new Set([
+    'EXPORT DOCKSTUFF H&T CHARGES',
+    'LOGISTICS SERVICE CHARGES',
+    'LASHING & CHOCKING',
+    'HAZ STICKER CHARGES',
+    'WOODEN PLYWOOD CHARGES',
+    'AIR CHARGES',
+    'FUMIGATION CHARGES',
+    'FORM 13 VGM CHARGES',
+    'ODC SURVEY REPORT CHARGES',
+    'PLUG IN CHARGES',
+    'HANDLING & LIFTING YARD CHARGES',
+]);
+function normalizeHtOptionKey(val) {
+    return String(val || '')
+        .trim()
+        .toUpperCase()
+        .replace(/[-–—]/g, ' ')
+        .replace(/\s+/g, ' ');
+}
+function formatDotDate(d) {
+    if (!d)
+        return '';
+    if (typeof d === 'string') {
+        const trimmed = d.trim();
+        const dmy = trimmed.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+        if (dmy) {
+            return `${dmy[1].padStart(2, '0')}.${dmy[2].padStart(2, '0')}.${dmy[3]}`;
+        }
+    }
+    const date = new Date(d);
+    if (isNaN(date.getTime()))
+        return '';
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const year = date.getFullYear();
+    return `${day}.${month}.${year}`;
+}
+function findClearanceMetaSpan(notes) {
+    const tag = '[CLEARANCE_META:';
+    const tagStart = notes.indexOf(tag);
+    if (tagStart < 0)
+        return null;
+    const jsonStart = tagStart + tag.length;
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    for (let i = jsonStart; i < notes.length; i++) {
+        const ch = notes[i];
+        if (esc) {
+            esc = false;
+            continue;
+        }
+        if (ch === '\\') {
+            esc = true;
+            continue;
+        }
+        if (ch === '"') {
+            inStr = !inStr;
+            continue;
+        }
+        if (!inStr) {
+            if (ch === '{')
+                depth++;
+            else if (ch === '}') {
+                depth--;
+                if (depth === 0) {
+                    const jsonEnd = i + 1;
+                    const fullEnd = notes[jsonEnd] === ']' ? jsonEnd + 1 : jsonEnd;
+                    return { tagStart, jsonStart, jsonEnd, fullEnd };
+                }
+            }
+        }
+    }
+    return null;
+}
+function stripClearanceMetaTag(notes) {
+    let out = String(notes || '');
+    while (true) {
+        const span = findClearanceMetaSpan(out);
+        if (!span)
+            break;
+        out = `${out.slice(0, span.tagStart)}${out.slice(span.fullEnd)}`;
+    }
+    return out.replace(/\n{2,}/g, '\n').trim();
+}
+// Helper to enrich invoice objects with structured metadata (CHA, Job Details, Shipping Bills)
+function enrichInvoiceWithMetadata(inv) {
+    if (!inv)
+        return inv;
+    const notes = inv.notes || '';
+    const chaMatch = notes.match(/\[CHA:(.+?)\]/);
+    if (chaMatch && chaMatch[1]) {
+        inv.chaName = chaMatch[1].trim();
+    }
+    const jobNoMatch = notes.match(/\[JOB_NO:(.+?)\]/);
+    if (jobNoMatch && jobNoMatch[1]) {
+        inv.jobNumber = jobNoMatch[1].trim();
+    }
+    const jobDateMatch = notes.match(/\[JOB_DATE:(.+?)\]/);
+    if (jobDateMatch && jobDateMatch[1]) {
+        inv.jobDate = jobDateMatch[1].trim();
+    }
+    const expMatch = notes.match(/\[EXPORTER_NAME:(.+?)\]/);
+    if (expMatch && expMatch[1]) {
+        inv.exporterName = expMatch[1].trim();
+    }
+    const subMatch = notes.match(/\[SUBTYPE:([A-Z_]+)\]/);
+    if (subMatch && subMatch[1]) {
+        inv.subtype = subMatch[1].trim();
+    }
+    const clrSpan = findClearanceMetaSpan(notes);
+    if (clrSpan) {
+        try {
+            inv.clearanceMeta = JSON.parse(notes.slice(clrSpan.jsonStart, clrSpan.jsonEnd));
+        }
+        catch { }
+    }
+    const sbMatch = notes.match(/\[SHIPPING_BILLS:(\[.*?\])\]/s);
+    if (sbMatch && sbMatch[1]) {
+        try {
+            inv.shippingBills = JSON.parse(sbMatch[1]);
+        }
+        catch { }
+    }
+    else if (inv.sbNumbers) {
+        const parts = String(inv.sbNumbers).split(',').map((p) => p.trim()).filter(Boolean);
+        inv.shippingBills = parts.map((part, idx) => {
+            const [num, dt] = part.split('/').map((s) => s.trim());
+            return {
+                id: `sb-${idx + 1}`,
+                sbNumber: num || part,
+                sbDate: dt || '',
+            };
+        });
+    }
+    const cMetaMatch = notes.match(/\[CONTAINER_META:(\[.*?\])\]/s);
+    if (cMetaMatch && cMetaMatch[1] && Array.isArray(inv.containers)) {
+        try {
+            const metaList = JSON.parse(cMetaMatch[1]);
+            if (Array.isArray(metaList)) {
+                inv.containers = inv.containers.map((c, idx) => {
+                    const matchedMeta = metaList.find((m) => m.containerNumber && c.containerNumber && m.containerNumber === c.containerNumber) ||
+                        metaList[idx];
+                    if (!matchedMeta)
+                        return c;
+                    return {
+                        ...c,
+                        workNumber: matchedMeta.workNumber || c.workNumber || '',
+                        emptyOutDate: matchedMeta.emptyOutDate || c.emptyOutDate || null,
+                        loadedGr: matchedMeta.loadedGr || c.loadedGr || '',
+                        stuffingRelatedDate: matchedMeta.stuffingRelatedDate || c.stuffingRelatedDate || null,
+                        logisticsService: matchedMeta.logisticsService || c.logisticsService || '',
+                        emptyInCfs: c.emptyInCfs || matchedMeta.emptyInCfs || inv.fromCfs || '',
+                        emptyOutSfs: c.emptyOutSfs || matchedMeta.emptyOutSfs || matchedMeta.emptyOutCfs || c.emptyOutCfs || inv.toCfs || '',
+                        emptyOutCfs: c.emptyOutSfs || matchedMeta.emptyOutSfs || matchedMeta.emptyOutCfs || c.emptyOutCfs || inv.toCfs || '',
+                    };
+                });
+            }
+        }
+        catch { }
+    }
+    return inv;
+}
 export class InvoiceController {
     static async getAll(req, res) {
         try {
@@ -119,24 +284,28 @@ export class InvoiceController {
                     include: {
                         party: { select: { id: true, legalName: true, gstin: true, mobile: true, email: true } },
                         exporter: { select: { id: true, name: true } },
-                        job: { select: { id: true, jobNumber: true, port: true } },
-                        containers: { select: { id: true, containerNumber: true, size: true, type: true } },
+                        job: { select: { id: true, jobNumber: true, port: true, createdAt: true } },
+                        containers: true,
+                        items: {
+                            orderBy: { srNo: 'asc' },
+                        },
                         _count: { select: { items: true, payments: true } },
                     },
                     orderBy,
                 }),
             ]);
+            const enrichedInvoices = invoices.map((inv) => enrichInvoiceWithMetadata(inv));
             res.setHeader('X-Total-Count', String(totalCount));
             if (paginate === 'true' || req.query.page) {
                 return res.json({
-                    invoices,
+                    invoices: enrichedInvoices,
                     totalCount,
                     page,
                     limit,
                     totalPages: Math.ceil(totalCount / limit) || 1,
                 });
             }
-            return res.json(invoices);
+            return res.json(enrichedInvoices);
         }
         catch (err) {
             return res.status(500).json({ error: err.message });
@@ -165,7 +334,7 @@ export class InvoiceController {
             });
             if (!invoice)
                 return res.status(404).json({ error: 'Invoice not found' });
-            return res.json(invoice);
+            return res.json(enrichInvoiceWithMetadata(invoice));
         }
         catch (err) {
             return res.status(500).json({ error: err.message });
@@ -173,10 +342,14 @@ export class InvoiceController {
     }
     static async getNextInvoiceNumber(req, res) {
         try {
-            const { billType = 'STANDARD', invoiceDate } = req.query;
+            const { billType = 'STANDARD', subtype, invoiceDate } = req.query;
             const settings = await prisma.companySettings.findUnique({ where: { id: 'default' } });
             const d = invoiceDate ? new Date(String(invoiceDate)) : new Date();
-            const nextNumber = await SequenceService.peekNextInvoiceNumber(String(billType), d, settings?.invoicePrefix);
+            const upperSub = String(subtype || '').toUpperCase();
+            const effectiveBillType = String(billType) === 'HT_BILL' && (upperSub === 'PROFORMO' || upperSub === 'PERFORMO')
+                ? 'PROFORMO'
+                : String(billType);
+            const nextNumber = await SequenceService.peekNextInvoiceNumber(effectiveBillType, d, settings?.invoicePrefix);
             return res.json({ nextInvoiceNumber: nextNumber });
         }
         catch (err) {
@@ -185,7 +358,17 @@ export class InvoiceController {
     }
     static async calculate(req, res) {
         try {
-            const { items = [], partyStateCode = '27', discountAmount = 0, currency = 'INR', customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, } = req.body;
+            const { billType = 'STANDARD', items = [], partyStateCode = '27', discountAmount = 0, currency = 'INR', advanceReceived = 0, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
+            if (billType === 'CLEARANCE_BILL') {
+                const clrCalc = await CalculationService.calculateClearanceTaxes(items, partyStateCode, Number(advanceReceived || 0), {
+                    customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
+                    customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
+                    customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
+                    customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
+                    forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
+                });
+                return res.json(clrCalc);
+            }
             const calculation = await CalculationService.calculateInvoiceTaxes(items, partyStateCode, Number(discountAmount || 0), currency, {
                 customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
                 customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
@@ -199,15 +382,103 @@ export class InvoiceController {
             return res.status(400).json({ error: err.message });
         }
     }
+    static buildContainerRecords(containers) {
+        return containers.map((c) => ({
+            id: crypto.randomUUID(),
+            containerId: c.containerId || null,
+            containerNumber: String(c.containerNumber || '').trim(),
+            size: c.size || '20 FT',
+            type: c.type || 'DRY',
+            cartingDate: c.cartingDate ? new Date(c.cartingDate) : null,
+            emptyGateInDate: c.emptyGateInDate ? new Date(c.emptyGateInDate) : null,
+            stuffingDate: c.stuffingDate ? new Date(c.stuffingDate) : null,
+            lddOutDate: c.lddOutDate ? new Date(c.lddOutDate) : null,
+            emptyGroundDays: Number(c.emptyGroundDays || c.emptyGroundRentDays || 0),
+            daysAfterCarting: Number(c.daysAfterCarting || 0),
+            loadedGroundDays: Number(c.loadedGroundDays || 0),
+            htCharges: Number(c.htCharges || 0),
+            logisticsCharges: Number(c.logisticsCharges || 0),
+            emptyTransportCharges: Number(c.emptyTransportCharges || 0),
+            emptyInCfs: c.emptyInCfs ? String(c.emptyInCfs).trim() : (c.fromCfs ? String(c.fromCfs).trim() : null),
+            emptyOutSfs: c.emptyOutSfs
+                ? String(c.emptyOutSfs).trim()
+                : (c.emptyOutCfs ? String(c.emptyOutCfs).trim() : (c.toCfs ? String(c.toCfs).trim() : null)),
+        }));
+    }
+    static buildItemRecords(items, taxCalc, options) {
+        const uppercaseDescriptions = options?.uppercaseDescriptions === true;
+        const defaultHsn = options?.defaultHsn !== undefined ? options.defaultHsn : '996719';
+        const clearanceLines = Array.isArray(taxCalc?.lineResults) ? taxCalc.lineResults : null;
+        return items.map((item, idx) => {
+            const clrLine = clearanceLines?.[idx];
+            const lineQty = Number(item.quantity ?? 1);
+            const lineRate = Number(item.rate || 0);
+            const lineAmt = clrLine ? clrLine.amountInr : (lineQty * lineRate);
+            const lineDisc = Number(item.discount || 0);
+            const lineTaxable = clrLine ? clrLine.taxableValue : Math.max(0, lineAmt - lineDisc);
+            const cgstRateLine = clrLine ? clrLine.cgstRate : taxCalc.cgstRate;
+            const sgstRateLine = clrLine ? clrLine.sgstRate : taxCalc.sgstRate;
+            const igstRateLine = clrLine ? clrLine.igstRate : taxCalc.igstRate;
+            const cgstAmt = clrLine ? clrLine.cgstAmount : (taxCalc.isInterState ? 0 : Math.round(lineTaxable * (taxCalc.cgstRate / 100) * 100) / 100);
+            const sgstAmt = clrLine ? clrLine.sgstAmount : (taxCalc.isInterState ? 0 : Math.round(lineTaxable * (taxCalc.sgstRate / 100) * 100) / 100);
+            const igstAmt = clrLine ? clrLine.igstAmount : (taxCalc.isInterState ? Math.round(lineTaxable * (taxCalc.igstRate / 100) * 100) / 100 : 0);
+            const totalAmt = clrLine ? clrLine.totalInr : (lineTaxable + cgstAmt + sgstAmt + igstAmt);
+            const rawDesc = String(item.description || '').trim();
+            const rawHsn = item.hsnSacCode !== undefined && item.hsnSacCode !== null ? String(item.hsnSacCode).trim() : '';
+            const isStdHtPreset = uppercaseDescriptions && STANDARD_HT_OPTIONS_NORMALIZED.has(normalizeHtOptionKey(rawDesc));
+            const finalDesc = isStdHtPreset && normalizeHtOptionKey(rawDesc) === 'PLUG IN CHARGES'
+                ? 'PLUG IN CHARGES'
+                : (uppercaseDescriptions ? rawDesc.toUpperCase() : rawDesc);
+            return {
+                id: crypto.randomUUID(),
+                containerId: item.containerId || null,
+                containerNumber: item.containerNumber || null,
+                containerSize: item.containerSize || null,
+                chargeMasterId: item.chargeMasterId || null,
+                srNo: idx + 1,
+                description: finalDesc,
+                hsnSacCode: rawHsn || (isStdHtPreset ? '999799' : defaultHsn),
+                quantity: lineQty,
+                unit: item.unit || 'PER_CONTAINER',
+                rate: lineRate,
+                amount: lineAmt,
+                discount: lineDisc,
+                taxableValue: lineTaxable,
+                cgstRate: cgstRateLine,
+                cgstAmount: cgstAmt,
+                sgstRate: sgstRateLine,
+                sgstAmount: sgstAmt,
+                igstRate: igstRateLine,
+                igstAmount: igstAmt,
+                totalAmount: totalAmt,
+            };
+        });
+    }
     static async create(req, res) {
         try {
-            const { invoiceNumber: customInvoiceNumber, billType = 'STANDARD', idempotencyKey: bodyIdempotencyKey, originalInvoiceId, originalInvoiceNumber, originalInvoiceDate, reasonForCredit, verificationToken, vesselVoyage, mblHbl, portOfLoading, portOfDischarge, fromCfs, toCfs, invoiceDate, dueDate, partyId, exporterId, jobId, sbNumbers, consigneeName, consigneeAddress, currency = 'INR', items = [], containers = [], discountAmount = 0, notes, terms, status = 'DRAFT', templateId = 'format-1', customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, } = req.body;
-            // 1. Concurrency & Retry Idempotency: Prevent duplicate submissions
+            const { billType = 'STANDARD', subtype, idempotencyKey: bodyIdempotencyKey, originalInvoiceId, originalInvoiceNumber, originalInvoiceDate, reasonForCredit, verificationToken, vesselVoyage, mblHbl, portOfLoading, portOfDischarge, fromCfs, toCfs, invoiceDate, dueDate, partyId, exporterId, exporterName, chaName, jobId, jobNumber, jobDate, shippingBills, sbNumbers, consigneeName, consigneeAddress, currency = 'INR', items = [], containers = [], discountAmount = 0, notes, terms, status = 'DRAFT', templateId = 'format-1', customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
+            // 1. Concurrency & Retry Idempotency + Master Validation in parallel
             const rawKey = req.headers['idempotency-key'] || bodyIdempotencyKey;
             const idempotencyKey = typeof rawKey === 'string' && rawKey.trim().length > 0 ? rawKey.trim() : null;
-            if (idempotencyKey) {
+            let effectivePartyId = partyId;
+            const [idempotentMatch, preloadedParty, settings, exporterExists, jobRecord] = await Promise.all([
+                idempotencyKey
+                    ? prisma.invoice.findUnique({ where: { idempotencyKey }, select: { id: true } })
+                    : Promise.resolve(null),
+                effectivePartyId
+                    ? prisma.party.findUnique({ where: { id: effectivePartyId } })
+                    : Promise.resolve(null),
+                prisma.companySettings.findUnique({ where: { id: 'default' } }),
+                exporterId
+                    ? prisma.exporter.findUnique({ where: { id: exporterId }, select: { id: true } })
+                    : Promise.resolve(true),
+                jobId
+                    ? prisma.job.findUnique({ where: { id: jobId }, select: { id: true, jobNumber: true } })
+                    : Promise.resolve(null),
+            ]);
+            if (idempotentMatch) {
                 const existingInvoice = await prisma.invoice.findUnique({
-                    where: { idempotencyKey },
+                    where: { id: idempotentMatch.id },
                     include: {
                         party: { select: { id: true, legalName: true, gstin: true } },
                         job: { select: { id: true, jobNumber: true } },
@@ -218,182 +489,319 @@ export class InvoiceController {
                 });
                 if (existingInvoice) {
                     res.setHeader('Idempotent-Replay', 'true');
-                    return res.status(200).json(existingInvoice);
+                    return res.status(200).json(enrichInvoiceWithMetadata(existingInvoice));
                 }
             }
-            if (!partyId) {
-                return res.status(400).json({ error: 'Party is required to create an invoice' });
+            let party = preloadedParty;
+            if (!party && (req.body.billToName || req.body.customerName)) {
+                const candidateName = String(req.body.billToName || req.body.customerName).trim();
+                if (candidateName) {
+                    let matchedParty = await prisma.party.findFirst({
+                        where: {
+                            OR: [
+                                { legalName: { equals: candidateName, mode: 'insensitive' } },
+                                { tradeName: { equals: candidateName, mode: 'insensitive' } },
+                                ...(req.body.billToGstin && req.body.billToGstin !== 'URP' ? [{ gstin: req.body.billToGstin.trim().toUpperCase() }] : []),
+                            ],
+                        },
+                    });
+                    if (!matchedParty) {
+                        const cleanGstin = (req.body.billToGstin && req.body.billToGstin.trim().toUpperCase()) || `URP${Date.now().toString().slice(-10)}`;
+                        matchedParty = await prisma.party.create({
+                            data: {
+                                legalName: candidateName,
+                                tradeName: candidateName,
+                                gstin: cleanGstin,
+                                registeredAddress: req.body.billToAddress || 'Navi Mumbai',
+                                billingAddress: req.body.billToAddress || 'Navi Mumbai',
+                                shippingAddress: req.body.billToAddress || 'Navi Mumbai',
+                                state: req.body.billToState || 'Maharashtra',
+                                stateCode: req.body.billToStateCode || '27',
+                                city: 'Navi Mumbai',
+                                pincode: '400614',
+                                email: req.body.billToEmail ? String(req.body.billToEmail).trim() : null,
+                            },
+                        });
+                    }
+                    party = matchedParty;
+                    effectivePartyId = matchedParty.id;
+                }
             }
-            const party = await prisma.party.findUnique({ where: { id: partyId } });
-            if (!party) {
-                return res.status(404).json({ error: 'Party not found' });
+            if (!effectivePartyId || !party) {
+                return res.status(partyId ? 404 : 400).json({
+                    error: partyId ? 'Party not found' : 'Party is required to create an invoice',
+                });
             }
-            const settings = await prisma.companySettings.findUnique({ where: { id: 'default' } });
+            if (exporterId && !exporterExists) {
+                return res.status(400).json({ error: 'Selected exporter record was not found. Please reselect an exporter.' });
+            }
+            if (jobId && !jobRecord) {
+                return res.status(400).json({ error: 'Selected job record was not found. Please reselect a valid job.' });
+            }
             // Generate persistent secure verification token for QR code
             const token = verificationToken || crypto.randomBytes(16).toString('hex');
-            // Calculate totals and taxes with custom GST options if specified
-            const taxCalc = await CalculationService.calculateInvoiceTaxes(items, party.stateCode, discountAmount, currency, {
-                customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
-                customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
-                customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
-                customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
-                forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
-            });
+            // Calculate totals and taxes using Clearance engine or standard engine
+            const isClearanceCreate = billType === 'CLEARANCE_BILL';
+            const advanceReceivedVal = Number(clearanceMeta?.advanceReceived ?? req.body.advanceReceived ?? 0) || 0;
+            const taxCalc = isClearanceCreate
+                ? await CalculationService.calculateClearanceTaxes(items, req.body.billToStateCode || party.stateCode || '27', advanceReceivedVal, {
+                    customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
+                    customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
+                    customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
+                    customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
+                    forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
+                    manualRoundOff: clearanceMeta?.manualRoundOff !== undefined ? Number(clearanceMeta.manualRoundOff) : undefined,
+                })
+                : await CalculationService.calculateInvoiceTaxes(items, party.stateCode, discountAmount, currency, {
+                    customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
+                    customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
+                    customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
+                    customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
+                    forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
+                });
             // Persist template selection cleanly in notes metadata
             const cleanTemplate = ['format-1', 'format-2', 'format-3', 'format-4', 'format-5'].includes(templateId)
                 ? templateId
                 : 'format-1';
-            const notesWithTemplate = notes
+            let notesWithTemplate = notes
                 ? (notes.includes('[TEMPLATE:') ? notes.replace(/\[TEMPLATE:format-[1-5]\]/, `[TEMPLATE:${cleanTemplate}]`) : `${notes}\n[TEMPLATE:${cleanTemplate}]`)
                 : `[TEMPLATE:${cleanTemplate}]`;
-            const invDate = invoiceDate ? new Date(invoiceDate) : new Date();
-            // Execute atomic transaction for sequence generation, invoice creation, containers, items, and credit-note balance update
-            const invoice = await prisma.$transaction(async (tx) => {
-                let invoiceNumber = customInvoiceNumber ? String(customInvoiceNumber).trim() : '';
-                // Concurrency-safe atomic sequence generation
-                if (!invoiceNumber) {
-                    invoiceNumber = await SequenceService.getNextInvoiceNumber(tx, billType, invDate, settings?.invoicePrefix);
+            const upperSubCreate = String(subtype || '').toUpperCase();
+            const cleanSubtype = upperSubCreate === 'PROFORMO' || upperSubCreate === 'PERFORMO'
+                ? 'PROFORMO'
+                : (upperSubCreate === 'HT_BILL' ? 'HT_BILL' : null);
+            if (cleanSubtype) {
+                notesWithTemplate = notesWithTemplate.includes('[SUBTYPE:')
+                    ? notesWithTemplate.replace(/\[SUBTYPE:[A-Z_]+\]/, `[SUBTYPE:${cleanSubtype}]`)
+                    : `${notesWithTemplate}\n[SUBTYPE:${cleanSubtype}]`;
+            }
+            if (Array.isArray(shippingBills) && shippingBills.length > 10) {
+                return res.status(400).json({ error: 'Maximum 10 shipping bill entries are allowed per invoice.' });
+            }
+            let effectiveSbNumbers = sbNumbers;
+            if (Array.isArray(shippingBills) && shippingBills.length > 0) {
+                const formattedSbs = shippingBills
+                    .filter((s) => s && s.sbNumber && String(s.sbNumber).trim().length > 0)
+                    .map((s) => {
+                    const num = String(s.sbNumber).trim();
+                    const dt = formatDotDate(s.sbDate);
+                    return dt ? `${num} / ${dt}` : num;
+                })
+                    .join(', ');
+                if (formattedSbs) {
+                    effectiveSbNumbers = formattedSbs;
                 }
-                else {
-                    // If custom invoice number supplied, ensure uniqueness
-                    const existing = await tx.invoice.findUnique({
-                        where: { invoiceNumber },
-                        select: { id: true },
-                    });
-                    if (existing) {
-                        throw new Error(`Invoice number "${invoiceNumber}" is already in use.`);
-                    }
-                }
-                // Prepare container records
-                const containerRecords = containers.map((c) => ({
-                    containerId: c.containerId || null,
-                    containerNumber: c.containerNumber,
-                    size: c.size || '20 FT',
-                    type: c.type || 'DRY',
-                    cartingDate: c.cartingDate ? new Date(c.cartingDate) : null,
-                    emptyGateInDate: c.emptyGateInDate ? new Date(c.emptyGateInDate) : null,
-                    stuffingDate: c.stuffingDate ? new Date(c.stuffingDate) : null,
-                    lddOutDate: c.lddOutDate ? new Date(c.lddOutDate) : null,
-                    emptyGroundDays: Number(c.emptyGroundDays || c.emptyGroundRentDays || 0),
-                    daysAfterCarting: Number(c.daysAfterCarting || 0),
-                    loadedGroundDays: Number(c.loadedGroundDays || 0),
-                    htCharges: Number(c.htCharges || 0),
-                    logisticsCharges: Number(c.logisticsCharges || 0),
-                    emptyTransportCharges: Number(c.emptyTransportCharges || 0),
+                notesWithTemplate += `\n[SHIPPING_BILLS:${JSON.stringify(shippingBills)}]`;
+            }
+            if (chaName)
+                notesWithTemplate += `\n[CHA:${String(chaName).trim()}]`;
+            if (jobNumber)
+                notesWithTemplate += `\n[JOB_NO:${String(jobNumber).trim()}]`;
+            if (jobDate)
+                notesWithTemplate += `\n[JOB_DATE:${String(jobDate).trim()}]`;
+            if (exporterName)
+                notesWithTemplate += `\n[EXPORTER_NAME:${String(exporterName).trim()}]`;
+            if (isClearanceCreate && clearanceMeta && typeof clearanceMeta === 'object') {
+                const enrichedClearanceMeta = {
+                    ...clearanceMeta,
+                    subtotalBeforeTax: taxCalc.subtotal,
+                    taxableAmount: taxCalc.taxableAmount,
+                    nonGstTotal: taxCalc.nonGstTotal,
+                    cgstAmount: taxCalc.cgstAmount,
+                    sgstAmount: taxCalc.sgstAmount,
+                    igstAmount: taxCalc.igstAmount,
+                    totalGst: taxCalc.totalGst,
+                    totalInvoiceValue: taxCalc.grandTotal,
+                    advanceReceived: taxCalc.advanceReceived,
+                    roundOff: taxCalc.roundOff,
+                    netPayable: taxCalc.netPayable,
+                    reverseChargeTax: taxCalc.reverseChargeTax,
+                    lineDetails: taxCalc.lineResults,
+                };
+                notesWithTemplate += `\n[CLEARANCE_META:${JSON.stringify(enrichedClearanceMeta)}]`;
+            }
+            if (Array.isArray(containers) && containers.length > 0) {
+                const containerMeta = containers.map((c) => ({
+                    containerNumber: String(c.containerNumber || '').trim().toUpperCase(),
+                    workNumber: c.workNumber || '',
+                    emptyOutDate: c.emptyOutDate || null,
+                    loadedGr: c.loadedGr || '',
+                    stuffingRelatedDate: c.stuffingRelatedDate || null,
+                    logisticsService: c.logisticsService || '',
+                    emptyInCfs: c.emptyInCfs || c.fromCfs || '',
+                    emptyOutSfs: c.emptyOutSfs || c.emptyOutCfs || c.toCfs || '',
+                    emptyOutCfs: c.emptyOutSfs || c.emptyOutCfs || c.toCfs || '',
                 }));
-                // Prepare item records
-                let sr = 1;
-                const itemRecords = items.map((item) => {
-                    const lineQty = Number(item.quantity || 1);
-                    const lineRate = Number(item.rate || 0);
-                    const lineAmt = lineQty * lineRate;
-                    const lineDisc = Number(item.discount || 0);
-                    const lineTaxable = Math.max(0, lineAmt - lineDisc);
-                    const cgstAmt = taxCalc.isInterState ? 0 : Math.round(lineTaxable * (taxCalc.cgstRate / 100) * 100) / 100;
-                    const sgstAmt = taxCalc.isInterState ? 0 : Math.round(lineTaxable * (taxCalc.sgstRate / 100) * 100) / 100;
-                    const igstAmt = taxCalc.isInterState ? Math.round(lineTaxable * (taxCalc.igstRate / 100) * 100) / 100 : 0;
-                    const totalAmt = lineTaxable + cgstAmt + sgstAmt + igstAmt;
-                    return {
-                        containerId: item.containerId || null,
-                        containerNumber: item.containerNumber || null,
-                        containerSize: item.containerSize || null,
-                        chargeMasterId: item.chargeMasterId || null,
-                        srNo: sr++,
-                        description: item.description,
-                        hsnSacCode: item.hsnSacCode || '996719',
-                        quantity: lineQty,
-                        unit: item.unit || 'PER_CONTAINER',
-                        rate: lineRate,
-                        amount: lineAmt,
-                        discount: lineDisc,
-                        taxableValue: lineTaxable,
-                        cgstRate: taxCalc.cgstRate,
-                        cgstAmount: cgstAmt,
-                        sgstRate: taxCalc.sgstRate,
-                        sgstAmount: sgstAmt,
-                        igstRate: taxCalc.igstRate,
-                        igstAmount: igstAmt,
-                        totalAmount: totalAmt,
-                    };
-                });
-                // Atomic create
-                const newInv = await tx.invoice.create({
-                    data: {
-                        idempotencyKey,
-                        invoiceNumber,
-                        billType,
-                        originalInvoiceId: originalInvoiceId || null,
-                        originalInvoiceNumber: originalInvoiceNumber || null,
-                        originalInvoiceDate: originalInvoiceDate ? new Date(originalInvoiceDate) : null,
-                        reasonForCredit: reasonForCredit || null,
-                        verificationToken: token,
-                        vesselVoyage: vesselVoyage || null,
-                        mblHbl: mblHbl || null,
-                        portOfLoading: portOfLoading || null,
-                        portOfDischarge: portOfDischarge || null,
-                        fromCfs: fromCfs || null,
-                        toCfs: toCfs || null,
-                        invoiceDate: invDate,
-                        dueDate: dueDate ? new Date(dueDate) : null,
-                        partyId,
-                        exporterId: exporterId || null,
-                        jobId: jobId || null,
-                        status,
-                        currency: currency || 'INR',
-                        billToName: party.legalName,
-                        billToGstin: party.gstin,
-                        billToAddress: party.billingAddress || party.registeredAddress || 'Maharashtra, India',
-                        billToState: party.state,
-                        billToStateCode: party.stateCode,
-                        consigneeName,
-                        consigneeAddress,
-                        sbNumbers,
-                        subtotal: taxCalc.subtotal,
-                        discountAmount: taxCalc.discountAmount,
-                        taxableAmount: taxCalc.taxableAmount,
-                        isInterState: taxCalc.isInterState,
-                        cgstRate: taxCalc.cgstRate,
-                        cgstAmount: taxCalc.cgstAmount,
-                        sgstRate: taxCalc.sgstRate,
-                        sgstAmount: taxCalc.sgstAmount,
-                        igstRate: taxCalc.igstRate,
-                        igstAmount: taxCalc.igstAmount,
-                        totalGst: taxCalc.totalGst,
-                        roundOff: taxCalc.roundOff,
-                        grandTotal: taxCalc.grandTotal,
-                        amountInWords: taxCalc.amountInWords,
-                        paidAmount: 0,
-                        balanceAmount: taxCalc.grandTotal,
-                        terms: terms || settings?.termsAndConditions,
-                        notes: notesWithTemplate || settings?.invoiceNotes,
-                        finalizedAt: status === 'FINALIZED' ? new Date() : null,
-                        finalizedBy: status === 'FINALIZED' ? req.user?.name : null,
-                        containers: containerRecords.length > 0 ? { create: containerRecords } : undefined,
-                        items: itemRecords.length > 0 ? { create: itemRecords } : undefined,
-                    },
-                    include: {
-                        party: { select: { id: true, legalName: true, gstin: true } },
-                        job: { select: { id: true, jobNumber: true } },
-                        containers: true,
-                        items: { orderBy: { srNo: 'asc' } },
-                    },
-                });
-                // Atomic credit note adjustment on original invoice
-                if (originalInvoiceId && billType === 'CREDIT_NOTE') {
-                    const origInv = await tx.invoice.findUnique({ where: { id: originalInvoiceId } });
-                    if (origInv) {
-                        const adjustedBalance = Math.max(0, origInv.balanceAmount - taxCalc.grandTotal);
-                        await tx.invoice.update({
-                            where: { id: originalInvoiceId },
-                            data: { balanceAmount: adjustedBalance },
-                        });
-                    }
+                const hasAnyMeta = containerMeta.some((m) => m.workNumber || m.emptyOutDate || m.loadedGr || m.stuffingRelatedDate || m.logisticsService || m.emptyInCfs || m.emptyOutSfs || m.emptyOutCfs);
+                if (hasAnyMeta) {
+                    notesWithTemplate += `\n[CONTAINER_META:${JSON.stringify(containerMeta)}]`;
                 }
-                return newInv;
-            }, {
-                maxWait: 10000,
-                timeout: 20000,
+            }
+            const invDate = invoiceDate ? new Date(invoiceDate) : new Date();
+            let requestedInvoiceNumber = (req.body.customInvoiceNumber || req.body.invoiceNumber ? String(req.body.customInvoiceNumber || req.body.invoiceNumber).trim() : '') || undefined;
+            const seqBillType = (billType === 'HT_BILL' && cleanSubtype === 'PROFORMO') ? 'PROFORMO' : billType;
+            // Pre-build container & line-item batch payloads outside the database transaction
+            const containerRecords = InvoiceController.buildContainerRecords(Array.isArray(containers) ? containers : []);
+            const itemRecords = InvoiceController.buildItemRecords(Array.isArray(items) ? items : [], taxCalc, {
+                uppercaseDescriptions: billType === 'HT_BILL' && cleanSubtype !== 'PROFORMO',
+                defaultHsn: billType === 'HT_BILL' ? '' : '996719',
             });
+            // Execute atomic transaction with bounded retry ONLY for invoiceNumber collisions (P2002)
+            const maxAttempts = 5;
+            let attempt = 0;
+            let invoice = null;
+            while (attempt < maxAttempts) {
+                attempt++;
+                try {
+                    invoice = await prisma.$transaction(async (tx) => {
+                        let invoiceNumber = requestedInvoiceNumber ? String(requestedInvoiceNumber).trim() : '';
+                        // Check if a custom invoice number was requested
+                        if (invoiceNumber) {
+                            const existing = await tx.invoice.findUnique({
+                                where: { invoiceNumber },
+                                select: { id: true },
+                            });
+                            if (existing) {
+                                const isStandardFormat = SequenceService.isManagedInvoiceNumber(seqBillType, invoiceNumber, invDate, settings?.invoicePrefix);
+                                if (isStandardFormat) {
+                                    console.log(`[InvoiceController] Sequence number "${invoiceNumber}" already in use. Reallocating next available number...`);
+                                    invoiceNumber = await SequenceService.getNextInvoiceNumber(tx, seqBillType, invDate, settings?.invoicePrefix);
+                                }
+                                else {
+                                    throw new Error(`Invoice number "${invoiceNumber}" is already in use by another invoice.`);
+                                }
+                            }
+                            else {
+                                await SequenceService.synchronizeSequenceIfHigher(tx, seqBillType, invoiceNumber, invDate, settings?.invoicePrefix);
+                            }
+                        }
+                        else {
+                            invoiceNumber = await SequenceService.getNextInvoiceNumber(tx, seqBillType, invDate, settings?.invoicePrefix);
+                        }
+                        // Atomic create (children inserted via createMany below to avoid N+1 nested queries)
+                        const newInv = await tx.invoice.create({
+                            data: {
+                                idempotencyKey,
+                                invoiceNumber,
+                                billType,
+                                originalInvoiceId: originalInvoiceId || null,
+                                originalInvoiceNumber: originalInvoiceNumber || null,
+                                originalInvoiceDate: originalInvoiceDate ? new Date(originalInvoiceDate) : null,
+                                reasonForCredit: reasonForCredit || null,
+                                verificationToken: token,
+                                vesselVoyage: vesselVoyage || null,
+                                mblHbl: mblHbl || null,
+                                portOfLoading: portOfLoading || null,
+                                portOfDischarge: portOfDischarge || null,
+                                fromCfs: fromCfs || null,
+                                toCfs: toCfs || null,
+                                invoiceDate: invDate,
+                                dueDate: dueDate ? new Date(dueDate) : null,
+                                partyId: effectivePartyId,
+                                exporterId: exporterId || null,
+                                jobId: jobId || null,
+                                status,
+                                currency: currency || 'INR',
+                                billToName: req.body.billToName ? String(req.body.billToName).trim() : party.legalName,
+                                billToGstin: req.body.billToGstin ? String(req.body.billToGstin).trim().toUpperCase() : party.gstin,
+                                billToAddress: req.body.billToAddress !== undefined ? String(req.body.billToAddress).trim() : (party.billingAddress || party.registeredAddress || ''),
+                                billToState: req.body.billToState ? String(req.body.billToState).trim() : party.state,
+                                billToStateCode: req.body.billToStateCode ? String(req.body.billToStateCode).trim() : party.stateCode,
+                                consigneeName,
+                                consigneeAddress,
+                                sbNumbers: effectiveSbNumbers,
+                                subtotal: taxCalc.subtotal,
+                                discountAmount: taxCalc.discountAmount,
+                                taxableAmount: taxCalc.taxableAmount,
+                                isInterState: taxCalc.isInterState,
+                                cgstRate: taxCalc.cgstRate,
+                                cgstAmount: taxCalc.cgstAmount,
+                                sgstRate: taxCalc.sgstRate,
+                                sgstAmount: taxCalc.sgstAmount,
+                                igstRate: taxCalc.igstRate,
+                                igstAmount: taxCalc.igstAmount,
+                                totalGst: taxCalc.totalGst,
+                                roundOff: taxCalc.roundOff,
+                                grandTotal: taxCalc.grandTotal,
+                                amountInWords: taxCalc.amountInWords,
+                                paidAmount: isClearanceCreate ? (taxCalc.advanceReceived || 0) : 0,
+                                balanceAmount: isClearanceCreate ? Math.max(0, taxCalc.netPayable ?? taxCalc.grandTotal) : taxCalc.grandTotal,
+                                terms: terms || settings?.termsAndConditions,
+                                notes: notesWithTemplate || settings?.invoiceNotes,
+                                finalizedAt: status === 'FINALIZED' ? new Date() : null,
+                                finalizedBy: status === 'FINALIZED' ? req.user?.name : null,
+                            },
+                        });
+                        if (containerRecords.length > 0) {
+                            await tx.invoiceContainer.createMany({
+                                data: containerRecords.map((c) => ({ ...c, invoiceId: newInv.id })),
+                            });
+                        }
+                        if (itemRecords.length > 0) {
+                            await tx.invoiceItem.createMany({
+                                data: itemRecords.map((it) => ({ ...it, invoiceId: newInv.id })),
+                            });
+                        }
+                        // Atomic credit note adjustment on original invoice
+                        if (originalInvoiceId && billType === 'CREDIT_NOTE') {
+                            const origInv = await tx.invoice.findUnique({ where: { id: originalInvoiceId }, select: { id: true, balanceAmount: true } });
+                            if (origInv) {
+                                const adjustedBalance = Math.max(0, origInv.balanceAmount - taxCalc.grandTotal);
+                                await tx.invoice.update({
+                                    where: { id: originalInvoiceId },
+                                    data: { balanceAmount: adjustedBalance },
+                                });
+                            }
+                        }
+                        return newInv;
+                    }, {
+                        maxWait: 10000,
+                        timeout: 60000,
+                    });
+                    // Successfully committed transaction!
+                    break;
+                }
+                catch (txErr) {
+                    const target = Array.isArray(txErr.meta?.target)
+                        ? txErr.meta.target.join(',')
+                        : String(txErr.meta?.target || txErr.message || '');
+                    if (txErr.code === 'P2002' && idempotencyKey && target.includes('idempotencyKey')) {
+                        const replayed = await prisma.invoice.findUnique({
+                            where: { idempotencyKey },
+                            include: {
+                                party: { select: { id: true, legalName: true, gstin: true } },
+                                job: { select: { id: true, jobNumber: true } },
+                                containers: true,
+                                items: { orderBy: { srNo: 'asc' } },
+                                payments: { orderBy: { paymentDate: 'desc' } },
+                            },
+                        });
+                        if (replayed) {
+                            res.setHeader('Idempotent-Replay', 'true');
+                            return res.status(200).json(enrichInvoiceWithMetadata(replayed));
+                        }
+                    }
+                    const isInvoiceNumberCollision = (txErr.code === 'P2002' && target.includes('invoiceNumber')) ||
+                        (typeof txErr.message === 'string' &&
+                            (txErr.message.includes('Unique constraint failed on the fields: (`invoiceNumber`)') ||
+                                txErr.message.includes('Unique constraint failed on the fields: (invoiceNumber)')));
+                    if (isInvoiceNumberCollision && attempt < maxAttempts) {
+                        console.warn(`[InvoiceController] P2002 collision on invoiceNumber (attempt ${attempt}/${maxAttempts}). Retrying with fresh sequence...`);
+                        requestedInvoiceNumber = undefined;
+                        await new Promise((r) => setTimeout(r, 40 * attempt + Math.floor(Math.random() * 30)));
+                        continue;
+                    }
+                    throw txErr;
+                }
+            }
+            // Assemble complete response in memory using persisted header + pre-generated UUID child records (avoids 4-5s post-TX re-fetch)
+            invoice = {
+                ...invoice,
+                party: { id: party.id, legalName: party.legalName, gstin: party.gstin },
+                job: jobRecord || null,
+                containers: containerRecords.map((c) => ({ ...c, invoiceId: invoice.id })),
+                items: itemRecords.map((it) => ({ ...it, invoiceId: invoice.id })),
+            };
             // Background document archiving with checksum in durable storage
             setImmediate(async () => {
                 try {
@@ -414,11 +822,27 @@ export class InvoiceController {
                 req,
             });
             invalidateDashboardCache();
-            return res.status(201).json(invoice);
+            return res.status(201).json(enrichInvoiceWithMetadata(invoice));
         }
         catch (err) {
             console.error('Invoice create error:', err);
-            return res.status(500).json({ error: err.message });
+            if (handleDatabaseError(res, err))
+                return;
+            const isTimeoutError = err.code === 'P2028' ||
+                (typeof err.message === 'string' &&
+                    (err.message.includes('Transaction already closed') ||
+                        err.message.includes('expired transaction')));
+            if (isTimeoutError) {
+                return res.status(504).json({
+                    error: 'Database transaction timed out while saving the invoice. Please check the Invoices list to confirm whether it was saved, or click Save/Generate again to retry safely.',
+                });
+            }
+            const isUniqueError = err.code === 'P2002' ||
+                (typeof err.message === 'string' && err.message.includes('Unique constraint failed'));
+            const userFriendlyMessage = isUniqueError
+                ? 'Could not allocate a unique invoice number due to concurrent submissions. Please try again.'
+                : (err.message || 'Failed to create invoice. Please check the provided details and try again.');
+            return res.status(400).json({ error: userFriendlyMessage });
         }
     }
     static async update(req, res) {
@@ -434,7 +858,7 @@ export class InvoiceController {
             if (existing.status === 'FINALIZED' && req.user?.role !== 'ADMIN') {
                 return res.status(403).json({ error: 'Finalized invoices cannot be modified without Admin authorization.' });
             }
-            const { invoiceDate, dueDate, exporterId, jobId, sbNumbers, consigneeName, consigneeAddress, fromCfs, toCfs, vesselVoyage, mblHbl, portOfLoading, portOfDischarge, reasonForCredit, currency, items, containers, discountAmount, notes, terms, status, templateId, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, } = req.body;
+            const { invoiceDate, dueDate, exporterId, jobId, exporterName, jobNumber, jobDate, shippingBills, chaName, sbNumbers, subtype, billToName, billToAddress, billToGstin, billToState, billToStateCode, consigneeName, consigneeAddress, fromCfs, toCfs, vesselVoyage, mblHbl, portOfLoading, portOfDischarge, reasonForCredit, currency, items, containers, discountAmount, notes, terms, status, templateId, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
             const partyStateCode = existing.billToStateCode;
             const activeCurrency = currency !== undefined ? currency : (existing.currency || 'INR');
             let activeNotes = notes !== undefined ? notes : existing.notes;
@@ -449,12 +873,113 @@ export class InvoiceController {
                     activeNotes = `[TEMPLATE:${templateId}]`;
                 }
             }
+            if (shippingBills !== undefined) {
+                if (Array.isArray(shippingBills) && shippingBills.length > 10) {
+                    return res.status(400).json({ error: 'Maximum 10 shipping bill entries are allowed per invoice.' });
+                }
+                if (activeNotes) {
+                    activeNotes = activeNotes.replace(/\n?\[SHIPPING_BILLS:[^\]]*\]/g, '').trim();
+                }
+                if (Array.isArray(shippingBills) && shippingBills.length > 0) {
+                    activeNotes = activeNotes ? `${activeNotes}\n[SHIPPING_BILLS:${JSON.stringify(shippingBills)}]` : `[SHIPPING_BILLS:${JSON.stringify(shippingBills)}]`;
+                }
+            }
+            if (chaName !== undefined) {
+                if (activeNotes) {
+                    activeNotes = activeNotes.replace(/\n?\[CHA:[^\]]*\]/g, '').trim();
+                }
+                if (chaName && String(chaName).trim()) {
+                    activeNotes = activeNotes ? `${activeNotes}\n[CHA:${String(chaName).trim()}]` : `[CHA:${String(chaName).trim()}]`;
+                }
+            }
+            if (jobNumber !== undefined) {
+                if (activeNotes) {
+                    activeNotes = activeNotes.replace(/\n?\[JOB_NO:[^\]]*\]/g, '').trim();
+                }
+                if (jobNumber && String(jobNumber).trim()) {
+                    activeNotes = activeNotes ? `${activeNotes}\n[JOB_NO:${String(jobNumber).trim()}]` : `[JOB_NO:${String(jobNumber).trim()}]`;
+                }
+            }
+            if (jobDate !== undefined) {
+                if (activeNotes) {
+                    activeNotes = activeNotes.replace(/\n?\[JOB_DATE:[^\]]*\]/g, '').trim();
+                }
+                if (jobDate && String(jobDate).trim()) {
+                    activeNotes = activeNotes ? `${activeNotes}\n[JOB_DATE:${String(jobDate).trim()}]` : `[JOB_DATE:${String(jobDate).trim()}]`;
+                }
+            }
+            if (exporterName !== undefined) {
+                if (activeNotes) {
+                    activeNotes = activeNotes.replace(/\n?\[EXPORTER_NAME:[^\]]*\]/g, '').trim();
+                }
+                if (exporterName && String(exporterName).trim()) {
+                    activeNotes = activeNotes ? `${activeNotes}\n[EXPORTER_NAME:${String(exporterName).trim()}]` : `[EXPORTER_NAME:${String(exporterName).trim()}]`;
+                }
+            }
+            if (containers !== undefined) {
+                if (activeNotes) {
+                    activeNotes = activeNotes.replace(/\n?\[CONTAINER_META:\[.*?\]\]/gs, '').trim();
+                }
+                if (Array.isArray(containers) && containers.length > 0) {
+                    const containerMeta = containers.map((c) => ({
+                        containerNumber: String(c.containerNumber || '').trim().toUpperCase(),
+                        workNumber: c.workNumber || '',
+                        emptyOutDate: c.emptyOutDate || null,
+                        loadedGr: c.loadedGr || '',
+                        stuffingRelatedDate: c.stuffingRelatedDate || null,
+                        logisticsService: c.logisticsService || '',
+                        emptyInCfs: c.emptyInCfs || c.fromCfs || '',
+                        emptyOutSfs: c.emptyOutSfs || c.emptyOutCfs || c.toCfs || '',
+                        emptyOutCfs: c.emptyOutSfs || c.emptyOutCfs || c.toCfs || '',
+                    }));
+                    const hasAnyMeta = containerMeta.some((m) => m.workNumber || m.emptyOutDate || m.loadedGr || m.stuffingRelatedDate || m.logisticsService || m.emptyInCfs || m.emptyOutSfs || m.emptyOutCfs);
+                    if (hasAnyMeta) {
+                        activeNotes = activeNotes ? `${activeNotes}\n[CONTAINER_META:${JSON.stringify(containerMeta)}]` : `[CONTAINER_META:${JSON.stringify(containerMeta)}]`;
+                    }
+                }
+            }
+            if (subtype !== undefined) {
+                const upperSubCreate = String(subtype || '').toUpperCase();
+                const cleanSubtype = upperSubCreate === 'PROFORMO' || upperSubCreate === 'PERFORMO'
+                    ? 'PROFORMO'
+                    : (upperSubCreate === 'HT_BILL' ? 'HT_BILL' : null);
+                if (cleanSubtype) {
+                    if (activeNotes && activeNotes.includes('[SUBTYPE:')) {
+                        activeNotes = activeNotes.replace(/\[SUBTYPE:[A-Z_]+\]/, `[SUBTYPE:${cleanSubtype}]`);
+                    }
+                    else if (activeNotes) {
+                        activeNotes = `${activeNotes}\n[SUBTYPE:${cleanSubtype}]`;
+                    }
+                    else {
+                        activeNotes = `[SUBTYPE:${cleanSubtype}]`;
+                    }
+                }
+            }
+            let effectiveSbNumbers = sbNumbers !== undefined ? sbNumbers : existing.sbNumbers;
+            if (Array.isArray(shippingBills) && shippingBills.length > 0) {
+                const formattedSbs = shippingBills
+                    .filter((s) => s && s.sbNumber && String(s.sbNumber).trim().length > 0)
+                    .map((s) => {
+                    const num = String(s.sbNumber).trim();
+                    const dt = formatDotDate(s.sbDate);
+                    return dt ? `${num} / ${dt}` : num;
+                })
+                    .join(', ');
+                if (formattedSbs) {
+                    effectiveSbNumbers = formattedSbs;
+                }
+            }
             let updateData = {
                 invoiceDate: invoiceDate ? new Date(invoiceDate) : existing.invoiceDate,
                 dueDate: dueDate ? new Date(dueDate) : existing.dueDate,
                 exporterId: exporterId !== undefined ? exporterId : existing.exporterId,
                 jobId: jobId !== undefined ? jobId : existing.jobId,
-                sbNumbers: sbNumbers !== undefined ? sbNumbers : existing.sbNumbers,
+                billToName: billToName !== undefined ? billToName : existing.billToName,
+                billToAddress: billToAddress !== undefined ? billToAddress : existing.billToAddress,
+                billToGstin: billToGstin !== undefined ? billToGstin : existing.billToGstin,
+                billToState: billToState !== undefined ? billToState : existing.billToState,
+                billToStateCode: billToStateCode !== undefined ? billToStateCode : existing.billToStateCode,
+                sbNumbers: effectiveSbNumbers,
                 consigneeName: consigneeName !== undefined ? consigneeName : existing.consigneeName,
                 consigneeAddress: consigneeAddress !== undefined ? consigneeAddress : existing.consigneeAddress,
                 fromCfs: fromCfs !== undefined ? fromCfs : existing.fromCfs,
@@ -472,14 +997,28 @@ export class InvoiceController {
                 updateData.currency = currency;
             }
             let taxCalc = null;
+            const isClearanceUpd = existing.billType === 'CLEARANCE_BILL';
             if (items && Array.isArray(items)) {
-                taxCalc = await CalculationService.calculateInvoiceTaxes(items, partyStateCode, discountAmount !== undefined ? discountAmount : existing.discountAmount, activeCurrency, {
-                    customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
-                    customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
-                    customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
-                    customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
-                    forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
-                });
+                const advVal = Number(clearanceMeta?.advanceReceived ?? req.body.advanceReceived ?? 0) || 0;
+                taxCalc = isClearanceUpd
+                    ? await CalculationService.calculateClearanceTaxes(items, billToStateCode || partyStateCode, advVal, {
+                        customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
+                        customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
+                        customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
+                        customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
+                        forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
+                        manualRoundOff: clearanceMeta?.manualRoundOff !== undefined ? Number(clearanceMeta.manualRoundOff) : undefined,
+                    })
+                    : await CalculationService.calculateInvoiceTaxes(items, partyStateCode, discountAmount !== undefined ? discountAmount : existing.discountAmount, activeCurrency, {
+                        customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
+                        customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
+                        customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
+                        customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
+                        forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
+                    });
+                const updatedPaidAmt = isClearanceUpd
+                    ? (clearanceMeta?.advanceReceived !== undefined || req.body.advanceReceived !== undefined ? taxCalc.advanceReceived : existing.paidAmount)
+                    : existing.paidAmount;
                 updateData = {
                     ...updateData,
                     subtotal: taxCalc.subtotal,
@@ -495,84 +1034,83 @@ export class InvoiceController {
                     totalGst: taxCalc.totalGst,
                     roundOff: taxCalc.roundOff,
                     grandTotal: taxCalc.grandTotal,
+                    paidAmount: updatedPaidAmt,
                     amountInWords: taxCalc.amountInWords,
-                    balanceAmount: Math.max(0, taxCalc.grandTotal - existing.paidAmount),
+                    balanceAmount: isClearanceUpd
+                        ? Math.max(0, taxCalc.grandTotal - updatedPaidAmt)
+                        : Math.max(0, taxCalc.grandTotal - existing.paidAmount),
                 };
             }
-            // Atomically update invoice header, replace items and containers in a single transaction
-            const updated = await prisma.$transaction(async (tx) => {
-                if (items && Array.isArray(items) && taxCalc) {
+            if (isClearanceUpd && clearanceMeta && typeof clearanceMeta === 'object') {
+                const cleaned = stripClearanceMetaTag(updateData.notes || existing.notes || '');
+                const enrichedClearanceMeta = {
+                    ...clearanceMeta,
+                    ...(taxCalc
+                        ? {
+                            subtotalBeforeTax: taxCalc.subtotal,
+                            taxableAmount: taxCalc.taxableAmount,
+                            nonGstTotal: taxCalc.nonGstTotal,
+                            cgstAmount: taxCalc.cgstAmount,
+                            sgstAmount: taxCalc.sgstAmount,
+                            igstAmount: taxCalc.igstAmount,
+                            totalGst: taxCalc.totalGst,
+                            totalInvoiceValue: taxCalc.grandTotal,
+                            advanceReceived: taxCalc.advanceReceived,
+                            roundOff: taxCalc.roundOff,
+                            netPayable: taxCalc.netPayable,
+                            reverseChargeTax: taxCalc.reverseChargeTax,
+                            lineDetails: taxCalc.lineResults,
+                        }
+                        : {}),
+                };
+                updateData.notes = cleaned ? `${cleaned}\n[CLEARANCE_META:${JSON.stringify(enrichedClearanceMeta)}]` : `[CLEARANCE_META:${JSON.stringify(enrichedClearanceMeta)}]`;
+            }
+            const isRegularHtUpdate = existing.billType === 'HT_BILL' &&
+                !(activeNotes || '').includes('[SUBTYPE:PROFORMO]') &&
+                !(activeNotes || '').includes('[SUBTYPE:PERFORMO]') &&
+                subtype !== 'PROFORMO' &&
+                subtype !== 'PERFORMO';
+            // Pre-build child records outside transaction so update stays compact and fast
+            const itemRecords = (items && Array.isArray(items) && taxCalc)
+                ? InvoiceController.buildItemRecords(items, taxCalc, {
+                    uppercaseDescriptions: isRegularHtUpdate,
+                    defaultHsn: existing.billType === 'HT_BILL' ? '' : '996719',
+                })
+                : null;
+            const containerRecords = (containers && Array.isArray(containers))
+                ? InvoiceController.buildContainerRecords(containers)
+                : null;
+            // Atomically update invoice header, replace items and containers in a single batch transaction
+            const updatedHeader = await prisma.$transaction(async (tx) => {
+                if (itemRecords) {
                     await tx.invoiceItem.deleteMany({ where: { invoiceId: id } });
-                    let sr = 1;
-                    for (const item of items) {
-                        const lineQty = Number(item.quantity || 1);
-                        const lineRate = Number(item.rate || 0);
-                        const lineAmt = lineQty * lineRate;
-                        const lineDisc = Number(item.discount || 0);
-                        const lineTaxable = Math.max(0, lineAmt - lineDisc);
-                        const cgstAmt = taxCalc.isInterState ? 0 : Math.round(lineTaxable * (taxCalc.cgstRate / 100) * 100) / 100;
-                        const sgstAmt = taxCalc.isInterState ? 0 : Math.round(lineTaxable * (taxCalc.sgstRate / 100) * 100) / 100;
-                        const igstAmt = taxCalc.isInterState ? Math.round(lineTaxable * (taxCalc.igstRate / 100) * 100) / 100 : 0;
-                        const totalAmt = lineTaxable + cgstAmt + sgstAmt + igstAmt;
-                        await tx.invoiceItem.create({
-                            data: {
-                                invoiceId: id,
-                                containerId: item.containerId || null,
-                                chargeMasterId: item.chargeMasterId || null,
-                                srNo: sr++,
-                                description: item.description,
-                                hsnSacCode: item.hsnSacCode || '996719',
-                                quantity: lineQty,
-                                unit: item.unit || 'PER_CONTAINER',
-                                rate: lineRate,
-                                amount: lineAmt,
-                                discount: lineDisc,
-                                taxableValue: lineTaxable,
-                                cgstRate: taxCalc.cgstRate,
-                                cgstAmount: cgstAmt,
-                                sgstRate: taxCalc.sgstRate,
-                                sgstAmount: sgstAmt,
-                                igstRate: taxCalc.igstRate,
-                                igstAmount: igstAmt,
-                                totalAmount: totalAmt,
-                            },
+                    if (itemRecords.length > 0) {
+                        await tx.invoiceItem.createMany({
+                            data: itemRecords.map((it) => ({ ...it, invoiceId: id })),
                         });
                     }
                 }
-                // Update containers if provided
-                if (containers && Array.isArray(containers)) {
+                if (containerRecords) {
                     await tx.invoiceContainer.deleteMany({ where: { invoiceId: id } });
-                    for (const c of containers) {
-                        await tx.invoiceContainer.create({
-                            data: {
-                                invoiceId: id,
-                                containerId: c.containerId || null,
-                                containerNumber: c.containerNumber,
-                                size: c.size || '20 FT',
-                                type: c.type || 'DRY',
-                                cartingDate: c.cartingDate ? new Date(c.cartingDate) : null,
-                                emptyGateInDate: c.emptyGateInDate ? new Date(c.emptyGateInDate) : null,
-                                stuffingDate: c.stuffingDate ? new Date(c.stuffingDate) : null,
-                                lddOutDate: c.lddOutDate ? new Date(c.lddOutDate) : null,
-                                emptyGroundDays: Number(c.emptyGroundDays || c.emptyGroundRentDays || 0),
-                                daysAfterCarting: Number(c.daysAfterCarting || 0),
-                                loadedGroundDays: Number(c.loadedGroundDays || 0),
-                                htCharges: Number(c.htCharges || 0),
-                                logisticsCharges: Number(c.logisticsCharges || 0),
-                                emptyTransportCharges: Number(c.emptyTransportCharges || 0),
-                            },
+                    if (containerRecords.length > 0) {
+                        await tx.invoiceContainer.createMany({
+                            data: containerRecords.map((c) => ({ ...c, invoiceId: id })),
                         });
                     }
                 }
                 return tx.invoice.update({
                     where: { id },
                     data: updateData,
-                    include: { items: true, containers: true },
                 });
             }, {
                 maxWait: 10000,
-                timeout: 20000,
+                timeout: 60000,
             });
+            const updated = {
+                ...updatedHeader,
+                items: itemRecords ? itemRecords.map((it) => ({ ...it, invoiceId: id })) : existing.items,
+                containers: containerRecords ? containerRecords.map((c) => ({ ...c, invoiceId: id })) : existing.containers,
+            };
             // Background document re-archiving with checksum in durable storage
             setImmediate(async () => {
                 try {
@@ -593,9 +1131,20 @@ export class InvoiceController {
                 req,
             });
             invalidateDashboardCache();
-            return res.json(updated);
+            return res.json(enrichInvoiceWithMetadata(updated));
         }
         catch (err) {
+            if (handleDatabaseError(res, err))
+                return;
+            const isTimeoutError = err.code === 'P2028' ||
+                (typeof err.message === 'string' &&
+                    (err.message.includes('Transaction already closed') ||
+                        err.message.includes('expired transaction')));
+            if (isTimeoutError) {
+                return res.status(504).json({
+                    error: 'Database transaction timed out while updating the invoice. Please refresh and retry safely.',
+                });
+            }
             return res.status(500).json({ error: err.message });
         }
     }
@@ -625,7 +1174,7 @@ export class InvoiceController {
                 req,
             });
             invalidateDashboardCache();
-            return res.json(updated);
+            return res.json(enrichInvoiceWithMetadata(updated));
         }
         catch (err) {
             return res.status(500).json({ error: err.message });
@@ -654,7 +1203,7 @@ export class InvoiceController {
                 req,
             });
             invalidateDashboardCache();
-            return res.json(updated);
+            return res.json(enrichInvoiceWithMetadata(updated));
         }
         catch (err) {
             return res.status(500).json({ error: err.message });
@@ -702,32 +1251,25 @@ export class InvoiceController {
             const invoice = await prisma.invoice.findUnique({ where: { id } });
             if (!invoice)
                 return res.status(404).json({ error: 'Invoice not found' });
-            let pdfBuffer = null;
-            // Check persistent document storage first if no template override and not forcing regeneration
-            if (!forceRegenerate && !templateId) {
-                const cached = await DocumentService.getInvoiceDocument(id);
-                if (cached && cached.buffer) {
-                    pdfBuffer = cached.buffer;
-                }
+            // Always generate the authoritative, fresh invoice PDF to guarantee 100% single-source-of-truth
+            const pdfBuffer = await PDFService.generateInvoicePDF(id, undefined, {
+                templateId: templateId ? String(templateId) : undefined,
+            });
+            // Synchronize durable document store with latest generated buffer
+            try {
+                await DocumentService.saveInvoiceDocument(invoice.id, invoice.invoiceNumber, invoice.billType || 'STANDARD', pdfBuffer, { requestedBy: req.user?.id, templateId: templateId || 'default' });
             }
-            // Generate if not cached or regeneration explicitly requested
-            if (!pdfBuffer) {
-                pdfBuffer = await PDFService.generateInvoicePDF(id, undefined, {
-                    templateId: templateId ? String(templateId) : undefined,
-                });
-                // Store in durable document store with checksum
-                try {
-                    await DocumentService.saveInvoiceDocument(invoice.id, invoice.invoiceNumber, invoice.billType || 'STANDARD', pdfBuffer, { requestedBy: req.user?.id, templateId: templateId || 'default' });
-                }
-                catch (saveErr) {
-                    console.warn('[DocumentService] Caching PDF warning:', saveErr);
-                }
+            catch (saveErr) {
+                console.warn('[DocumentService] Caching PDF warning:', saveErr);
             }
             const filename = `Invoice_${invoice.invoiceNumber.replace(/[\/\\]/g, '_')}.pdf`;
             const isDownload = download === '1' || download === 'true';
             res.setHeader('Content-Type', 'application/pdf');
             res.setHeader('Content-Disposition', `${isDownload ? 'attachment' : 'inline'}; filename="${filename}"`);
             res.setHeader('Content-Length', pdfBuffer.length);
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
             return res.send(pdfBuffer);
         }
         catch (err) {
@@ -900,13 +1442,13 @@ export class InvoiceController {
                     name: settings?.companyName || 'MSK LOGISTIC SOLUTION',
                     gstin: settings?.gstin || '27AXWPK4562G1ZX',
                     pan: settings?.pan || 'AXWPK4562G',
-                    tan: settings?.tan || 'PNES72845D',
-                    address: settings?.address || 'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614.',
+                    tan: settings?.tan || MSK_TAN,
+                    address: MSK_REGISTERED_OFFICE_ADDRESS,
                     city: settings?.city || 'Navi Mumbai',
                     pincode: settings?.pincode || '400 614',
-                    phone: settings?.phone || '+91 8104592823',
-                    email: settings?.email || 'accounts@msklogisticsolution.com',
-                    website: settings?.website || 'www.msklogisticsolution.com',
+                    phone: settings?.phone || MSK_PHONE,
+                    email: settings?.email || MSK_EMAIL,
+                    website: settings?.website || MSK_WEBSITE,
                     bankName: settings?.bankName || 'ICICI Bank',
                     bankAccountName: settings?.bankAccountName || 'MSK LOGISTIC SOLUTION',
                     bankAccountNo: settings?.bankAccountNo || '574005000006',
@@ -964,24 +1506,20 @@ export class InvoiceController {
           </html>
         `);
             }
-            // Fast-path: Check durable document storage first for instant streaming (~10ms)
-            const cached = await DocumentService.getInvoiceDocument(invoice.id);
-            let pdfBuffer;
-            if (cached && cached.buffer) {
-                pdfBuffer = cached.buffer;
-            }
-            else {
-                // Generate the exact original PDF for this bill
-                pdfBuffer = await PDFService.generateInvoicePDF(invoice.id);
-                // Persist to document storage so subsequent scans open in ~10ms
-                DocumentService.saveInvoiceDocument(invoice.id, invoice.invoiceNumber, invoice.billType || 'STANDARD', pdfBuffer, { source: 'qr_verification' }).catch((e) => console.warn('[streamDirectBillPdf] caching warning:', e));
-            }
+            // Single Source of Truth: Always generate the exact authoritative PDF buffer for this bill
+            // This guarantees that scanning the QR code opens the 100% exact, latest invoice layout
+            const pdfBuffer = await PDFService.generateInvoicePDF(invoice.id);
+            // Asynchronously update durable document storage with the latest buffer
+            DocumentService.saveInvoiceDocument(invoice.id, invoice.invoiceNumber, invoice.billType || 'STANDARD', pdfBuffer, { source: 'qr_verification' }).catch((e) => console.warn('[streamDirectBillPdf] caching warning:', e));
             const safeInvoiceNumber = (invoice.invoiceNumber || 'MSK_Bill').replace(/[/\\?%*:|"<>]/g, '_');
             res.setHeader('Content-Type', 'application/pdf');
             // 'inline' disposition instructs mobile Safari / Chrome to open the PDF viewer directly
             res.setHeader('Content-Disposition', `inline; filename="${safeInvoiceNumber}.pdf"`);
             res.setHeader('Content-Length', pdfBuffer.length);
-            res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+            // Strict no-cache headers ensure Vercel Edge CDN and phone browsers never serve stale or obsolete PDFs
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
             res.setHeader('Accept-Ranges', 'bytes');
             return res.send(pdfBuffer);
         }
