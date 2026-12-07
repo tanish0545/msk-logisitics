@@ -277,6 +277,15 @@ export const api = {
     if (invoiceDate) params.append('invoiceDate', invoiceDate);
     return request<{ nextInvoiceNumber: string }>(`/invoices/next-number?${params.toString()}`);
   },
+  getInvoiceSuggestions: () => request<{
+    companyConfig: any;
+    shippingBills: Array<{ sbNumber: string; sbDate: string; jobNumber?: string; exporterId?: string; exporterName?: string; partyId?: string; partyName?: string; source: string }>;
+    chaNames: string[];
+    vessels: string[];
+    portsOfLoading: string[];
+    portsOfDischarge: string[];
+    shippingLines: string[];
+  }>('/invoices/suggestions'),
   getInvoices: (
     paramsOrStatus?: string | {
       status?: string;
@@ -511,7 +520,7 @@ export const api = {
   getDataEntryReferenceData: () => request<DataEntryReferenceData>('/data-entry/reference-data'),
   getDataEntryOperationalContext: () => request<OperationalContextData>('/data-entry/operational-context'),
   getDataEntryNextNumber: () => request<{ nextNumber: string }>('/data-entry/next-number'),
-  exportDataEntriesExcel: async (params: Record<string, string | number> = {}): Promise<void> => {
+  exportDataEntriesExcel: async (params: Record<string, string | number> = {}): Promise<{ filename: string; paginationMode: string; rowCount: number }> => {
     const token = localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token');
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
@@ -534,15 +543,19 @@ export const api = {
     }
 
     const blob = await res.blob();
+    const paginationMode = res.headers.get('X-Excel-Pagination') || 'ONE_PAGE_FIT';
+    const rowCount = Number(res.headers.get('X-Excel-Rows') || 0);
     const url = window.URL.createObjectURL(blob);
     const dateStr = new Date().toISOString().slice(0, 10);
+    const filename = `MSK_Operations_Report_${dateStr}.xlsx`;
     const a = document.createElement('a');
     a.href = url;
-    a.download = `MSK_Operations_Report_${dateStr}.xlsx`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
+    return { filename, paginationMode, rowCount };
   },
   exportDataEntriesOnePageExcel: async (sessionData: {
     partyName?: string;
@@ -550,7 +563,7 @@ export const api = {
     reportDate?: string;
     cartingRows: any[];
     stuffingRows: any[];
-  }): Promise<void> => {
+  }): Promise<{ filename: string; paginationMode: string; rowCount: number }> => {
     const token = localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token');
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -573,15 +586,19 @@ export const api = {
     }
 
     const blob = await res.blob();
+    const paginationMode = res.headers.get('X-Excel-Pagination') || 'ONE_PAGE_FIT';
+    const rowCount = Number(res.headers.get('X-Excel-Rows') || 0);
     const url = window.URL.createObjectURL(blob);
     const dateStr = new Date().toISOString().slice(0, 10);
+    const filename = `MSK_Operations_Report_${dateStr}.xlsx`;
     const a = document.createElement('a');
     a.href = url;
-    a.download = `MSK_Operations_Report_${dateStr}.xlsx`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
+    return { filename, paginationMode, rowCount };
   },
   createDataEntry: (data: any) =>
     request<{ success: boolean; message: string; record: DataEntryRecord }>('/data-entry', {

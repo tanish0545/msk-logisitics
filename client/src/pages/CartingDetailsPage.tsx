@@ -1,10 +1,10 @@
 import React from 'react';
-import { CartingDetailsSection } from '../components/carting/CartingDetailsSection';
+import { OperatorDataEntryWorkspace } from '../components/dataEntry/OperatorDataEntryWorkspace';
 
 export const CartingDetailsPage: React.FC = () => {
   return (
-    <div className="space-y-6">
-      <CartingDetailsSection />
+    <div className="space-y-4">
+      <OperatorDataEntryWorkspace />
     </div>
   );
 };

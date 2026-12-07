@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Version & Updater methods
   getVersion: () => ipcRenderer.invoke('updater:get-version'),
+  getUpdaterState: () => ipcRenderer.invoke('updater:get-state'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check-for-updates'),
   downloadUpdate: () => ipcRenderer.invoke('updater:download-update'),
   installUpdate: () => ipcRenderer.invoke('updater:install-update'),

@@ -316,15 +316,13 @@ interface Standard3ColumnHeaderOptions {
   documentTitle: string;
   headerBoxHeight?: number;
   bannerHeight?: number;
-  topLabel?: string;
-  bottomLabel?: string;
 }
 
 /**
  * Standardized 3-Column Header for all applicable MSK bill types:
  * - Left column: Enlarged MSK official logo + ISO 9001:2015 logo below it (aspect-ratio preserved)
  * - Centre column: MSK LOGISTIC SOLUTION, Registered address, GSTIN/PAN, Email/Website
- * - Right column: Scannable enlarged QR code in dedicated white quiet zone, top label "SCAN TO OPEN BILL", bottom "MSK ERP"
+ * - Right column: Enlarged scannable QR code ONLY (no captions/text around QR) in dedicated white quiet zone
  * - Clean vertical separators between all 3 columns
  * - Corporate deep navy (#0F294A) document title strip directly below header
  * Returns the new Y coordinate directly below the title strip.
@@ -480,8 +478,6 @@ function renderExportTaxInvoiceLayout(doc: any, invoice: any, settings: any, ver
     documentTitle: bannerTitle,
     headerBoxHeight: 104,
     bannerHeight: 20,
-    topLabel: 'SCAN TO OPEN BILL',
-    bottomLabel: 'MSK ERP',
   });
 
   // ==========================================
@@ -1211,15 +1207,38 @@ function renderCommonTaxInvoiceLayout(doc: any, invoice: any, settings: any, qrB
   const textDark = '#0f172a';
   const textMuted = '#475569';
 
-  // 1. STANDARDIZED 3-COLUMN HEADER + "TAX INVOICE" STRIP
-  let y = drawStandard3ColumnBillHeader(doc, {
-    y: 20,
-    leftX,
-    contentWidth,
-    settings,
-    qrBuffer,
-    documentTitle: settings?.invoiceTitle || 'TAX INVOICE',
-  });
+  // 1. APPROVED 2-PART TAX INVOICE HEADER (LEFT: MSK LOGO ONLY | RIGHT: "TAX INVOICE" HEADING ONLY, NO QR)
+  const headerTopY = 20;
+  doc.rect(leftX, headerTopY, contentWidth, 3).fill('#DC2626');
+  let y = headerTopY + 3;
+
+  const taxHeaderH = 68;
+  const logoColW = 225;
+  const headingColX = leftX + logoColW;
+  const headingColW = contentWidth - logoColW;
+
+  drawTranslucentRect(doc, leftX, y, logoColW, taxHeaderH, tintBlueGrey, 0.45);
+  doc.rect(leftX, y, contentWidth, taxHeaderH).stroke(borderDark);
+  doc.moveTo(headingColX, y).lineTo(headingColX, y + taxHeaderH).stroke(borderDark);
+
+  const rawLogoUrl = String(settings?.logoUrl || '').trim();
+  const taxLogoAsset =
+    (!rawLogoUrl || rawLogoUrl.endsWith('msk-logo.png')
+      ? getAssetPath('msk-logistics-logo-transparent.png')
+      : resolveImageAsset(rawLogoUrl)) ||
+    getAssetPath('msk-logistics-logo-transparent.png') ||
+    getAssetPath('msk-logo.png');
+
+  if (taxLogoAsset) {
+    try {
+      doc.image(taxLogoAsset, leftX + 14, y + 6, { fit: [logoColW - 28, taxHeaderH - 12], align: 'center', valign: 'center' });
+    } catch { }
+  }
+
+  doc.font('Helvetica-Bold').fontSize(22).fillColor(headerNavy)
+    .text('TAX INVOICE', headingColX + 10, y + 23, { width: headingColW - 20, align: 'center', characterSpacing: 1.5 });
+
+  y += taxHeaderH;
 
   // 2. CUSTOMER / RECIPIENT DETAILS (LEFT) & DATE / INVOICE NO (RIGHT)
   const custBoxHeight = 72;
@@ -1263,8 +1282,9 @@ function renderCommonTaxInvoiceLayout(doc: any, invoice: any, settings: any, qrB
     .text(`EXPORTER NAME : ${String(exporterName).toUpperCase()}`, leftX + 8, y + 5.5, { width: 328, lineBreak: false });
 
   const sbRef = invoice.sbNumbers || invoice.shippingBillNo || invoice.job?.sbNumber || '';
-  doc.font('Helvetica-Bold').fontSize(7.8).fillColor(textDark)
-    .text(String(sbRef), splitX + 8, y + 5.5, { width: contentWidth - (splitX - leftX) - 16, lineBreak: false });
+  doc.font('Helvetica-Bold').fontSize(7.8).fillColor(headerNavy)
+    .text('SHIPPING BILL : ', splitX + 8, y + 5.5, { continued: true })
+    .fillColor(textDark).text(String(sbRef).toUpperCase(), { width: contentWidth - (splitX - leftX) - 16, lineBreak: false });
 
   y += expBoxHeight;
 
@@ -1395,10 +1415,25 @@ function renderCommonTaxInvoiceLayout(doc: any, invoice: any, settings: any, qrB
   doc.moveTo(totalsMidX, y).lineTo(totalsMidX, y + totalsBoxH).stroke(borderDark);
 
   const subtotal = invoice.subtotal ?? invoice.taxableAmount ?? 0;
-  const isInterState = Boolean(invoice.isInterState);
-  const cgstVal = invoice.cgstAmount ?? (isInterState ? 0 : Math.round(subtotal * 0.09 * 100) / 100);
-  const sgstVal = invoice.sgstAmount ?? (isInterState ? 0 : Math.round(subtotal * 0.09 * 100) / 100);
-  const igstVal = invoice.igstAmount ?? (isInterState ? Math.round(subtotal * 0.18 * 100) / 100 : 0);
+  const isInterState = Boolean(invoice.isInterState || (Number(invoice.igstAmount || 0) > 0));
+  const cgstRate = invoice.cgstRate !== undefined && invoice.cgstRate !== null
+    ? Number(invoice.cgstRate)
+    : (isInterState ? 0 : Number(settings?.cgstDefaultRate ?? 9));
+  const sgstRate = invoice.sgstRate !== undefined && invoice.sgstRate !== null
+    ? Number(invoice.sgstRate)
+    : (isInterState ? 0 : Number(settings?.sgstDefaultRate ?? 9));
+  const igstRate = invoice.igstRate !== undefined && invoice.igstRate !== null
+    ? Number(invoice.igstRate)
+    : (isInterState ? Number(settings?.igstDefaultRate ?? 18) : 0);
+  const cgstVal = invoice.cgstAmount !== undefined && invoice.cgstAmount !== null
+    ? Number(invoice.cgstAmount)
+    : (isInterState ? 0 : Math.round(subtotal * (cgstRate / 100) * 100) / 100);
+  const sgstVal = invoice.sgstAmount !== undefined && invoice.sgstAmount !== null
+    ? Number(invoice.sgstAmount)
+    : (isInterState ? 0 : Math.round(subtotal * (sgstRate / 100) * 100) / 100);
+  const igstVal = invoice.igstAmount !== undefined && invoice.igstAmount !== null
+    ? Number(invoice.igstAmount)
+    : (isInterState ? Math.round(subtotal * (igstRate / 100) * 100) / 100 : 0);
   const grandTotalVal = invoice.grandTotal ?? (subtotal + cgstVal + sgstVal + igstVal);
 
   const wordPad = leftX + 8;
@@ -1435,11 +1470,11 @@ function renderCommonTaxInvoiceLayout(doc: any, invoice: any, settings: any, qrB
 
   drawTotRow('SUB TOTAL', subtotal);
   if (isInterState) {
-    drawTotRow('IGST 18%', igstVal);
+    drawTotRow(`IGST ${igstRate}%`, igstVal);
     drawTotRow('', 0);
   } else {
-    drawTotRow('SGST 9%', sgstVal);
-    drawTotRow('CGST 9%', cgstVal);
+    drawTotRow(`SGST ${sgstRate}%`, sgstVal);
+    drawTotRow(`CGST ${cgstRate}%`, cgstVal);
   }
   drawTotRow('GRAND TOTAL', grandTotalVal, true);
 
@@ -1455,12 +1490,15 @@ function renderCommonTaxInvoiceLayout(doc: any, invoice: any, settings: any, qrB
   const tW = totalsLeftW - 16;
   doc.font('Helvetica-Bold').fontSize(7.5).fillColor(headerNavy).text('TERMS & CONDITIONS:', tPad, y + 6);
 
-  const tLines = [
+  const defaultTermsLines = [
     '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.',
     '2. All business is transacted subject to standard Freight Forwarders Association Conditions.',
     '3. No claims for discrepancies will be entertained unless notified in writing within 7 days.',
     '4. Delivery is contingent upon completion of customs and other statutory formalities.',
   ];
+  const tLines = invoice.terms && String(invoice.terms).trim()
+    ? String(invoice.terms).split('\n').map((s: string) => s.trim()).filter(Boolean).slice(0, 6)
+    : defaultTermsLines;
 
   let tY = y + 16;
   tLines.forEach((tl) => {
@@ -1496,11 +1534,11 @@ function renderCommonTaxInvoiceLayout(doc: any, invoice: any, settings: any, qrB
 
   const stampPad = leftX + 8;
   doc.font('Helvetica-Bold').fontSize(7.2).fillColor(headerNavy)
-    .text('Document Verification Reference', stampPad, y + 9);
+    .text('Official GST Tax Invoice', stampPad, y + 9);
   doc.font('Helvetica').fontSize(6.5).fillColor(textMuted)
-    .text(`Ref: ${invoice.verificationToken ? invoice.verificationToken.slice(0, 16).toUpperCase() : (invoice.invoiceNumber || '')}`, stampPad, y + 21);
+    .text(`Invoice No: ${invoice.invoiceNumber || ''}`, stampPad, y + 21);
   doc.font('Helvetica').fontSize(6.3).fillColor(textMuted)
-    .text('System-generated GST invoice. Scan top-right QR code to open PDF copy.', stampPad, y + 32, { width: totalsLeftW - 16 });
+    .text('Subject to Navi Mumbai Jurisdiction. System-generated invoice for GST & billing records.', stampPad, y + 32, { width: totalsLeftW - 16 });
 
   const sigX = totalsMidX;
   const sigW = totalsRightW;
@@ -1643,17 +1681,6 @@ export class PDFService {
    * Generate conventional Common Tax Invoice PDF buffer with unified 3-col header & watermark
    */
   static async generateTaxInvoicePDF(invoice: any, settings: any): Promise<Buffer> {
-    const verifyUrl = getPublicBillUrl(invoice);
-    let qrBuffer: Buffer | null = null;
-    try {
-      qrBuffer = await QRCode.toBuffer(verifyUrl, {
-        width: 400,
-        margin: 1,
-        color: { dark: '#000000', light: '#ffffff' },
-        errorCorrectionLevel: 'M',
-      });
-    } catch { }
-
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({
         size: 'A4',
@@ -1679,7 +1706,7 @@ export class PDFService {
         drawCancelledWatermark(doc);
       }
 
-      renderCommonTaxInvoiceLayout(doc, invoice, settings, qrBuffer);
+      renderCommonTaxInvoiceLayout(doc, invoice, settings, null);
       stampPageNumbers(doc, 22, 551);
 
       doc.end();
@@ -1748,8 +1775,6 @@ export class PDFService {
         settings,
         qrBuffer,
         documentTitle: 'CREDIT NOTE',
-        topLabel: 'SCAN TO OPEN BILL',
-        bottomLabel: 'MSK ERP',
       });
 
       // 3. CREDIT NOTE INFORMATION GRID (4 COLUMNS x 2 ROWS)
@@ -2151,8 +2176,6 @@ export class PDFService {
         settings,
         qrBuffer,
         documentTitle: 'EMPTY CONTAINER MOVEMENT & STORAGE INVOICE',
-        topLabel: 'SCAN TO OPEN BILL',
-        bottomLabel: 'MSK ERP',
       });
       y += 3;
 
@@ -2404,7 +2427,7 @@ export class PDFService {
       const totalRowsH = (isInterState ? 2 : 3) * 13 + 16; // Subtotal + GST rows + Grand Total
       const wordsH = 15;
       const bottomColsH = 54;
-      const signFooterH = 40;
+      const signFooterH = 50;
       const combinedEcFooterH = totalRowsH + 5 + wordsH + 4 + bottomColsH + 4 + signFooterH;
 
       const targetEcFooterTop = pageLimitY - combinedEcFooterH;
@@ -2523,12 +2546,12 @@ export class PDFService {
       const ecSigAsset = resolveImageAsset(settings?.signatureUrl);
       if (ecSigAsset) {
         try {
-          doc.image(ecSigAsset, sigX + 50, y + 14, { fit: [80, 14], align: 'center' });
+          doc.image(ecSigAsset, sigX + 50, y + 16, { fit: [80, 18], align: 'center' });
         } catch { }
       }
 
       doc.font('Helvetica-Bold').fontSize(6.5).fillColor(textDark)
-        .text('Authorised Signatory', sigX, y + 29, { width: 180, align: 'center' });
+        .text('Authorised Signatory', sigX, y + 38, { width: 180, align: 'center' });
 
       stampPageNumbers(doc, leftX, contentWidth);
       doc.end();
@@ -2702,8 +2725,6 @@ export class PDFService {
         settings,
         qrBuffer,
         documentTitle: 'FREIGHT FORWARDING TAX INVOICE',
-        topLabel: 'SCAN TO OPEN BILL',
-        bottomLabel: 'MSK ERP',
       });
       y += 2;
 
@@ -2959,7 +2980,7 @@ export class PDFService {
       } else {
         doc.moveTo(authX + 35, y + 33).lineTo(authX + 175, y + 33).stroke(borderLight);
       }
-      doc.font('Helvetica-Bold').fontSize(7).fillColor(textDark).text('Authorized Signatory', authX, y + 35, { width: 210, align: 'center' });
+      doc.font('Helvetica-Bold').fontSize(7).fillColor(textDark).text('Authorised Signatory', authX, y + 35, { width: 210, align: 'center' });
 
       y += signH + 4;
 

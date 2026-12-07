@@ -31,6 +31,7 @@ import { StandardInvoiceHeader } from '../common/StandardInvoiceHeader';
 import { InvoiceWatermark } from '../common/InvoiceWatermark';
 import { getCurrencySymbol, formatCurrency } from '../../utils/currency';
 import { EmailSendModal } from '../email/EmailSendModal';
+import { InvoicePrintView } from './InvoicePrintView';
 import { ForwardingBillForm } from '../forwarding-bill/ForwardingBillForm';
 
 interface InvoiceWizardProps {
@@ -165,10 +166,6 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
           setConsigneeName(eList[0].name);
           setConsigneeAddress(`${eList[0].address || ''}, ${eList[0].city || ''}`);
         }
-        if (jList.length > 0) {
-          setSelectedJobId(jList[0].id);
-          if (jList[0].sbNumber) setSbNumbers(jList[0].sbNumber);
-        }
       } catch (e) {
         console.error(e);
       }
@@ -241,7 +238,7 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
     setContainers([
       ...containers,
       {
-        containerNumber: `MSKU${Math.floor(1000000 + Math.random() * 9000000)}`,
+        containerNumber: '',
         size: '40 FT',
         type: 'HC',
         cartingDate: new Date().toISOString().split('T')[0],
@@ -1318,214 +1315,61 @@ export const InvoiceWizard: React.FC<InvoiceWizardProps> = ({
               </div>
             </div>
 
-            {/* Scrollable A4 Invoice Preview Frame */}
-            <div className="max-h-[65vh] overflow-y-auto p-3 sm:p-6 bg-slate-200/60 rounded-xl border border-slate-300 flex justify-center shadow-inner">
-              {/* A4 Invoice Preview Box */}
-              <div className="relative overflow-hidden bg-white border-2 border-[#0F294A] shadow-md text-[11px] space-y-0 font-sans w-full max-w-[794px] flex flex-col justify-between" style={{ minHeight: '1040px' }}>
-                <InvoiceWatermark opacity={0.14} />
-                <div className="relative z-10 flex flex-col flex-1">
-                  <StandardInvoiceHeader
-                    settings={settings}
-                    documentTitle={settings?.invoiceTitle || 'TAX INVOICE (EXPORT STUFFING CONTAINER)'}
-                  />
-
-              {/* Inv No & Date */}
-              <div className="flex justify-between items-center px-3 py-1.5 border-b-2 border-[#0F294A] font-bold text-xs bg-[#EEF3F8]/60">
-                <div>
-                  Invoice No: <span className="font-mono text-[#0F294A]">(Auto: MSK/HT.../{new Date(invoiceDate).toLocaleDateString('en-US', { month: 'short' }).toUpperCase()}{String(new Date(invoiceDate).getFullYear()).slice(-2)})</span>
-                </div>
-                <div>
-                  Invoice Date: <span className="text-slate-950">{new Date(invoiceDate).toLocaleDateString('en-GB')}</span>
-                </div>
+            {/* Scrollable Canonical A4 Tax Invoice Preview */}
+            <div className="max-h-[65vh] overflow-y-auto p-3 sm:p-5 bg-slate-200/60 rounded-xl border border-slate-300 flex justify-center shadow-inner">
+              <div className="w-full max-w-[794px]">
+                <InvoicePrintView
+                  displayMode="inline"
+                  invoice={{
+                    id: 'draft-preview',
+                    invoiceNumber: `(Auto MSK/TI/${new Date(invoiceDate).toLocaleDateString('en-US', { month: 'short' }).toUpperCase()}${String(new Date(invoiceDate).getFullYear()).slice(-2)})`,
+                    billType: (billType || 'TAX_INVOICE') as BillType,
+                    status: 'DRAFT',
+                    invoiceDate,
+                    dueDate,
+                    currency,
+                    partyId: selectedParty?.id || '',
+                    party: selectedParty as Party,
+                    billToName: selectedParty?.legalName || '',
+                    billToAddress: selectedParty?.billingAddress || selectedParty?.registeredAddress || '',
+                    billToGstin: selectedParty?.gstin || '',
+                    billToState: selectedParty?.state || '',
+                    billToStateCode: selectedParty?.stateCode || '',
+                    exporterId: selectedExporterId || undefined,
+                    exporterName: consigneeName || '',
+                    consigneeName: consigneeName || '',
+                    consigneeAddress: consigneeAddress || '',
+                    sbNumbers: sbNumbers || '',
+                    items: lineItems.map((it, idx) => ({
+                      srNo: it.srNo || idx + 1,
+                      description: it.description || '',
+                      hsnSacCode: it.hsnSacCode || '996719',
+                      quantity: Number(it.quantity) || 1,
+                      rate: Number(it.rate) || 0,
+                      discount: Number(it.discount) || 0,
+                      amount: (Number(it.quantity) || 1) * (Number(it.rate) || 0),
+                      taxableValue: Math.max(0, (Number(it.quantity) || 1) * (Number(it.rate) || 0) - (Number(it.discount) || 0)),
+                    })),
+                    containers,
+                    subtotal: taxCalc?.subtotal ?? 0,
+                    discountAmount: invoiceLevelDiscount || 0,
+                    taxableAmount: taxCalc?.taxableAmount ?? 0,
+                    isInterState: Boolean(taxCalc?.isInterState),
+                    cgstRate: taxCalc?.cgstRate ?? customCgstRate,
+                    cgstAmount: taxCalc?.cgstAmount ?? 0,
+                    sgstRate: taxCalc?.sgstRate ?? customSgstRate,
+                    sgstAmount: taxCalc?.sgstAmount ?? 0,
+                    igstRate: taxCalc?.igstRate ?? customIgstRate,
+                    igstAmount: taxCalc?.igstAmount ?? 0,
+                    totalGst: taxCalc?.totalGst ?? 0,
+                    roundOff: taxCalc?.roundOff ?? 0,
+                    grandTotal: taxCalc?.grandTotal ?? 0,
+                    amountInWords: taxCalc?.amountInWords || '',
+                    terms,
+                    notes,
+                  } as any}
+                />
               </div>
-
-              {/* Billed To / Consignee */}
-              <div className="grid grid-cols-2 border-b-2 border-[#0F294A] text-[10.5px] bg-transparent">
-                <div className="border-r-2 border-[#0F294A]">
-                  <div className="bg-[#EEF3F8]/80 text-[#0F294A] py-1 px-2 font-bold text-center border-b border-[#0F294A] text-[10.5px] uppercase tracking-wide">
-                    Details of Receiver / Billed to
-                  </div>
-                  <div className="p-2 space-y-1">
-                    <p><strong>Name:</strong> {selectedParty?.legalName}</p>
-                    <p className="text-slate-700"><strong>Address:</strong> {selectedParty?.billingAddress || selectedParty?.registeredAddress}</p>
-                    <p className="font-mono font-bold"><strong>GSTIN:</strong> {selectedParty?.gstin}</p>
-                    <p><strong>State:</strong> {selectedParty?.state} &nbsp; <strong>State Code:</strong> {selectedParty?.stateCode}</p>
-                  </div>
-                </div>
-                <div>
-                  <div className="bg-[#EEF3F8]/80 text-[#0F294A] py-1 px-2 font-bold text-center border-b border-[#0F294A] text-[10.5px] uppercase tracking-wide">
-                    Recipient Details / Delivery Details
-                  </div>
-                  <div className="p-2 space-y-1">
-                    <p><strong>Name:</strong> {consigneeName || ''}</p>
-                    <p className="text-slate-700"><strong>Address:</strong> {consigneeAddress || ''}</p>
-                    <p><strong>GSTIN:</strong> </p>
-                    <p><strong>State:</strong> </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Exporter & S/Bill */}
-              <div className="grid grid-cols-2 border-b-2 border-[#0F294A] font-bold text-[10.5px] bg-transparent">
-                <div className="p-1.5 px-2 border-r-2 border-[#0F294A]">
-                  EXPORTER NAME : <span className="font-semibold">{consigneeName || ''}</span>
-                </div>
-                <div className="p-1.5 px-2">
-                  S/BILL NO : <span className="font-mono font-semibold">{sbNumbers || ''}</span>
-                </div>
-              </div>
-
-              {/* Container Operational Details Table */}
-              {containers.length > 0 && (
-                <div className="border-b-2 border-[#0F294A] bg-transparent">
-                  <table className="w-full text-[9px] text-center border-collapse table-fixed bg-transparent">
-                    <colgroup>
-                      <col style={{ width: '5%' }} />
-                      <col style={{ width: '16%' }} />
-                      <col style={{ width: '8%' }} />
-                      <col style={{ width: '7%' }} />
-                      <col style={{ width: '12%' }} />
-                      <col style={{ width: '12%' }} />
-                      <col style={{ width: '13%' }} />
-                      <col style={{ width: '13%' }} />
-                      <col style={{ width: '14%' }} />
-                    </colgroup>
-                    <thead className="bg-[#0F294A] text-white font-bold border-b border-[#0F294A] text-[8px] uppercase tracking-tight leading-tight">
-                      <tr className="divide-x divide-[#1E3A5F]">
-                        <th className="py-1.5 px-0.5">SR NO</th>
-                        <th className="py-1.5 px-1">CONTAINER NO</th>
-                        <th className="py-1.5 px-0.5">SIZE</th>
-                        <th className="py-1.5 px-0.5">TYPE</th>
-                        <th className="py-1.5 px-0.5 whitespace-normal">EMPTY GROUND<br/>(DAYS)</th>
-                        <th className="py-1.5 px-0.5 whitespace-normal">LOADED GROUND<br/>DAYS</th>
-                        <th className="py-1.5 px-1 whitespace-normal">H &amp; T<br/>CHARGES</th>
-                        <th className="py-1.5 px-1 whitespace-normal">LOGISTICS<br/>CHARGES</th>
-                        <th className="py-1.5 px-1 whitespace-normal">EMPTY<br/>TRANSPORTATION</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-300">
-                      {containers.map((c, i) => (
-                        <tr key={i} className={`${i % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'} divide-x divide-slate-300 text-[9px]`}>
-                          <td className="py-1 px-0.5 font-mono text-center">{i + 1}</td>
-                          <td className="py-1 px-1 font-mono font-bold text-slate-950 truncate text-center">{c.containerNumber}</td>
-                          <td className="py-1 px-0.5 text-center">{c.size}</td>
-                          <td className="py-1 px-0.5 text-center">{c.type}</td>
-                          <td className="py-1 px-0.5 font-mono text-center">{c.emptyGroundDays || 0}</td>
-                          <td className="py-1 px-0.5 font-mono text-center">{c.loadedGroundDays || 0}</td>
-                          <td className="py-1 px-1.5 text-right font-mono">{c.htCharges ? `${getCurrencySymbol(currency)} ${formatCurrency(c.htCharges, currency)}` : ''}</td>
-                          <td className="py-1 px-1.5 text-right font-mono">{c.logisticsCharges ? `${getCurrencySymbol(currency)} ${formatCurrency(c.logisticsCharges, currency)}` : ''}</td>
-                          <td className="py-1 px-1.5 text-right font-mono">{c.emptyTransportCharges ? `${getCurrencySymbol(currency)} ${formatCurrency(c.emptyTransportCharges, currency)}` : ''}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {/* Line Items Table */}
-              <div className="border-b-2 border-[#0F294A] flex-1 bg-transparent">
-                <table className="w-full text-[9.5px] border-collapse table-fixed bg-transparent">
-                  <colgroup>
-                    <col style={{ width: '5%' }} />
-                    <col style={{ width: '43%' }} />
-                    <col style={{ width: '10%' }} />
-                    <col style={{ width: '6%' }} />
-                    <col style={{ width: '12%' }} />
-                    <col style={{ width: '12%' }} />
-                    <col style={{ width: '12%' }} />
-                  </colgroup>
-                  <thead className="bg-[#0F294A] text-white font-bold border-b border-[#0F294A] text-center text-[9px] uppercase tracking-tight leading-tight">
-                    <tr className="divide-x divide-[#1E3A5F]">
-                      <th className="py-1.5 px-0.5">Sr</th>
-                      <th className="py-1.5 px-2 text-left">Description</th>
-                      <th className="py-1.5 px-1">HSN/SAC</th>
-                      <th className="py-1.5 px-0.5">Qty</th>
-                      <th className="py-1.5 px-1.5 text-right">Rate ({getCurrencySymbol(currency)})</th>
-                      <th className="py-1.5 px-1.5 text-right">Amount ({getCurrencySymbol(currency)})</th>
-                      <th className="py-1.5 px-1.5 text-right">Taxable ({getCurrencySymbol(currency)})</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-300">
-                    {lineItems.map((item, i) => {
-                      const taxable = Math.max(0, item.quantity * item.rate - (item.discount || 0));
-                      return (
-                        <tr key={i} className={`${i % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'} divide-x divide-slate-300 text-[9.5px]`}>
-                          <td className="py-1.5 px-0.5 text-center font-mono">{i + 1}</td>
-                          <td className="py-1.5 px-2 text-left font-bold text-slate-900 leading-snug break-words">{item.description}</td>
-                          <td className="py-1.5 px-1 text-center font-mono">{item.hsnSacCode}</td>
-                          <td className="py-1.5 px-0.5 text-center font-mono">{item.quantity}</td>
-                          <td className="py-1.5 px-1.5 text-right font-mono">{formatCurrency(item.rate, currency)}</td>
-                          <td className="py-1.5 px-1.5 text-right font-mono">{formatCurrency(item.quantity * item.rate, currency)}</td>
-                          <td className="py-1.5 px-1.5 text-right font-mono font-bold text-slate-950">{formatCurrency(taxable, currency)}</td>
-                        </tr>
-                      );
-                    })}
-                    {Array.from({ length: Math.max(0, 6 - lineItems.length) }).map((_, i) => (
-                      <tr key={`empty-wiz-${i}`} className="divide-x divide-slate-300 h-[24px] bg-transparent">
-                        <td className="py-1 px-0.5">&nbsp;</td>
-                        <td className="py-1 px-2">&nbsp;</td>
-                        <td className="py-1 px-1">&nbsp;</td>
-                        <td className="py-1 px-0.5">&nbsp;</td>
-                        <td className="py-1 px-1.5">&nbsp;</td>
-                        <td className="py-1 px-1.5">&nbsp;</td>
-                        <td className="py-1 px-1.5">&nbsp;</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Bottom Totals & Banking Details */}
-              <div className="grid grid-cols-12 text-[10.5px] mt-auto bg-transparent">
-                <div className="col-span-7 border-r-2 border-[#0F294A] p-2.5 space-y-2 bg-transparent">
-                  <p className="font-bold text-[#0F294A] text-[10px] uppercase">Total invoice amount in words:</p>
-                  <p className="font-bold text-slate-950 uppercase">{taxCalc?.amountInWords} ONLY</p>
-                  
-                  <div className="border-t border-slate-300 pt-1.5 space-y-0.5 text-[9.5px]">
-                    <p className="font-bold uppercase tracking-wider text-[#0F294A]">OUR BANKING DETAILS:</p>
-                    <p>Company name : <strong>{settings?.bankAccountName || settings?.companyName || 'MSK LOGISTIC SOLUTION'}</strong></p>
-                    <p>A/C Number : <strong className="font-mono">{settings?.bankAccountNo || '574005000006'}</strong></p>
-                    <p>Bank Name : <strong>{settings?.bankName || 'ICICI Bank'}</strong></p>
-                    <p>Branch Name : {settings?.bankBranch || 'Dronagiri Node (Nhava Sheva)'}</p>
-                    <p>IFSC Code : <strong className="font-mono">{settings?.bankIfsc || 'ICIC0005740'}</strong></p>
-                  </div>
-                </div>
-
-                <div className="col-span-5 divide-y divide-slate-300 text-right bg-[#EEF3F8]/45">
-                  <div className="flex justify-between p-1 px-2">
-                    <span className="text-slate-600">Total Before Tax:</span>
-                    <span className="font-mono font-semibold">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.taxableAmount, currency)}</span>
-                  </div>
-                  {taxCalc?.isInterState ? (
-                    <div className="flex justify-between p-1 px-2 text-[#0F294A]">
-                      <span>Add: IGST ({taxCalc?.igstRate}%):</span>
-                      <span className="font-mono font-bold">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.igstAmount, currency)}</span>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex justify-between p-1 px-2 text-[#0F294A]">
-                        <span>Add: CGST ({taxCalc?.cgstRate}%):</span>
-                        <span className="font-mono font-bold">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.cgstAmount, currency)}</span>
-                      </div>
-                      <div className="flex justify-between p-1 px-2 text-[#0F294A]">
-                        <span>Add: SGST ({taxCalc?.sgstRate}%):</span>
-                        <span className="font-mono font-bold">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.sgstAmount, currency)}</span>
-                      </div>
-                    </>
-                  )}
-                  <div className="flex justify-between p-1.5 px-2 bg-[#0F294A] text-white font-bold text-xs border-t border-[#0F294A]">
-                    <span className="uppercase">TOTAL AFTER TAX:</span>
-                    <span className="font-mono font-black">{getCurrencySymbol(currency)} {formatCurrency(taxCalc?.grandTotal, currency)}</span>
-                  </div>
-                  <div className="p-2 text-center text-[10px] space-y-1 bg-transparent">
-                    <p className="font-bold text-[#0F294A] uppercase">{settings?.companyName || 'MSK LOGISTIC SOLUTION'}</p>
-                    <div className="h-6"></div>
-                    <p className="text-slate-600">Authorized Signatory</p>
-                  </div>
-                </div>
-              </div>
-                </div>
-            </div>
             </div>
           </div>
         )}

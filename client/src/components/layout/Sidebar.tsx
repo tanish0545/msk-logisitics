@@ -16,6 +16,7 @@ import {
   X,
   ClipboardList,
   BarChart3,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -97,6 +98,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   // Structured 3-section navigation menu as specified
   const isOperator = user?.role === 'DATA_ENTRY';
+  const isDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI?.isDesktop);
   const navGroups: NavGroup[] = isAdmin
     ? [
       {
@@ -509,6 +511,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           ))}
         </nav>
+
+        {/* Desktop-Only Visible Software Update Control (Accessible to All Desktop Roles) */}
+        {isDesktop && (
+          <div className="relative z-10 px-2 sm:px-3 pb-2 pt-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('open-updater-modal'));
+                if (onClose) onClose();
+              }}
+              data-testid="sidebar-check-updates-btn"
+              className={`w-full flex items-center ${isCollapsed ? 'justify-center px-1.5' : 'justify-between px-3'} py-2 rounded-xl bg-[#0B3764]/80 hover:bg-[#124B85] border border-[rgba(55,148,220,0.45)] text-[#D8E9FF] hover:text-white text-[11.5px] font-bold transition-colors cursor-pointer`}
+              title="About & Check for Updates"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <RefreshCw className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
+                {!isCollapsed && <span className="truncate">Check for Updates</span>}
+              </span>
+              {!isCollapsed && (
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#031A35] text-sky-300 border border-[#1E3A5F]">
+                  v1.0.2
+                </span>
+              )}
+            </button>
+          </div>
+        )}
 
         {/* Bottom Profile Section */}
         <div className="relative z-10 px-2 sm:px-3.5 py-3 border-t border-[rgba(55,148,220,0.30)] bg-[#031A35]/95 backdrop-blur-md">

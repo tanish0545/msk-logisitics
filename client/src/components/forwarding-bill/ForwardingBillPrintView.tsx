@@ -374,13 +374,18 @@ export const ForwardingBillPrintView: React.FC<ForwardingBillPrintViewProps> = (
               </div>
             </div>
             <div className="flex flex-col justify-end pt-2 text-center pl-4">
-              <div className="h-9 flex items-center justify-center mb-1">
+              <p className="font-bold text-[#0F294A] uppercase text-[9.5px]">
+                For {companyName}
+              </p>
+              <div className="h-12 flex items-center justify-center">
                 {settings?.signatureUrl ? (
-                  <img src={settings.signatureUrl} alt="Signature" className="max-h-9 w-auto object-contain" />
-                ) : null}
+                  <img src={settings.signatureUrl} alt="Signature" className="max-h-10 w-auto object-contain" />
+                ) : (
+                  <div className="w-36 border-b border-dashed border-slate-400 mt-7" />
+                )}
               </div>
-              <div className="border-t border-slate-400 pt-1 font-bold text-[#0F294A]">
-                For {companyName} &nbsp;|&nbsp; Authorized Signatory
+              <div className="font-bold text-slate-800 text-[9.5px]">
+                Authorised Signatory
               </div>
             </div>
           </div>

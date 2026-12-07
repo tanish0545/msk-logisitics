@@ -18,6 +18,7 @@ import {
   ArrowDownToLine,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { DataEntryRecord, OperationalContextData } from '../../types/index';
 
 export interface CartingRowData {
@@ -93,6 +94,8 @@ interface OperatorDataEntryWorkspaceProps {
 export const OperatorDataEntryWorkspace: React.FC<OperatorDataEntryWorkspaceProps> = ({
   externalSearch = '',
 }) => {
+  const { user } = useAuth();
+  const canDelete = user?.role === 'ADMIN' || user?.role === 'DATA_ENTRY' || user?.role === 'OPERATIONS';
   const [context, setContext] = useState<OperationalContextData | null>(null);
   const [reportNumber, setReportNumber] = useState<string>('');
   const [reportDate, setReportDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
@@ -467,14 +470,20 @@ export const OperatorDataEntryWorkspace: React.FC<OperatorDataEntryWorkspaceProp
         '';
       const jobNumber = cartingRows[0]?.jobNumber || '';
 
-      await api.exportDataEntriesOnePageExcel({
+      const result = await api.exportDataEntriesOnePageExcel({
         partyName,
         jobNumber,
         reportDate,
         cartingRows,
         stuffingRows,
       });
-      setFeedback({ type: 'success', message: 'One-Page A4 Landscape Excel (.xlsx) downloaded cleanly.' });
+      setFeedback({
+        type: 'success',
+        message:
+          result?.paginationMode === 'MULTI_PAGE_READABLE'
+            ? `Excel (${result.filename}) downloaded using readable Multi-Page A4 Landscape (${result.rowCount} rows) so text remains legible.`
+            : `One-Page A4 Landscape Excel (${result?.filename || 'MSK_Operations_Report.xlsx'}) downloaded cleanly.`,
+      });
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Failed to export Excel report.' });
     } finally {
@@ -820,7 +829,7 @@ export const OperatorDataEntryWorkspace: React.FC<OperatorDataEntryWorkspaceProp
                   {/* 1. Sr. No. */}
                   <div>
                     <label className="block text-[10.5px] font-bold text-[#0F294A] mb-1">
-                      1. Sr. No.
+                      1. Sr No.
                     </label>
                     <input
                       type="text"
@@ -846,10 +855,10 @@ export const OperatorDataEntryWorkspace: React.FC<OperatorDataEntryWorkspaceProp
                     />
                   </div>
 
-                  {/* 3. Customer Operations */}
+                  {/* 3. Customer / Party */}
                   <div>
                     <label className="block text-[10.5px] font-bold text-[#0F294A] mb-1">
-                      3. Customer Operations
+                      3. Customer Operations.
                     </label>
                     <input
                       type="text"
@@ -888,10 +897,10 @@ export const OperatorDataEntryWorkspace: React.FC<OperatorDataEntryWorkspaceProp
                     />
                   </div>
 
-                  {/* 6. Pkg */}
+                  {/* 6. Packages (PKG) */}
                   <div>
                     <label className="block text-[10.5px] font-bold text-[#0F294A] mb-1">
-                      6. Pkg
+                      6. Pkg.
                     </label>
                     <input
                       type="text"
@@ -1147,10 +1156,10 @@ export const OperatorDataEntryWorkspace: React.FC<OperatorDataEntryWorkspaceProp
                     />
                   </div>
 
-                  {/* 5. Gate Out */}
+                  {/* 5. Gate Out Date */}
                   <div>
                     <label className="block text-[10.5px] font-bold text-[#0F294A] mb-1">
-                      5. Gate Out
+                      5. Gate Out.
                     </label>
                     <input
                       type="date"
@@ -1315,13 +1324,16 @@ export const OperatorDataEntryWorkspace: React.FC<OperatorDataEntryWorkspaceProp
                           <Edit2 className="w-3 h-3" />
                           <span>Load</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRecord(rec)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-700 font-bold text-[11px] cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRecord(rec)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-50 hover:bg-red-100 text-red-700 font-bold text-[11px] cursor-pointer"
+                            title="Delete Entry"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

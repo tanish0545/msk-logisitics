@@ -147,13 +147,15 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
 
         // Preview next sequence number for Forwarding Bill
         try {
-          const nextNoRes = await api.getNextInvoiceNumber('FORWARDING');
+          const nextNoRes = await api.getNextInvoiceNumber('FORWARDING', invoiceDate);
           if (nextNoRes && nextNoRes.nextInvoiceNumber) {
             setInvoiceNumber(nextNoRes.nextInvoiceNumber);
           }
         } catch {
-          // fallback placeholder
-          setInvoiceNumber('MSK/FWD/2026-27/0001');
+          const safe = new Date();
+          const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+          const period = `${months[safe.getMonth()] || 'JAN'}${String(safe.getFullYear()).slice(-2)}`;
+          setInvoiceNumber(`MSK/FWD0001/${period}`);
         }
 
         // Apply initial party if provided
@@ -322,7 +324,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
   // Build Preview Invoice Object
   const previewInvoiceData: Invoice = {
     id: 'fwd-preview-id',
-    invoiceNumber: invoiceNumber || 'MSK/FWD/2026-27/0001',
+    invoiceNumber: invoiceNumber || 'Auto MSK/FWD...',
     invoiceDate,
     dueDate,
     partyId,
@@ -579,7 +581,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
                     type="text"
                     value={invoiceNumber}
                     onChange={(e) => setInvoiceNumber(e.target.value)}
-                    placeholder="MSK/FWD/2026-27/0001"
+                    placeholder="Auto MSK/FWD0001/..."
                     className="w-full text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-red-500"
                   />
                 </div>

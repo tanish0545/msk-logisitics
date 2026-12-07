@@ -379,7 +379,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ onViewInvoice }) => 
           className="flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-red-600/20 hover:bg-red-700 transition-all hover:scale-[1.01]"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
-          <span>+ Record Customer Payment</span>
+          <span>Record Customer Payment</span>
         </button>
       </div>
 

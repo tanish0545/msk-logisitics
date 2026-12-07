@@ -802,15 +802,32 @@ export class DataEntryController {
                     { remarks: { contains: query, mode: 'insensitive' } },
                 ];
             }
-            const records = await prisma.dataEntryRecord.findMany({
+            let records = await prisma.dataEntryRecord.findMany({
                 where,
                 orderBy: { operationDate: 'desc' },
                 take: 3000,
             });
             let partyName;
-            if (partyId && typeof partyId === 'string') {
-                const p = await prisma.party.findUnique({ where: { id: partyId }, select: { legalName: true } });
+            if (partyId && typeof partyId === 'string' && partyId.trim()) {
+                const cleanPartyId = partyId.trim();
+                const p = await prisma.party.findUnique({ where: { id: cleanPartyId }, select: { legalName: true } });
                 partyName = p?.legalName;
+                records = records.filter((rec) => {
+                    let meta = {};
+                    try {
+                        meta = rec.remarks && rec.remarks.startsWith('{') ? JSON.parse(rec.remarks) : {};
+                    }
+                    catch { }
+                    if (meta.partyId && meta.partyId === cleanPartyId)
+                        return true;
+                    if (partyName) {
+                        const targetName = partyName.toLowerCase();
+                        const cName = String(meta.customerName || meta.cartingDetails?.customerOperations || rec.exporterName || '').toLowerCase();
+                        if (cName && cName.includes(targetName))
+                            return true;
+                    }
+                    return false;
+                });
             }
             let operatorName;
             if (operatorId && typeof operatorId === 'string') {

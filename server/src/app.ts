@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { config } from './config/index.js';
 import {
@@ -16,6 +17,40 @@ import { InvoiceController } from './controllers/invoiceController.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+function resolveAppPackageMetadata(): { version: string; publish: { owner: string; repo: string; provider: string } } {
+  const resourcesPath = process.env.RESOURCES_PATH || (process as any).resourcesPath || '';
+  const candidates = [
+    path.resolve(__dirname, '../../package.json'),
+    path.resolve(__dirname, '../package.json'),
+    path.resolve(process.cwd(), 'package.json'),
+    ...(resourcesPath ? [path.resolve(resourcesPath, 'app.asar/package.json'), path.resolve(resourcesPath, 'package.json')] : []),
+  ];
+  for (const pkgPath of candidates) {
+    try {
+      if (pkgPath && fs.existsSync(pkgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+        if (parsed && typeof parsed.version === 'string' && parsed.name === 'logistics-erp') {
+          const pub = Array.isArray(parsed.build?.publish) ? parsed.build.publish[0] : parsed.build?.publish;
+          return {
+            version: parsed.version,
+            publish: {
+              provider: pub?.provider || 'github',
+              owner: pub?.owner || 'manasmhatre-2005',
+              repo: pub?.repo || 'msk-logisitics',
+            },
+          };
+        }
+      }
+    } catch { }
+  }
+  return {
+    version: '1.0.2',
+    publish: { provider: 'github', owner: 'manasmhatre-2005', repo: 'msk-logisitics' },
+  };
+}
+
+const APP_META = resolveAppPackageMetadata();
 
 const app = express();
 
@@ -69,6 +104,7 @@ app.use(
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+    exposedHeaders: ['Content-Disposition', 'X-Excel-Pagination', 'X-Excel-Rows'],
   })
 );
 
@@ -122,10 +158,16 @@ app.use(
 // Health Check Handler (Reports real PostgreSQL connectivity without exposing secrets)
 const healthHandler = async (_req: express.Request, res: express.Response) => {
   const configured = Boolean(process.env.DATABASE_URL);
+  const releaseChannelUrl = `https://github.com/${APP_META.publish.owner}/${APP_META.publish.repo}/releases`;
+  const buildInfo = getClientBuildMetadata();
   if (!configured) {
     return res.json({
       status: 'DEGRADED',
       app: 'MSK Logistic Solution ERP',
+      version: APP_META.version,
+      buildId: buildInfo.buildId,
+      clientBundleEntry: buildInfo.clientBundleEntry,
+      releaseChannelUrl,
       timestamp: new Date().toISOString(),
       gstMode: config.gst.isMock ? 'MOCK_SANDBOX' : 'LIVE_GSP',
       whatsappMode: config.whatsapp.isMock ? 'MOCK_SANDBOX' : 'LIVE_META_CLOUD_API',
@@ -136,10 +178,14 @@ const healthHandler = async (_req: express.Request, res: express.Response) => {
     });
   }
 
-  const dbCheck = await verifyDatabaseConnection({ timeoutMs: 16000, maxCacheAgeMs: 15000 });
+  const dbCheck = await verifyDatabaseConnection({ timeoutMs: 4000, maxCacheAgeMs: 15000 });
   return res.json({
     status: dbCheck.ok ? 'ONLINE' : 'DEGRADED',
     app: 'MSK Logistic Solution ERP',
+    version: APP_META.version,
+    buildId: buildInfo.buildId,
+    clientBundleEntry: buildInfo.clientBundleEntry,
+    releaseChannelUrl,
     timestamp: new Date().toISOString(),
     gstMode: config.gst.isMock ? 'MOCK_SANDBOX' : 'LIVE_GSP',
     whatsappMode: config.whatsapp.isMock ? 'MOCK_SANDBOX' : 'LIVE_META_CLOUD_API',
@@ -152,6 +198,23 @@ const healthHandler = async (_req: express.Request, res: express.Response) => {
 
 app.get('/api/health', healthHandler);
 app.get('/health', healthHandler);
+
+app.get('/api/system/version', (_req: express.Request, res: express.Response) => {
+  const buildInfo = getClientBuildMetadata();
+  res.json({
+    name: 'MSK Logistic Solution ERP',
+    version: APP_META.version,
+    buildId: buildInfo.buildId,
+    buildHash: buildInfo.buildHash,
+    clientBundleEntry: buildInfo.clientBundleEntry,
+    builtAt: buildInfo.builtAt,
+    releaseProvider: APP_META.publish.provider,
+    releaseOwner: APP_META.publish.owner,
+    releaseRepo: APP_META.publish.repo,
+    releaseChannelUrl: `https://github.com/${APP_META.publish.owner}/${APP_META.publish.repo}/releases`,
+    environment: config.environment,
+  });
+});
 
 // Read-only live database connectivity verification endpoint (always runs fresh ping)
 app.get('/api/health/db', async (_req: express.Request, res: express.Response) => {
@@ -222,9 +285,45 @@ function getClientDistPath(): string | null {
 }
 
 const clientDist = getClientDistPath();
+
+function getClientBuildMetadata(): { buildId: string; buildHash: string; clientBundleEntry: string; builtAt: string | null } {
+  try {
+    if (clientDist) {
+      const idxPath = path.join(clientDist, 'index.html');
+      if (fs.existsSync(idxPath)) {
+        const html = fs.readFileSync(idxPath, 'utf8');
+        const buildHash = crypto.createHash('sha256').update(html).digest('hex').slice(0, 8);
+        const entryMatch = html.match(/src=["']\/assets\/(index-[^"']+\.js)["']/i);
+        const clientBundleEntry = entryMatch ? entryMatch[1] : 'index.js';
+        const builtAt = fs.statSync(idxPath).mtime.toISOString();
+        return {
+          buildId: `${APP_META.version}+${buildHash}`,
+          buildHash,
+          clientBundleEntry,
+          builtAt,
+        };
+      }
+    }
+  } catch { }
+  return {
+    buildId: `${APP_META.version}+dev`,
+    buildHash: 'dev',
+    clientBundleEntry: 'vite-dev',
+    builtAt: null,
+  };
+}
+
 if (clientDist) {
   console.log(`[Express] Serving static client SPA from: ${clientDist}`);
-  app.use(express.static(clientDist));
+  app.use(
+    express.static(clientDist, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        }
+      },
+    })
+  );
 
   // SPA Fallback: serve index.html for non-API, non-static GET routes
   app.get('*', (req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -242,6 +341,7 @@ if (clientDist) {
     ) {
       return next();
     }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.sendFile(path.join(clientDist, 'index.html'));
   });
 }

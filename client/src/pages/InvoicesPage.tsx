@@ -43,6 +43,7 @@ import { formatCurrencyWithSymbol } from '../utils/currency';
 const HtBillForm = lazy(() => import('../components/ht-bill/HtBillForm').then((m) => ({ default: m.HtBillForm })));
 const EmptyContainerForm = lazy(() => import('../components/empty-container/EmptyContainerForm').then((m) => ({ default: m.EmptyContainerForm })));
 const ClearanceBillForm = lazy(() => import('../components/clearance-bill/ClearanceBillForm').then((m) => ({ default: m.ClearanceBillForm })));
+const TaxInvoiceForm = lazy(() => import('../components/invoice/TaxInvoiceForm').then((m) => ({ default: m.TaxInvoiceForm })));
 
 interface InvoicesPageProps {
   onCreateInvoice: (billType?: BillType | 'STANDARD') => void;
@@ -103,6 +104,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
   const [editingFullHt, setEditingFullHt] = useState<Invoice | null>(null);
   const [editingFullEc, setEditingFullEc] = useState<Invoice | null>(null);
   const [editingFullClearance, setEditingFullClearance] = useState<Invoice | null>(null);
+  const [editingFullTaxInvoice, setEditingFullTaxInvoice] = useState<Invoice | null>(null);
 
   // Debounce search input by 300ms
   useEffect(() => {
@@ -213,6 +215,15 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
         setEditingFullEc(full);
       } catch {
         setEditingFullEc(inv);
+      }
+      return;
+    }
+    if (inv.billType === 'TAX_INVOICE' || inv.billType === 'STANDARD' || !inv.billType) {
+      try {
+        const full = await api.getInvoice(inv.id);
+        setEditingFullTaxInvoice(full);
+      } catch {
+        setEditingFullTaxInvoice(inv);
       }
       return;
     }
@@ -1314,6 +1325,19 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
             onClose={() => setEditingFullClearance(null)}
             onSuccess={async (saved) => {
               setEditingFullClearance(null);
+              setInvoices((prev) => prev.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
+              await fetchInvoices(true);
+              onPrintInvoice(saved);
+            }}
+          />
+        )}
+        {editingFullTaxInvoice && (
+          <TaxInvoiceForm
+            isOpen={Boolean(editingFullTaxInvoice)}
+            initialInvoice={editingFullTaxInvoice}
+            onClose={() => setEditingFullTaxInvoice(null)}
+            onSuccess={async (saved) => {
+              setEditingFullTaxInvoice(null);
               setInvoices((prev) => prev.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
               await fetchInvoices(true);
               onPrintInvoice(saved);

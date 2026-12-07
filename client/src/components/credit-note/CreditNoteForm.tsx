@@ -134,10 +134,11 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
           api.getNextInvoiceNumber('CREDIT_NOTE', issueDate)
             .then((res) => setCreditNoteNumber(res.nextInvoiceNumber))
             .catch(() => {
-              const now = new Date();
-              const year = now.getFullYear();
-              const nextYear = String(year + 1).slice(-2);
-              setCreditNoteNumber(`MSK/CN/${year}-${nextYear}/001`);
+              const d = issueDate ? new Date(issueDate) : new Date();
+              const safe = isNaN(d.getTime()) ? new Date() : d;
+              const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+              const period = `${months[safe.getMonth()] || 'JAN'}${String(safe.getFullYear()).slice(-2)}`;
+              setCreditNoteNumber(`MSK/CN0001/${period}`);
             });
         }
 
@@ -280,10 +281,10 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
   // Construct draft invoice for preview
   const draftInvoice: Invoice = {
     id: 'preview-cn-id',
-    invoiceNumber: creditNoteNumber.trim() || 'MSK/CN/2026-27/001 (Auto)',
+    invoiceNumber: creditNoteNumber.trim() || 'Auto MSK/CN...',
     billType: 'CREDIT_NOTE',
     originalInvoiceId: selectedOriginalInvoice?.id,
-    originalInvoiceNumber: selectedOriginalInvoice?.invoiceNumber || 'MSK/EXP/2026-27/001',
+    originalInvoiceNumber: selectedOriginalInvoice?.invoiceNumber || '',
     originalInvoiceDate: selectedOriginalInvoice?.invoiceDate || issueDate,
     issueDate: issueDate,
     invoiceDate: issueDate,
@@ -560,7 +561,7 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
                     type="text"
                     value={creditNoteNumber}
                     onChange={(e) => setCreditNoteNumber(e.target.value)}
-                    placeholder="Auto: MSK/CN/YYYY-YY/..."
+                    placeholder="Auto MSK/CN0001/..."
                     className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-mono font-bold text-red-600 bg-slate-50"
                   />
                   <span className="text-[10px] text-slate-400 mt-0.5 block">Leave blank for auto-numbering</span>

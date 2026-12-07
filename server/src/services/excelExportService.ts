@@ -83,7 +83,7 @@ export class ExcelExportService {
     records: any[],
     filters: ExcelExportFilters = {},
     sessionPayload?: UnifiedOperationalExcelPayload | null
-  ): Promise<ExcelJS.Workbook> {
+  ): Promise<{ workbook: ExcelJS.Workbook; paginationMode: 'ONE_PAGE_FIT' | 'MULTI_PAGE_READABLE'; totalDataRows: number }> {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'MSK Logistics ERP';
     workbook.created = new Date();
@@ -326,12 +326,12 @@ export class ExcelExportService {
     sheet.getRow(5).height = 20;
 
     const cartingHeaders = [
-      'Sr. No.',
+      'Sr No.',
       'Job No.',
       'Customer Operations',
       'Carting Date',
       'Exporter',
-      'Pkg',
+      'Pkg.',
       'Booking',
       'Empty In Date',
       'Container No.',
@@ -471,16 +471,27 @@ export class ExcelExportService {
       currentRow++;
     });
 
+    // Configure readable A4 pagination: fit cleanly onto 1 A4 Landscape page for standard volumes (<= 22 data rows),
+    // and switch to legible width-fit multi-page pagination when row volume is large.
+    const totalDataRows = effectiveCartingRows.length + effectiveStuffingRows.length;
+    const paginationMode: 'ONE_PAGE_FIT' | 'MULTI_PAGE_READABLE' =
+      totalDataRows > 22 ? 'MULTI_PAGE_READABLE' : 'ONE_PAGE_FIT';
+
+    if (paginationMode === 'MULTI_PAGE_READABLE') {
+      sheet.pageSetup.fitToWidth = 1;
+      sheet.pageSetup.fitToHeight = 0;
+    }
+
     // Footer Note
     sheet.getRow(currentRow).height = 8;
     currentRow++;
     sheet.mergeCells(`A${currentRow}:J${currentRow}`);
     const footerCell = sheet.getCell(`A${currentRow}`);
-    footerCell.value = `MSK LOGISTIC SOLUTION ERP  |  One-Page A4 Landscape Operational Summary  |  Exported on ${new Date().toLocaleDateString('en-GB')}`;
+    footerCell.value = `MSK LOGISTIC SOLUTION ERP  |  ${paginationMode === 'MULTI_PAGE_READABLE' ? 'Multi-Page Readable A4 Landscape' : 'One-Page A4 Landscape'} Operational Summary  |  Exported on ${new Date().toLocaleDateString('en-GB')}`;
     footerCell.font = { name: 'Calibri', size: 8.5, italic: true, color: { argb: 'FF64748B' } };
     footerCell.alignment = { horizontal: 'right', vertical: 'middle' };
 
-    return workbook;
+    return { workbook, paginationMode, totalDataRows };
   }
 
   /**
@@ -492,7 +503,7 @@ export class ExcelExportService {
     res: Response,
     sessionPayload?: UnifiedOperationalExcelPayload | null
   ): Promise<void> {
-    const workbook = await this.buildSingleSheetWorkbook(records, filters, sessionPayload);
+    const { workbook, paginationMode, totalDataRows } = await this.buildSingleSheetWorkbook(records, filters, sessionPayload);
 
     const fileNameDate = new Date().toISOString().slice(0, 10);
     const filename = `MSK_Operations_Report_${fileNameDate}.xlsx`;
@@ -502,6 +513,8 @@ export class ExcelExportService {
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Excel-Pagination', paginationMode);
+    res.setHeader('X-Excel-Rows', String(totalDataRows));
 
     await workbook.xlsx.write(res);
     res.end();

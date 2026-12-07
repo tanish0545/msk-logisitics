@@ -740,6 +740,11 @@ export type UpdaterStatus =
 
 export interface UpdaterStatusPayload {
   status: UpdaterStatus;
+  currentVersion?: string;
+  latestVersion?: string | null;
+  releaseChannel?: string;
+  lastCheckedAt?: string | null;
+  noReleasePublished?: boolean;
   info?: UpdateInfo | null;
   error?: string | null;
   progress?: DownloadProgress | null;
@@ -749,7 +754,10 @@ export interface CheckUpdateResult {
   success: boolean;
   updateAvailable?: boolean;
   devMode?: boolean;
+  noReleasePublished?: boolean;
   version?: string;
+  latestVersion?: string | null;
+  releaseChannel?: string;
   message?: string;
   info?: UpdateInfo | null;
   error?: string;
@@ -760,6 +768,7 @@ export interface ElectronAPI {
   platform: string;
   version: string;
   getVersion: () => Promise<string>;
+  getUpdaterState?: () => Promise<UpdaterStatusPayload>;
   checkForUpdates: () => Promise<CheckUpdateResult>;
   downloadUpdate: () => Promise<{ success: boolean; error?: string }>;
   installUpdate: () => Promise<void>;

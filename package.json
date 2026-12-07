@@ -1,8 +1,14 @@
 {
   "name": "logistics-erp",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
-  "description": "LogiBill ERP - Modern Logistics Management, Billing & Invoicing System",
+  "description": "MSK Logistic Solution ERP - Logistics Management, Billing & Invoicing System",
+  "author": {
+    "name": "MSK LOGISTIC SOLUTION",
+    "email": "info@msklogisticsolution.com",
+    "url": "https://www.msklogisticsolution.in"
+  },
+  "homepage": "https://www.msklogisticsolution.in",
   "main": "electron/main.cjs",
   "workspaces": [
     "client",
@@ -11,10 +17,11 @@
   "scripts": {
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
-    "dev": "concurrently -n \"SERVER,CLIENT\" -c \"blue,green\" \"npm run dev:server\" \"npm run dev:client\"",
+    "dev": "node scripts/dev-runner.cjs",
+    "clean:dist": "node -e \"for (const d of ['server/dist','client/dist']) require('fs').rmSync(d,{recursive:true,force:true})\"",
     "build:server": "prisma generate --schema=server/prisma/schema.prisma && tsc -p server",
     "build:client": "npm --prefix client run build",
-    "build": "npm run build:server && npm run build:client",
+    "build": "npm run clean:dist && npm run build:server && npm run build:client && node scripts/sync-public-assets.cjs",
     "vercel-build": "prisma generate --schema=server/prisma/schema.prisma && tsc -p server && npm --prefix client run build",
     "start": "npm --prefix server start",
     "prisma:generate": "prisma generate --schema=server/prisma/schema.prisma",
@@ -22,12 +29,17 @@
     "prisma:seed": "tsx server/prisma/seed.ts",
     "setup": "npm run prisma:generate && npm run prisma:push && npm run prisma:seed",
     "electron": "electron electron/main.cjs",
-    "electron:pack": "npm run build && electron-builder --dir",
-    "electron:dist": "npm run build && electron-builder --win"
+    "electron:pack": "npm run build && electron-builder --dir && node scripts/verify-exe-parity.cjs",
+    "electron:dist": "npm run build && electron-builder --win && node scripts/verify-exe-parity.cjs",
+    "parity:verify": "node scripts/verify-exe-parity.cjs",
+    "sign:verify": "node scripts/verify-win-signing.cjs",
+    "release:prod": "node scripts/require-signing-env.cjs && npm run build && electron-builder --win --publish never && node scripts/verify-exe-parity.cjs && node scripts/verify-win-signing.cjs --strict"
   },
   "build": {
     "appId": "com.msklogistics.erp",
     "productName": "MSK Logistics ERP",
+    "copyright": "Copyright © 2026 MSK LOGISTIC SOLUTION",
+    "compression": "normal",
     "artifactName": "MSK Logistics ERP Setup.${ext}",
     "directories": {
       "output": "dist-electron"
@@ -78,14 +90,23 @@
           ]
         }
       ],
-      "icon": "client/public/images/msk-favicon.png"
+      "icon": "client/public/images/msk-favicon.png",
+      "verifyUpdateCodeSignature": true,
+      "signtoolOptions": {
+        "signingHashAlgorithms": [
+          "sha256"
+        ],
+        "rfc3161TimeStampServer": "http://timestamp.digicert.com",
+        "timeStampServer": "http://timestamp.digicert.com"
+      }
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "MSK Logistics ERP"
+      "shortcutName": "MSK Logistics ERP",
+      "deleteAppDataOnUninstall": false
     }
   },
   "devDependencies": {

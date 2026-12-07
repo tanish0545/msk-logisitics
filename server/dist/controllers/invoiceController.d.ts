@@ -30,4 +30,9 @@ export declare class InvoiceController {
     static downloadVerifiedPdf(req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
     static verifyCreditNote(req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
     static verifyInvoice(req: Request, res: Response): Promise<Response<any, Record<string, any>>>;
+    /**
+     * Connected company-configured defaults and real master/historical suggestions
+     * for Shipping Bills (number + date), CHAs, Vessels, Ports, and Shipping Lines.
+     */
+    static getSuggestions(_req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
 }

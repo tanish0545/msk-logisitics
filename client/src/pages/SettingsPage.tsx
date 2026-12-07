@@ -16,9 +16,14 @@ import {
   Globe,
   Upload,
   Trash2,
+  RefreshCw,
+  Download,
+  RotateCw,
+  AlertCircle,
+  ExternalLink,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { CompanySettings } from '../types/index';
+import { CompanySettings, UpdaterStatus, UpdateInfo, DownloadProgress } from '../types/index';
 import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_GOOGLE_MAPS_URL } from '../constants/company';
 
 export const SettingsPage: React.FC = () => {
@@ -28,13 +33,34 @@ export const SettingsPage: React.FC = () => {
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   const isDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI?.isDesktop);
-  const [currentVersion, setCurrentVersion] = useState<string>('1.0.1');
+  const [currentVersion, setCurrentVersion] = useState<string>('1.0.2');
+  const [buildId, setBuildId] = useState<string>('1.0.2');
+  const [releaseChannel, setReleaseChannel] = useState<string>('https://github.com/manasmhatre-2005/msk-logisitics/releases');
+  const [updateStatus, setUpdateStatus] = useState<UpdaterStatus>('idle');
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateNote, setUpdateNote] = useState<string | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchSettings = async () => {
       try {
-        const data = await api.getSettings();
+        const [data, verRes] = await Promise.all([
+          api.getSettings(),
+          fetch('/api/system/version').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        ]);
         setSettings(data);
+        if (verRes?.version) {
+          setCurrentVersion(verRes.version);
+        }
+        if (verRes?.buildId) {
+          setBuildId(verRes.buildId);
+        }
+        if (verRes?.releaseChannelUrl) {
+          setReleaseChannel(verRes.releaseChannelUrl);
+        }
       } catch (e) {
         console.error(e);
       } finally {
@@ -50,7 +76,144 @@ export const SettingsPage: React.FC = () => {
     window.electronAPI.getVersion().then((v) => {
       if (v) setCurrentVersion(v);
     }).catch(() => {});
+
+    window.electronAPI.getUpdaterState?.().then((state) => {
+      if (!state) return;
+      if (state.status) setUpdateStatus(state.status);
+      if (state.currentVersion) setCurrentVersion(state.currentVersion);
+      if (state.latestVersion !== undefined) setLatestVersion(state.latestVersion || null);
+      if (state.releaseChannel) setReleaseChannel(state.releaseChannel);
+      if (state.lastCheckedAt) setLastCheckedAt(state.lastCheckedAt);
+      if (state.info) setUpdateInfo(state.info);
+      if (state.progress) setDownloadProgress(state.progress);
+      if (state.error) setUpdateError(state.error);
+    }).catch(() => {});
+
+    const unsubStatus = window.electronAPI.onUpdaterStatus((payload) => {
+      setUpdateStatus(payload.status);
+      if (payload.currentVersion) setCurrentVersion(payload.currentVersion);
+      if (payload.latestVersion !== undefined) setLatestVersion(payload.latestVersion || null);
+      if (payload.releaseChannel) setReleaseChannel(payload.releaseChannel);
+      if (payload.lastCheckedAt) setLastCheckedAt(payload.lastCheckedAt);
+      if (payload.info !== undefined) setUpdateInfo(payload.info || null);
+      if (payload.progress !== undefined) setDownloadProgress(payload.progress || null);
+      setUpdateError(payload.error || null);
+      if (payload.info?.releaseNotes) {
+        setUpdateNote(typeof payload.info.releaseNotes === 'string' ? payload.info.releaseNotes : '');
+      }
+    });
+
+    const unsubProg = window.electronAPI.onDownloadProgress((prog) => {
+      setDownloadProgress(prog);
+      setUpdateStatus('downloading');
+    });
+
+    return () => {
+      unsubStatus();
+      unsubProg();
+    };
   }, [isDesktop]);
+
+  const handleCheckForUpdates = async () => {
+    setUpdateError(null);
+    setUpdateNote(null);
+    setLastCheckedAt(new Date().toISOString());
+
+    if (isDesktop && window.electronAPI) {
+      setUpdateStatus('checking');
+      try {
+        const res = await window.electronAPI.checkForUpdates();
+        if (res.version) setCurrentVersion(res.version);
+        if (res.latestVersion) setLatestVersion(res.latestVersion);
+        if (res.releaseChannel) setReleaseChannel(res.releaseChannel);
+        if (!res.success && res.error) {
+          setUpdateError(res.error);
+          setUpdateStatus('error');
+        } else if (res.updateAvailable) {
+          setUpdateStatus('available');
+          if (res.info) setUpdateInfo(res.info);
+        } else {
+          setUpdateStatus('not-available');
+          setLatestVersion(res.latestVersion || res.version || currentVersion);
+          setUpdateNote(res.message || 'You are running the latest available release.');
+        }
+      } catch (err: any) {
+        setUpdateError(err?.message || 'Failed to check for updates.');
+        setUpdateStatus('error');
+      }
+      return;
+    }
+
+    // Web / Localhost mode: verify backend version & GitHub Releases HTTPS API live
+    setUpdateStatus('checking');
+    try {
+      const verRes = await fetch('/api/system/version').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (verRes?.version) setCurrentVersion(verRes.version);
+      if (verRes?.releaseChannelUrl) setReleaseChannel(verRes.releaseChannelUrl);
+      const owner = verRes?.releaseOwner || 'manasmhatre-2005';
+      const repo = verRes?.releaseRepo || 'msk-logisitics';
+      const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (ghRes.status === 404) {
+        setLatestVersion(verRes?.version || currentVersion);
+        setUpdateStatus('not-available');
+        setUpdateNote('No published desktop release exists on GitHub Releases yet. You are running the latest version.');
+        return;
+      }
+      if (!ghRes.ok) {
+        throw new Error(`Release check returned HTTP ${ghRes.status}`);
+      }
+      const release = await ghRes.json();
+      const tag = String(release?.tag_name || '').replace(/^v/i, '');
+      const cur = verRes?.version || currentVersion;
+      setLatestVersion(tag || cur);
+      if (tag && tag !== cur) {
+        setUpdateStatus('available');
+        setUpdateInfo({
+          version: tag,
+          releaseDate: release.published_at,
+          releaseName: release.name || `v${tag}`,
+          releaseNotes: release.body || '',
+        });
+      } else {
+        setUpdateStatus('not-available');
+        setUpdateNote('Local web runtime matches the latest available release.');
+      }
+    } catch (err: any) {
+      setUpdateError(err?.message || 'Unable to reach GitHub Releases HTTPS endpoint.');
+      setUpdateStatus('error');
+    }
+  };
+
+  const handleDownloadUpdate = async () => {
+    if (!isDesktop || !window.electronAPI) return;
+    setUpdateError(null);
+    setUpdateStatus('downloading');
+    try {
+      const res = await window.electronAPI.downloadUpdate();
+      if (!res.success && res.error) {
+        setUpdateError(res.error);
+        setUpdateStatus('error');
+      }
+    } catch (err: any) {
+      setUpdateError(err?.message || 'Download failed.');
+      setUpdateStatus('error');
+    }
+  };
+
+  const handleInstallUpdate = () => {
+    if (!isDesktop || !window.electronAPI) return;
+    window.electronAPI.installUpdate();
+  };
+
+  const formatBytes = (bytes: number) => {
+    if (!bytes) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,16 +285,239 @@ export const SettingsPage: React.FC = () => {
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
         <div>
           <div className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-red-600" />
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">System & Company Settings</h1>
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#EEF3F8] text-[#0F294A] border border-slate-300">
+              v{currentVersion}
+            </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Configure MSK LOGISTIC SOLUTION branding, logos, ISO stamp, banking credentials, and operational rules.
+            Configure MSK LOGISTIC SOLUTION branding, logos, ISO stamp, banking credentials, software updates, and operational rules.
           </p>
         </div>
+      </div>
+
+      {/* Application Version & Software Update Section (Always Visible Above the Fold) */}
+      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4 text-xs" data-testid="settings-software-updates-card">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-red-50 border border-red-100 flex items-center justify-center text-red-600">
+              <Laptop className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Application Version &amp; Software Updates</h2>
+              <p className="text-[11px] text-slate-500">
+                Installed version verification, HTTPS GitHub Releases update channel, and safe desktop upgrades.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!isDesktop && (
+              <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                <Globe className="w-3 h-3 text-emerald-600" />
+                <span>Local / Cloud Web Edition</span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={handleCheckForUpdates}
+              disabled={updateStatus === 'checking' || updateStatus === 'downloading'}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F294A] hover:bg-[#1a3f70] text-white font-bold text-xs shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} />
+              <span>{updateStatus === 'checking' ? 'Checking Updates...' : updateStatus === 'error' ? 'Retry Check for Updates' : 'Check for Updates'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Version Information Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
+          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Application</span>
+            <span className="font-bold text-slate-900 text-xs mt-0.5 block">MSK Logistics ERP</span>
+            <span className="text-[10px] text-slate-500">
+              {isDesktop ? 'Windows Desktop (x64 EXE)' : 'Web Runtime'}
+            </span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Installed Version</span>
+            <span className="font-mono font-bold text-[#0F294A] text-sm mt-0.5 block">v{currentVersion}</span>
+            <span className="text-[10px] text-slate-500 font-mono">Build {buildId}</span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Latest Published</span>
+            <span className="font-mono font-bold text-slate-900 text-sm mt-0.5 block">
+              {latestVersion ? `v${latestVersion}` : '—'}
+            </span>
+            <span className="text-[10px] text-slate-500">
+              {lastCheckedAt ? `Checked ${new Date(lastCheckedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Click Check for Updates'}
+            </span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Update Status</span>
+            <div className="mt-1">
+              {updateStatus === 'available' ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                  <Download className="w-3 h-3 text-amber-600" />
+                  Update Available
+                </span>
+              ) : updateStatus === 'downloading' ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                  Downloading {downloadProgress?.percent || 0}%
+                </span>
+              ) : updateStatus === 'downloaded' ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                  Ready to Install
+                </span>
+              ) : updateStatus === 'error' ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                  <AlertCircle className="w-3 h-3 text-rose-600" />
+                  Check Failed
+                </span>
+              ) : updateStatus === 'not-available' ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                  Up to Date
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                  Production Build
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* HTTPS Release Feed Info */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span className="truncate">
+              Release Channel: <strong className="font-mono text-slate-800">{releaseChannel}</strong> (HTTPS + SHA-512 Verification)
+            </span>
+          </div>
+          <a
+            href={releaseChannel}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-bold text-[#0F294A] hover:text-red-600 shrink-0"
+          >
+            <span>View Releases</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+
+        {/* Dynamic Update Result / Download / Install Controls */}
+        {updateStatus === 'not-available' && (
+          <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-emerald-900">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-xs">Up to Date (v{currentVersion})</p>
+              <p className="text-[11px] text-emerald-800 mt-0.5">
+                {updateNote || `Your installed MSK Logistics ERP (v${currentVersion}) is up to date.`}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {updateStatus === 'available' && updateInfo && (
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3 text-amber-950">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-bold text-xs">New Release Available: v{updateInfo.version}</p>
+                <p className="text-[11px] text-amber-800">
+                  {updateInfo.releaseNotes || 'A newer official build is ready for download over HTTPS.'}
+                </p>
+              </div>
+              {isDesktop ? (
+                <button
+                  type="button"
+                  onClick={handleDownloadUpdate}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Update</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => window.open(releaseChannel, '_blank', 'noopener,noreferrer')}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Desktop Release</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {updateStatus === 'downloading' && downloadProgress && (
+          <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2">
+            <div className="flex items-center justify-between font-bold text-blue-900">
+              <span>Downloading Installer over HTTPS...</span>
+              <span className="font-mono">{downloadProgress.percent}%</span>
+            </div>
+            <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+              <div className="h-full bg-red-600 transition-all duration-200" style={{ width: `${downloadProgress.percent}%` }} />
+            </div>
+            <div className="flex items-center justify-between text-[11px] font-mono text-slate-600">
+              <span>{formatBytes(downloadProgress.transferred)} / {formatBytes(downloadProgress.total)}</span>
+              {downloadProgress.bytesPerSecond > 0 && <span>{formatBytes(downloadProgress.bytesPerSecond)}/s</span>}
+            </div>
+          </div>
+        )}
+
+        {updateStatus === 'downloaded' && (
+          <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-emerald-950">
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-xs">Update Verified &amp; Ready to Install (v{updateInfo?.version || latestVersion})</p>
+                <p className="text-[11px] text-emerald-800">
+                  SHA-512 package checksum passed. Restart MSK Logistics ERP to apply while preserving company settings and database data.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleInstallUpdate}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>Restart &amp; Install Update</span>
+            </button>
+          </div>
+        )}
+
+        {updateError && (
+          <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-rose-900">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-xs">Update Check Error</p>
+                <p className="text-[11px] text-rose-800 mt-0.5">{updateError}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCheckForUpdates}
+              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6 text-xs">
@@ -428,7 +814,7 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setSettings({ ...settings, invoicePrefix: e.target.value })}
                 className="w-full rounded border border-slate-300 p-2 font-mono font-bold"
               />
-              <span className="text-[10px] text-slate-500">H&T format produces: MSK/HT0001/NOV26, MSK/HT0002/NOV26, etc. (resets monthly per MMMYY)</span>
+              <span className="text-[10px] text-slate-500">Shared monthly structure uses each bill&apos;s code: MSK/HT0001/DEC26, MSK/CLR0001/DEC26, MSK/TI0001/DEC26, MSK/EC0001/DEC26, MSK/FWD0001/DEC26, MSK/CN0001/DEC26, MSK/PI0001/DEC26</span>
             </div>
             <div>
               <label className="block font-medium text-slate-700 mb-1">Next Sequence Number</label>
@@ -601,56 +987,6 @@ export const SettingsPage: React.FC = () => {
           </button>
         </div>
       </form>
-
-      {/* Application Information Section */}
-      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4 text-xs">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-red-50 border border-red-100 flex items-center justify-center text-red-600">
-              <Laptop className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Application Information</h2>
-              <p className="text-[11px] text-slate-500">
-                Installed application release version and runtime environment details.
-              </p>
-            </div>
-          </div>
-          {!isDesktop && (
-            <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-              <Globe className="w-3 h-3 text-emerald-600" />
-              <span>Cloud Web Edition</span>
-            </span>
-          )}
-        </div>
-
-        {/* Version Information Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Application</span>
-            <span className="font-bold text-slate-900 text-xs mt-0.5 block">MSK Logistics ERP</span>
-            <span className="text-[10px] text-slate-500">Enterprise Logistics Edition</span>
-          </div>
-
-          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Installed Version</span>
-            <span className="font-mono font-bold text-slate-900 text-xs mt-0.5 block">v{currentVersion}</span>
-            <span className="text-[10px] text-slate-500">
-              {isDesktop ? 'Windows Desktop (x64)' : 'Cloud Web App'}
-            </span>
-          </div>
-
-          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Status</span>
-            <div className="mt-1">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                Production Build
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 };

@@ -351,7 +351,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </p>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl xl:text-3xl font-extrabold text-[#102B4E] tracking-tight truncate">
-                    {loading ? '...' : (stats?.totalParties || 0)}
+                    {loading ? <span className="inline-block w-12 h-7 rounded-md bg-slate-200 animate-pulse align-middle" aria-label="Loading" /> : (stats?.totalParties || 0)}
                   </span>
                 </div>
               </div>
@@ -392,7 +392,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </p>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl xl:text-3xl font-extrabold text-[#102B4E] tracking-tight truncate">
-                    {loading ? '...' : (stats?.totalContainers || 0)}
+                    {loading ? <span className="inline-block w-12 h-7 rounded-md bg-slate-200 animate-pulse align-middle" aria-label="Loading" /> : (stats?.totalContainers || 0)}
                   </span>
                 </div>
               </div>
@@ -432,7 +432,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </p>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-2xl xl:text-3xl font-extrabold text-[#102B4E] tracking-tight truncate">
-                    {loading ? '...' : (stats?.invoicesThisMonth || 0)}
+                    {loading ? <span className="inline-block w-12 h-7 rounded-md bg-slate-200 animate-pulse align-middle" aria-label="Loading" /> : (stats?.invoicesThisMonth || 0)}
                   </span>
                 </div>
               </div>
@@ -475,7 +475,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     className="text-2xl xl:text-3xl font-extrabold text-[#102B4E] tracking-tight truncate"
                     title={formatCurrencyWithSymbol(stats?.outstandingAmount || 0)}
                   >
-                    {loading ? '...' : formatCurrencyWithSymbol(stats?.outstandingAmount || 0)}
+                    {loading ? <span className="inline-block w-24 h-7 rounded-md bg-slate-200 animate-pulse align-middle" aria-label="Loading" /> : formatCurrencyWithSymbol(stats?.outstandingAmount || 0)}
                   </span>
                 </div>
               </div>
@@ -555,7 +555,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="mt-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-xl font-black text-[#102B4E]">
-                    {loading ? '...' : (stats?.todayTeus || 0)}
+                    {loading ? <span className="inline-block w-10 h-6 rounded bg-slate-200 animate-pulse align-middle" aria-label="Loading" /> : (stats?.todayTeus || 0)}
                   </span>
                 </div>
                 <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">
@@ -577,7 +577,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="mt-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-xl font-black text-[#102B4E]">
-                    {loading ? '...' : (stats?.thisMonthTeus || 0)}
+                    {loading ? <span className="inline-block w-10 h-6 rounded bg-slate-200 animate-pulse align-middle" aria-label="Loading" /> : (stats?.thisMonthTeus || 0)}
                   </span>
                 </div>
                 <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">
@@ -599,7 +599,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="mt-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-xl font-black text-[#102B4E]">
-                    {loading ? '...' : (stats?.activeTeus || 0)}
+                    {loading ? <span className="inline-block w-10 h-6 rounded bg-slate-200 animate-pulse align-middle" aria-label="Loading" /> : (stats?.activeTeus || 0)}
                   </span>
                 </div>
                 <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">
@@ -621,7 +621,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div className="mt-2">
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-xl font-black text-[#102B4E]">
-                    {loading ? '...' : (stats?.totalTeus || 0)}
+                    {loading ? <span className="inline-block w-10 h-6 rounded bg-slate-200 animate-pulse align-middle" aria-label="Loading" /> : (stats?.totalTeus || 0)}
                   </span>
                 </div>
                 <p className="text-[9.5px] text-slate-500 font-medium mt-0.5 truncate">

@@ -1,8 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-try {
-  fs.appendFileSync(path.join(path.dirname(process.execPath), 'debug_main.log'), `[${new Date().toISOString()}] main.cjs loaded. execPath=${process.execPath}\n`);
-} catch (e) { }
 
 // Ensure the main process runs in GUI mode even if invoked in an environment with ELECTRON_RUN_AS_NODE
 delete process.env.ELECTRON_RUN_AS_NODE;
@@ -24,6 +21,7 @@ const { spawn } = require('child_process');
 const http = require('http');
 const net = require('net');
 const { URL } = require('url');
+const { setupUpdater } = require('./updater.cjs');
 
 // Consistently set Application Name so data resolves to "MSK Logistics ERP"
 app.name = 'MSK Logistics ERP';
@@ -49,8 +47,9 @@ app.on('second-instance', () => {
   }
 });
 
+const EXPLICIT_PROCESS_PORT = process.env.PORT ? Number(process.env.PORT) : null;
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
-let serverPort = Number(process.env.PORT || 5000);
+let serverPort = EXPLICIT_PROCESS_PORT || (app.isPackaged ? 5150 : 5000);
 const getClientUrl = () => (isDev ? 'http://localhost:3000' : `http://localhost:${serverPort}`);
 
 // Strip passwords and secrets from URLs for safe logging
@@ -73,10 +72,6 @@ function sanitizeLog(msg) {
 function logToFile(msg) {
   const sanitized = sanitizeLog(msg);
   const line = `[${new Date().toISOString()}] ${sanitized}\n`;
-  try {
-    const exeLog = path.join(path.dirname(process.execPath), 'app-runtime.log');
-    fs.appendFileSync(exeLog, line);
-  } catch { }
   try {
     const logDir = app.getPath('userData');
     if (!fs.existsSync(logDir)) {
@@ -126,6 +121,10 @@ function loadEnvVariables() {
               let val = trimmed.slice(eqIdx + 1).trim();
               if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
                 val = val.slice(1, -1);
+              }
+              if (key === 'PORT' && app.isPackaged && !EXPLICIT_PROCESS_PORT) {
+                // Packaged desktop app defaults to isolated desktop port 5150+ so it never collides with dev port 5000
+                continue;
               }
               if (!process.env[key]) {
                 process.env[key] = val;
@@ -219,25 +218,46 @@ function checkServerHealth(port) {
   });
 }
 
-function isPortAvailable(port) {
+function canBindPort(port, host) {
   return new Promise((resolve) => {
     const tester = net.createServer()
       .once('error', () => resolve(false))
       .once('listening', () => {
         tester.close(() => resolve(true));
-      })
-      .listen(port, '127.0.0.1');
+      });
+    if (host) {
+      tester.listen(port, host);
+    } else {
+      tester.listen(port);
+    }
   });
 }
 
+async function isPortAvailable(port) {
+  const anyInterfaceFree = await canBindPort(port, null);
+  if (!anyInterfaceFree) return false;
+  return await canBindPort(port, '127.0.0.1');
+}
+
 async function resolveServerPort(preferredPort) {
-  for (let p = preferredPort; p <= preferredPort + 10; p++) {
-    const health = await checkServerHealth(p);
-    if (health.active && health.isMsk && health.databaseConfigured) {
-      return { port: p, reuseExisting: true };
+  // In packaged desktop mode, NEVER reuse an external process running on port 5000
+  // (e.g., localhost dev server or an older installation's background process).
+  // Always claim a free port so this EXE strictly serves its own bundled app.asar build.
+  if (!app.isPackaged) {
+    for (let p = preferredPort; p <= preferredPort + 10; p++) {
+      const health = await checkServerHealth(p);
+      if (health.active && health.isMsk && health.databaseConfigured) {
+        return { port: p, reuseExisting: true };
+      }
+      if (await isPortAvailable(p)) {
+        return { port: p, reuseExisting: false };
+      }
     }
-    if (await isPortAvailable(p)) {
-      return { port: p, reuseExisting: false };
+  } else {
+    for (let p = preferredPort; p <= preferredPort + 50; p++) {
+      if (await isPortAvailable(p)) {
+        return { port: p, reuseExisting: false };
+      }
     }
   }
   return { port: preferredPort, reuseExisting: false };
@@ -256,7 +276,7 @@ async function waitForServer(port, timeoutMs = 15000) {
 }
 
 async function startServerIfNeeded() {
-  const basePort = Number(process.env.PORT || 5000);
+  const basePort = EXPLICIT_PROCESS_PORT || (app.isPackaged ? 5150 : 5000);
   logToFile(`Checking port availability starting at ${basePort}...`);
   const resolved = await resolveServerPort(basePort);
   serverPort = resolved.port;
@@ -376,6 +396,17 @@ function createMenu() {
       label: 'Help',
       submenu: [
         {
+          label: 'Check for Updates...',
+          click: () => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents
+                .executeJavaScript("window.dispatchEvent(new CustomEvent('open-updater-modal'))")
+                .catch(() => {});
+            }
+          },
+        },
+        { type: 'separator' },
+        {
           label: 'About MSK Logistics',
           click: () => {
             shell.openExternal('https://www.msklogisticsolution.in');
@@ -439,22 +470,35 @@ function createWindow() {
   });
 }
 
-let hasRegisteredVersionHandler = false;
-
-function loadMainApp() {
-  createWindow();
-  if (!hasRegisteredVersionHandler) {
-    hasRegisteredVersionHandler = true;
-    ipcMain.handle('updater:get-version', () => app.getVersion());
+async function clearStaleRendererCacheIfNeeded() {
+  if (!mainWindow || isDev) return;
+  try {
+    const indexPath = path.join(__dirname, '..', 'client', 'dist', 'index.html');
+    const stat = fs.existsSync(indexPath) ? fs.statSync(indexPath) : null;
+    const stamp = `${app.getVersion()}:${stat ? `${Math.round(stat.mtimeMs)}:${stat.size}` : 'unknown'}`;
+    const stampFile = path.join(app.getPath('userData'), 'last-build-stamp.txt');
+    const prevStamp = fs.existsSync(stampFile) ? fs.readFileSync(stampFile, 'utf8').trim() : '';
+    if (prevStamp !== stamp) {
+      logToFile(`New application build detected (${prevStamp || 'none'} -> ${stamp}). Clearing cached renderer resources...`);
+      await mainWindow.webContents.session.clearCache();
+      fs.writeFileSync(stampFile, stamp, 'utf8');
+    }
+  } catch (err) {
+    logToFile(`[Cache Clear Warning] ${err.message}`);
   }
+}
+
+async function loadMainApp() {
+  createWindow();
+  setupUpdater(() => mainWindow, () => serverProcess, logToFile);
+  await clearStaleRendererCacheIfNeeded();
   const targetUrl = getClientUrl();
   logToFile(`Loading main application: ${targetUrl}`);
   mainWindow.loadURL(targetUrl).catch((err) => {
     logToFile(`Initial loadURL failed, retrying in 1s: ${err.message}`);
     setTimeout(() => {
-      mainWindow?.loadURL(targetUrl).catch(() => {
-        const indexPath = path.join(__dirname, '..', 'client', 'dist', 'index.html');
-        mainWindow?.loadFile(indexPath).catch(() => { });
+      mainWindow?.loadURL(targetUrl).catch((retryErr) => {
+        logToFile(`Retry loadURL failed: ${retryErr.message}`);
       });
     }, 1000);
   });

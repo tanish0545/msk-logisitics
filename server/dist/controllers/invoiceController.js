@@ -781,12 +781,19 @@ export class InvoiceController {
                             return res.status(200).json(enrichInvoiceWithMetadata(replayed));
                         }
                     }
-                    const isInvoiceNumberCollision = (txErr.code === 'P2002' && target.includes('invoiceNumber')) ||
-                        (typeof txErr.message === 'string' &&
-                            (txErr.message.includes('Unique constraint failed on the fields: (`invoiceNumber`)') ||
-                                txErr.message.includes('Unique constraint failed on the fields: (invoiceNumber)')));
-                    if (isInvoiceNumberCollision && attempt < maxAttempts) {
-                        console.warn(`[InvoiceController] P2002 collision on invoiceNumber (attempt ${attempt}/${maxAttempts}). Retrying with fresh sequence...`);
+                    const rawCode = String(txErr.meta?.code || '');
+                    const msgText = String(txErr.message || '');
+                    const isSequenceOrConcurrencyConflict = txErr.code === 'P2034' ||
+                        (txErr.code === 'P2002' && (target.includes('invoiceNumber') || target.includes('InvoiceSequence'))) ||
+                        (txErr.code === 'P2010' && ['23505', '40001', '40P01'].includes(rawCode)) ||
+                        msgText.includes('Unique constraint failed on the fields: (`invoiceNumber`)') ||
+                        msgText.includes('Unique constraint failed on the fields: (invoiceNumber)') ||
+                        msgText.includes('InvoiceSequence_pkey') ||
+                        msgText.includes('InvoiceSequence_prefix_financialYear_key');
+                    const canReallocateNumber = !requestedInvoiceNumber ||
+                        SequenceService.isManagedInvoiceNumber(seqBillType, requestedInvoiceNumber, invDate, settings?.invoicePrefix);
+                    if (isSequenceOrConcurrencyConflict && canReallocateNumber && attempt < maxAttempts) {
+                        console.warn(`[InvoiceController] Transient sequence/concurrency conflict (${txErr.code || rawCode || 'conflict'}, attempt ${attempt}/${maxAttempts}). Retrying...`);
                         requestedInvoiceNumber = undefined;
                         await new Promise((r) => setTimeout(r, 40 * attempt + Math.floor(Math.random() * 30)));
                         continue;
@@ -858,8 +865,11 @@ export class InvoiceController {
             if (existing.status === 'FINALIZED' && req.user?.role !== 'ADMIN') {
                 return res.status(403).json({ error: 'Finalized invoices cannot be modified without Admin authorization.' });
             }
-            const { invoiceDate, dueDate, exporterId, jobId, exporterName, jobNumber, jobDate, shippingBills, chaName, sbNumbers, subtype, billToName, billToAddress, billToGstin, billToState, billToStateCode, consigneeName, consigneeAddress, fromCfs, toCfs, vesselVoyage, mblHbl, portOfLoading, portOfDischarge, reasonForCredit, currency, items, containers, discountAmount, notes, terms, status, templateId, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
-            const partyStateCode = existing.billToStateCode;
+            const { invoiceDate, dueDate, partyId, exporterId, jobId, exporterName, jobNumber, jobDate, shippingBills, chaName, sbNumbers, subtype, billToName, billToAddress, billToGstin, billToState, billToStateCode, consigneeName, consigneeAddress, fromCfs, toCfs, vesselVoyage, mblHbl, portOfLoading, portOfDischarge, reasonForCredit, currency, items, containers, discountAmount, notes, terms, status, templateId, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
+            const targetParty = partyId !== undefined && partyId !== existing.partyId && partyId
+                ? await prisma.party.findUnique({ where: { id: partyId }, select: { id: true, stateCode: true } })
+                : null;
+            const partyStateCode = billToStateCode || targetParty?.stateCode || existing.billToStateCode;
             const activeCurrency = currency !== undefined ? currency : (existing.currency || 'INR');
             let activeNotes = notes !== undefined ? notes : existing.notes;
             if (templateId && ['format-1', 'format-2', 'format-3', 'format-4', 'format-5'].includes(templateId)) {
@@ -973,6 +983,7 @@ export class InvoiceController {
                 invoiceDate: invoiceDate ? new Date(invoiceDate) : existing.invoiceDate,
                 dueDate: dueDate ? new Date(dueDate) : existing.dueDate,
                 exporterId: exporterId !== undefined ? exporterId : existing.exporterId,
+                partyId: partyId !== undefined ? partyId : existing.partyId,
                 jobId: jobId !== undefined ? jobId : existing.jobId,
                 billToName: billToName !== undefined ? billToName : existing.billToName,
                 billToAddress: billToAddress !== undefined ? billToAddress : existing.billToAddress,
@@ -1546,5 +1557,169 @@ export class InvoiceController {
     }
     static async verifyInvoice(req, res) {
         return InvoiceController.verifyBill(req, res);
+    }
+    /**
+     * Connected company-configured defaults and real master/historical suggestions
+     * for Shipping Bills (number + date), CHAs, Vessels, Ports, and Shipping Lines.
+     */
+    static async getSuggestions(_req, res) {
+        try {
+            const [settings, jobs, invoices, dataEntries] = await Promise.all([
+                prisma.companySettings.findUnique({ where: { id: 'default' } }),
+                prisma.job.findMany({
+                    include: {
+                        party: { select: { id: true, legalName: true } },
+                    },
+                    orderBy: { createdAt: 'desc' },
+                    take: 250,
+                }),
+                prisma.invoice.findMany({
+                    select: {
+                        id: true,
+                        invoiceNumber: true,
+                        sbNumbers: true,
+                        notes: true,
+                        exporterId: true,
+                        partyId: true,
+                        vesselVoyage: true,
+                        portOfLoading: true,
+                        portOfDischarge: true,
+                        exporter: { select: { id: true, name: true } },
+                        party: { select: { id: true, legalName: true } },
+                        job: { select: { id: true, jobNumber: true } },
+                    },
+                    orderBy: { createdAt: 'desc' },
+                    take: 250,
+                }),
+                prisma.dataEntryRecord.findMany({
+                    select: { shippingLine: true },
+                    take: 200,
+                    orderBy: { createdAt: 'desc' },
+                }),
+            ]);
+            const sbMap = new Map();
+            const toIsoDate = (raw) => {
+                const clean = String(raw || '').trim();
+                if (!clean)
+                    return '';
+                if (/^\d{4}-\d{2}-\d{2}$/.test(clean))
+                    return clean;
+                const dmy = clean.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+                if (dmy)
+                    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+                const d = new Date(clean);
+                return isNaN(d.getTime()) ? '' : d.toISOString().split('T')[0];
+            };
+            for (const j of jobs) {
+                if (j.sbNumber && j.sbNumber.trim()) {
+                    const num = j.sbNumber.trim();
+                    if (!sbMap.has(num.toUpperCase())) {
+                        sbMap.set(num.toUpperCase(), {
+                            sbNumber: num,
+                            sbDate: j.createdAt ? new Date(j.createdAt).toISOString().split('T')[0] : '',
+                            jobNumber: j.jobNumber,
+                            partyId: j.partyId || undefined,
+                            partyName: j.party?.legalName || undefined,
+                            source: 'Job Master',
+                        });
+                    }
+                }
+            }
+            const chaSet = new Set();
+            const vesselSet = new Set();
+            const polSet = new Set();
+            const podSet = new Set();
+            const shippingLineSet = new Set();
+            for (const inv of invoices) {
+                const notes = inv.notes || '';
+                const chaMatch = notes.match(/\[CHA:(.+?)\]/);
+                if (chaMatch?.[1]?.trim())
+                    chaSet.add(chaMatch[1].trim());
+                if (inv.vesselVoyage?.trim())
+                    vesselSet.add(inv.vesselVoyage.trim());
+                if (inv.portOfLoading?.trim())
+                    polSet.add(inv.portOfLoading.trim());
+                if (inv.portOfDischarge?.trim())
+                    podSet.add(inv.portOfDischarge.trim());
+                const sbTag = notes.match(/\[SHIPPING_BILLS:(\[.*?\])\]/s);
+                if (sbTag) {
+                    try {
+                        const parsed = JSON.parse(sbTag[1]);
+                        if (Array.isArray(parsed)) {
+                            for (const item of parsed) {
+                                const num = String(item?.sbNumber || '').trim();
+                                if (!num)
+                                    continue;
+                                const key = num.toUpperCase();
+                                if (!sbMap.has(key)) {
+                                    sbMap.set(key, {
+                                        sbNumber: num,
+                                        sbDate: toIsoDate(item?.sbDate || ''),
+                                        jobNumber: inv.job?.jobNumber || undefined,
+                                        exporterId: inv.exporterId || undefined,
+                                        exporterName: inv.exporter?.name || undefined,
+                                        partyId: inv.partyId || undefined,
+                                        partyName: inv.party?.legalName || undefined,
+                                        source: inv.invoiceNumber,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                if (inv.sbNumbers && inv.sbNumbers.trim()) {
+                    for (const part of inv.sbNumbers.split(',').map((s) => s.trim()).filter(Boolean)) {
+                        const [numRaw, dtRaw] = part.split('/').map((s) => s.trim());
+                        if (!numRaw)
+                            continue;
+                        const key = numRaw.toUpperCase();
+                        if (!sbMap.has(key)) {
+                            sbMap.set(key, {
+                                sbNumber: numRaw,
+                                sbDate: toIsoDate(dtRaw || ''),
+                                jobNumber: inv.job?.jobNumber || undefined,
+                                exporterId: inv.exporterId || undefined,
+                                exporterName: inv.exporter?.name || undefined,
+                                partyId: inv.partyId || undefined,
+                                partyName: inv.party?.legalName || undefined,
+                                source: inv.invoiceNumber,
+                            });
+                        }
+                    }
+                }
+            }
+            for (const de of dataEntries) {
+                if (de.shippingLine?.trim())
+                    shippingLineSet.add(de.shippingLine.trim());
+            }
+            return res.json({
+                companyConfig: settings
+                    ? {
+                        companyName: settings.companyName,
+                        state: settings.state,
+                        stateCode: settings.stateCode,
+                        invoicePrefix: settings.invoicePrefix,
+                        cgstDefaultRate: settings.cgstDefaultRate,
+                        sgstDefaultRate: settings.sgstDefaultRate,
+                        igstDefaultRate: settings.igstDefaultRate,
+                        termsAndConditions: settings.termsAndConditions,
+                        bankName: settings.bankName,
+                        bankAccountNo: settings.bankAccountNo,
+                        bankIfsc: settings.bankIfsc,
+                    }
+                    : null,
+                shippingBills: Array.from(sbMap.values()),
+                chaNames: Array.from(chaSet),
+                vessels: Array.from(vesselSet),
+                portsOfLoading: Array.from(polSet),
+                portsOfDischarge: Array.from(podSet),
+                shippingLines: Array.from(shippingLineSet),
+            });
+        }
+        catch (err) {
+            console.error('Error building suggestions:', err);
+            return res.status(500).json({ error: 'Unable to load reference suggestions' });
+        }
     }
 }

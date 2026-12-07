@@ -19,7 +19,9 @@ export const UpdateNotificationModal: React.FC = () => {
 
   const [isOpen, setIsOpen] = useState(false);
   const [status, setStatus] = useState<UpdaterStatus>('idle');
-  const [currentVersion, setCurrentVersion] = useState<string>('1.0.0');
+  const [currentVersion, setCurrentVersion] = useState<string>('1.0.2');
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  const [releaseChannel, setReleaseChannel] = useState<string>('https://github.com/manasmhatre-2005/msk-logisitics/releases');
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -28,9 +30,20 @@ export const UpdateNotificationModal: React.FC = () => {
   useEffect(() => {
     if (!isDesktop || !window.electronAPI) return;
 
-    // Fetch initial installed desktop version
+    // Fetch initial installed desktop version & updater state
     window.electronAPI.getVersion().then((v) => {
       if (v) setCurrentVersion(v);
+    }).catch(() => {});
+
+    window.electronAPI.getUpdaterState?.().then((state) => {
+      if (!state) return;
+      if (state.currentVersion) setCurrentVersion(state.currentVersion);
+      if (state.latestVersion !== undefined) setLatestVersion(state.latestVersion || null);
+      if (state.releaseChannel) setReleaseChannel(state.releaseChannel);
+      if (state.info) setUpdateInfo(state.info);
+      if (state.progress) setProgress(state.progress);
+      if (state.error) setErrorMessage(state.error);
+      if (state.status && state.status !== 'idle') setStatus(state.status);
     }).catch(() => {});
 
     // Global event listener to open modal from Header, Sidebar, or Settings
@@ -49,11 +62,15 @@ export const UpdateNotificationModal: React.FC = () => {
     // Listen for updater status events from main process
     const unsubscribeStatus = window.electronAPI.onUpdaterStatus((payload) => {
       setStatus(payload.status);
+      if (payload.currentVersion) setCurrentVersion(payload.currentVersion);
+      if (payload.latestVersion !== undefined) setLatestVersion(payload.latestVersion || null);
+      if (payload.releaseChannel) setReleaseChannel(payload.releaseChannel);
 
       if (payload.status === 'checking') {
         setErrorMessage(null);
       } else if (payload.status === 'available' && payload.info) {
         setUpdateInfo(payload.info);
+        setLatestVersion(payload.info.version);
         setIsOpen(true);
       } else if (payload.status === 'downloading') {
         setIsDownloading(true);
@@ -65,8 +82,10 @@ export const UpdateNotificationModal: React.FC = () => {
         setIsOpen(true);
       } else if (payload.status === 'not-available') {
         setIsDownloading(false);
+        setErrorMessage(null);
+        if (payload.info) setUpdateInfo(payload.info);
         if (payload.info?.version) {
-          setCurrentVersion(payload.info.version);
+          setLatestVersion(payload.info.version);
         }
       } else if (payload.status === 'error') {
         setIsDownloading(false);
@@ -196,18 +215,30 @@ export const UpdateNotificationModal: React.FC = () => {
 
         {/* Content Body */}
         <div className="p-6 space-y-4 overflow-y-auto flex-1 text-slate-700 text-xs">
-          {/* Current Version Information Badge */}
-          <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
-            <div className="flex items-center gap-2.5">
-              <Info className="w-4 h-4 text-slate-500" />
-              <div>
-                <p className="font-bold text-slate-800 text-xs">Installed Application Version</p>
-                <p className="text-slate-500 text-[11px]">Windows 64-bit Desktop Build</p>
+          {/* Current & Latest Version Information Badges */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
+              <div className="flex items-center gap-2">
+                <Info className="w-4 h-4 text-slate-500 shrink-0" />
+                <div>
+                  <p className="font-bold text-slate-800 text-[11px]">Installed</p>
+                  <p className="text-slate-500 text-[10px]">Windows x64</p>
+                </div>
               </div>
+              <span className="font-mono font-bold text-xs px-2 py-0.5 bg-white border border-slate-200 rounded-md text-slate-800">
+                v{currentVersion}
+              </span>
             </div>
-            <span className="font-mono font-bold text-xs px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-800 shadow-2xs">
-              v{currentVersion}
-            </span>
+
+            <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200">
+              <div>
+                <p className="font-bold text-slate-800 text-[11px]">Latest Release</p>
+                <p className="text-slate-500 text-[10px] truncate max-w-[120px]" title={releaseChannel}>GitHub HTTPS</p>
+              </div>
+              <span className="font-mono font-bold text-xs px-2 py-0.5 bg-white border border-slate-200 rounded-md text-slate-800">
+                {latestVersion ? `v${latestVersion}` : `v${currentVersion}`}
+              </span>
+            </div>
           </div>
 
           {/* Status: Checking for Updates */}
@@ -361,7 +392,7 @@ export const UpdateNotificationModal: React.FC = () => {
                 className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${status === 'checking' ? 'animate-spin' : ''}`} />
-                <span>{status === 'checking' ? 'Checking...' : 'Check for Updates'}</span>
+                <span>{status === 'checking' ? 'Checking...' : status === 'error' ? 'Retry Check' : 'Check for Updates'}</span>
               </button>
             </>
           )}

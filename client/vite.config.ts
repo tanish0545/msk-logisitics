@@ -4,6 +4,24 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const isProd = mode === 'production';
+  const apiTarget =
+    process.env.VITE_API_TARGET ||
+    `http://127.0.0.1:${process.env.BACKEND_PORT || process.env.PORT || '5000'}`;
+
+  const configureProxy = (proxy: any) => {
+    proxy.on('error', (err: any, _req: any, res: any) => {
+      console.error(`[Vite Proxy Error] Backend unreachable at ${apiTarget}: ${err?.code || err?.message}`);
+      if (res && !res.headersSent && typeof res.writeHead === 'function') {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            error: `Backend API server unreachable at ${apiTarget} (${err?.code || 'ECONNREFUSED'}). Ensure the MSK ERP backend server is running.`,
+          })
+        );
+      }
+    });
+  };
+
   return {
     plugins: [react()],
     build: {
@@ -36,14 +54,16 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: {
         '/api': {
-          target: 'http://127.0.0.1:5000',
+          target: apiTarget,
           changeOrigin: true,
           secure: false,
+          configure: configureProxy,
         },
         '/bills': {
-          target: 'http://127.0.0.1:5000',
+          target: apiTarget,
           changeOrigin: true,
           secure: false,
+          configure: configureProxy,
         },
       },
     },

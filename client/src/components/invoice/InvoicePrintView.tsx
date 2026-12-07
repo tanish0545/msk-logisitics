@@ -52,14 +52,23 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
     ? `${base}/bills/${invoice.verificationToken}.pdf`
     : `${base}/invoices`;
 
+  const isTaxInvoiceOnly =
+    invoice.billType === 'TAX_INVOICE' ||
+    invoice.billType === 'STANDARD' ||
+    !invoice.billType;
+
   useEffect(() => {
+    if (isTaxInvoiceOnly) {
+      setQrDataUrl('');
+      return;
+    }
     QRCode.toDataURL(directPdfUrl, {
       width: 140,
       margin: 1,
       color: { dark: '#0f172a', light: '#ffffff' },
       errorCorrectionLevel: 'M',
     }).then(setQrDataUrl).catch(() => { });
-  }, [directPdfUrl]);
+  }, [directPdfUrl, isTaxInvoiceOnly]);
 
   if (invoice.billType === 'EMPTY_CONTAINER') {
     return <EmptyContainerPrintView invoice={invoice} isOpen={true} onClose={onClose} companySettings={settings} displayMode={displayMode} />;
@@ -181,13 +190,33 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
       <div className="relative z-10 flex flex-col flex-1 justify-between space-y-0">
         <div>
           {/* ============================================================ */}
-          {/* 1. MASTER 3-COLUMN HEADER + "TAX INVOICE" STRIP */}
+          {/* 1. APPROVED TAX INVOICE HEADER (LEFT LOGO / RIGHT HEADING ONLY, NO QR) */}
           {/* ============================================================ */}
-          <StandardInvoiceHeader
-            settings={settings}
-            documentTitle={settings?.invoiceTitle || 'TAX INVOICE'}
-            qrDataUrl={qrDataUrl}
-          />
+          <div className="border-b-2 border-[#0F294A] bg-white">
+            <div className="h-[3px] bg-[#DC2626] w-full" />
+            <div className="grid grid-cols-12 items-stretch">
+              <div className="col-span-5 p-3 border-r-2 border-[#0F294A] flex items-center justify-center bg-[#EEF3F8]/45">
+                <img
+                  src="/images/msk-logistics-logo-transparent.png"
+                  alt="MSK Logistic Solution"
+                  className="max-h-[68px] w-auto object-contain block select-none"
+                  loading="eager"
+                  onError={(e) => {
+                    const img = e.currentTarget as HTMLImageElement;
+                    if (!img.dataset.fallbackApplied) {
+                      img.dataset.fallbackApplied = '1';
+                      img.src = '/images/msk-logo.png';
+                    }
+                  }}
+                />
+              </div>
+              <div className="col-span-7 p-4 flex items-center justify-center bg-white">
+                <h1 className="text-2xl sm:text-[26px] font-black tracking-[0.14em] text-[#0F294A] uppercase text-center select-none">
+                  TAX INVOICE
+                </h1>
+              </div>
+            </div>
+          </div>
 
           {/* ============================================================ */}
           {/* 2. CUSTOMER DETAILS (LEFT) & DATE / INVOICE NO (RIGHT) */}
@@ -232,9 +261,9 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
             <div className="col-span-7 px-3 py-1.5 border-r-2 border-[#0F294A] font-bold text-[#0F294A] uppercase truncate">
               EXPORTER NAME : <span className="text-slate-950">{invoice.exporter?.name || invoice.exporterName || invoice.consigneeName || ''}</span>
             </div>
-            {/* Right: Shipping Bill / Reference */}
-            <div className="col-span-5 px-3 py-1.5 font-bold text-slate-950 uppercase truncate">
-              {invoice.sbNumbers || invoice.shippingBillNo || invoice.job?.sbNumber || ''}
+            {/* Right: Shipping Bill Number & Date */}
+            <div className="col-span-5 px-3 py-1.5 font-bold text-[#0F294A] uppercase truncate">
+              SHIPPING BILL : <span className="text-slate-950">{invoice.sbNumbers || (invoice as any).shippingBillNo || invoice.job?.sbNumber || ''}</span>
             </div>
           </div>
         </div>
@@ -331,15 +360,21 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
         {/* 7. FOOTER — TERMS & CONDITIONS (LEFT) + BANK DETAILS (RIGHT) */}
         {/* ============================================================ */}
         <div className="grid grid-cols-12 border-b-2 border-[#0F294A] text-[9px] bg-transparent">
-          {/* LEFT: Terms & Conditions with 4th point */}
+          {/* LEFT: Terms & Conditions */}
           <div className="col-span-7 p-2.5 sm:p-3 border-r-2 border-[#0F294A] space-y-1.5 bg-transparent">
             <h4 className="font-black text-[#0F294A] uppercase text-[9.5px]">Terms &amp; Conditions:</h4>
-            <ol className="list-decimal list-inside space-y-1 text-slate-700 text-[8.5px] leading-relaxed">
-              <li>Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.</li>
-              <li>All business is transacted subject to standard Freight Forwarders Association Conditions.</li>
-              <li>No claims for discrepancies will be entertained unless notified in writing within 7 days.</li>
-              <li className="font-semibold text-slate-900">Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.</li>
-            </ol>
+            {invoice.terms ? (
+              <div className="space-y-1 text-slate-700 text-[8.5px] leading-relaxed whitespace-pre-line">
+                {invoice.terms}
+              </div>
+            ) : (
+              <ol className="list-decimal list-inside space-y-1 text-slate-700 text-[8.5px] leading-relaxed">
+                <li>Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.</li>
+                <li>All business is transacted subject to standard Freight Forwarders Association Conditions.</li>
+                <li>No claims for discrepancies will be entertained unless notified in writing within 7 days.</li>
+                <li className="font-semibold text-slate-900">Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.</li>
+              </ol>
+            )}
           </div>
 
           {/* RIGHT: Bank Remittance Details */}
@@ -368,13 +403,13 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
         <div className="grid grid-cols-12 items-center p-2.5 sm:p-3 bg-transparent">
           <div className="col-span-7 text-[8.5px] text-slate-600 space-y-1">
             <p className="font-semibold text-[#0F294A]">
-              Document Verification Reference
+              Official GST Tax Invoice
             </p>
             <p className="text-[7.5px] font-mono text-slate-500">
-              Ref: {invoice.verificationToken ? invoice.verificationToken.slice(0, 16).toUpperCase() : (invoice.invoiceNumber || 'MSK-BILL')}
+              Invoice No: {invoice.invoiceNumber || 'MSK-TAX-INV'}
             </p>
             <p className="text-[7.5px] text-slate-500">
-              System-generated GST invoice. Scan top-right QR code to open PDF copy.
+              Subject to Navi Mumbai Jurisdiction. System-generated invoice for GST &amp; billing records.
             </p>
           </div>
           <div className="col-span-5 text-center space-y-1">
@@ -425,14 +460,16 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <button
-              onClick={handleCopyVerifyUrl}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-colors cursor-pointer"
-              title="Copy QR Verification Link"
-            >
-              {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{copiedUrl ? 'Copied' : 'Copy Link'}</span>
-            </button>
+            {!isTaxInvoiceOnly && (
+              <button
+                onClick={handleCopyVerifyUrl}
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-colors cursor-pointer"
+                title="Copy QR Verification Link"
+              >
+                {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{copiedUrl ? 'Copied' : 'Copy Link'}</span>
+              </button>
+            )}
 
             <button
               onClick={() => setIsEmailOpen(true)}

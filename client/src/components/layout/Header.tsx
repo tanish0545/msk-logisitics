@@ -8,6 +8,7 @@ import {
   LogOut,
   Loader2,
   Menu,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -35,6 +36,18 @@ export const Header: React.FC<HeaderProps> = ({
   const canBill = !isOperator && user?.role !== 'VIEWER';
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [appVersion, setAppVersion] = useState<string>('1.0.2');
+
+  useEffect(() => {
+    if (window.electronAPI?.isDesktop) {
+      window.electronAPI.getVersion().then((v) => { if (v) setAppVersion(v); }).catch(() => {});
+    } else {
+      fetch('/api/system/version')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d?.version) setAppVersion(d.version); })
+        .catch(() => {});
+    }
+  }, []);
 
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
@@ -185,10 +198,34 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="px-3.5 py-2 border-b border-slate-100">
                 <p className="font-bold text-slate-900">{user?.name || 'MSK System Administrator'}</p>
                 <p className="text-[11px] text-slate-500 font-mono truncate">{user?.email}</p>
-                <span className="inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-red-50 text-red-600 border border-red-200 uppercase">
-                  {user?.role}
-                </span>
+                <div className="flex items-center justify-between mt-1">
+                  <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-red-50 text-red-600 border border-red-200 uppercase">
+                    {user?.role}
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold text-slate-500" data-testid="app-version-badge">
+                    v{appVersion}
+                  </span>
+                </div>
               </div>
+
+              {typeof window !== 'undefined' && Boolean(window.electronAPI?.isDesktop) && (
+                <div className="pt-1 px-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      window.dispatchEvent(new CustomEvent('open-updater-modal'));
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[#0F294A] hover:bg-slate-100 font-semibold transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <RefreshCw className="w-3.5 h-3.5 text-[#0F294A]" />
+                      <span>Check for Updates</span>
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-500">v{appVersion}</span>
+                  </button>
+                </div>
+              )}
 
               {/* Sign Out Option */}
               <div className="pt-1 px-1">

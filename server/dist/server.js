@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import app from './app.js';
@@ -37,7 +38,7 @@ async function gracefulShutdown(signal) {
                 const timeout = setTimeout(() => {
                     activeServer.closeAllConnections?.();
                     resolve();
-                }, 3000);
+                }, 1200);
                 activeServer.close(() => {
                     clearTimeout(timeout);
                     resolve();
@@ -83,10 +84,35 @@ async function bootstrap() {
     if (globalServerState.__mskHttpServer?.listening) {
         await new Promise((resolve) => globalServerState.__mskHttpServer.close(() => resolve()));
     }
+    // Verify port is genuinely free before binding (prevents unhandled dual-stack EADDRINUSE crashes)
+    const portFree = await new Promise((resolve) => {
+        const probe = http.createServer();
+        probe.once('error', () => resolve(false));
+        probe.once('listening', () => {
+            probe.close(() => resolve(true));
+        });
+        probe.listen(config.port);
+    });
+    if (!portFree) {
+        console.error(`[Server Error] Port ${config.port} is already in use (EADDRINUSE). Another backend or desktop instance may already be running on port ${config.port}.`);
+        await disconnectDatabase();
+        process.exit(1);
+        return;
+    }
     const httpServer = app.listen(config.port, () => {
         console.log(`🚀 MSK Logistics ERP Server running on http://localhost:${config.port}`);
         console.log(`📡 GST Integration: ${config.gst.isMock ? 'MOCK SANDBOX' : 'LIVE GSP'}`);
         console.log(`💬 WhatsApp Integration: ${config.whatsapp.isMock ? 'MOCK SANDBOX' : 'LIVE CLOUD API'}`);
+    });
+    httpServer.on('error', async (err) => {
+        if (err.code === 'EADDRINUSE') {
+            console.error(`[Server Error] Port ${config.port} became unavailable (EADDRINUSE). Stopping duplicate server startup.`);
+        }
+        else {
+            console.error('[Server Error] HTTP server error:', err);
+        }
+        await disconnectDatabase();
+        process.exit(1);
     });
     globalServerState.__mskHttpServer = httpServer;
     // Bind shutdown handlers once per process

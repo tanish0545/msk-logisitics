@@ -9,17 +9,22 @@ export declare class SequenceService {
      */
     static getMonthYearCode(date?: Date): string;
     /**
-     * Monthly H&T numbering applies exclusively to HT_BILL (MSK/HT0001/NOV26).
-     * Proformo and all other categories continue on their existing FY sequence format.
+     * All active MSK invoice categories share the unified monthly numbering convention:
+     * `<COMPANY_ROOT>/<BILL_CODE><4-DIGIT_SEQ>/<MMMYY>` (e.g. `MSK/HT0001/DEC26`, `MSK/CLR0001/DEC26`, `MSK/TI0001/DEC26`).
+     * Legacy FY numbers (`MSK/CLR/2026-27/0001`) remain recognized read-only in historical checks.
      */
-    static isMonthlyHtType(billType: string): boolean;
+    static isMonthlyHtType(_billType: string): boolean;
     /**
      * Check whether a supplied invoice number belongs to the managed auto-sequence format
-     * for the specified billType and invoice date.
+     * (either current `<PREFIX><SEQ>/<MMMYY>` or historical `<PREFIX>/<FY>/<SEQ>`)
      */
     static isManagedInvoiceNumber(billType: string, invoiceNumber: string, invoiceDate?: Date, companyPrefix?: string): boolean;
     /**
-     * Get standard prefix for bill type
+     * Derive company root (default "MSK") from configured CompanySettings.invoicePrefix (e.g. "MSK/HT" -> "MSK")
+     */
+    static getCompanyRoot(companyPrefix?: string): string;
+    /**
+     * Get standard prefix `<ROOT>/<CODE>` for each configured bill type
      */
     static getPrefixForBillType(billType: string, companyPrefix?: string): string;
     /**

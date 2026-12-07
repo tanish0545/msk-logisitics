@@ -480,14 +480,14 @@ export const EmptyContainerPrintView: React.FC<EmptyContainerPrintViewProps> = (
             <p className="font-bold text-[#0F294A] text-[10.5px]">
               For {settings.companyName || MSK_COMPANY_NAME}
             </p>
-            <div className="h-8 flex items-center justify-center">
+            <div className="h-12 flex items-center justify-center">
               {settings.signatureUrl ? (
-                <img src={settings.signatureUrl} alt="Signature" className="h-7 w-auto object-contain" />
+                <img src={settings.signatureUrl} alt="Signature" className="h-10 w-auto object-contain" />
               ) : (
-                <div className="w-32 border-b border-dashed border-slate-400 h-5" />
+                <div className="w-36 border-b border-dashed border-slate-400 mt-7" />
               )}
             </div>
-            <p className="text-[9px] text-slate-600 font-medium">Authorised Signatory</p>
+            <p className="text-[9px] text-slate-700 font-semibold">Authorised Signatory</p>
           </div>
         </div>
 

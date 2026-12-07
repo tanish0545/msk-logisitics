@@ -159,6 +159,8 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
   const [exporterName, setExporterName] = useState('');
   const [chaName, setChaName] = useState('');
   const [exporters, setExporters] = useState<any[]>([]);
+  const [sbSuggestions, setSbSuggestions] = useState<Array<{ sbNumber: string; sbDate: string; exporterName?: string }>>([]);
+  const [chaSuggestions, setChaSuggestions] = useState<string[]>([]);
 
   // H&T Subtype: 'HT_BILL' (H&T Bill) or 'PROFORMO' (Proformo Bill)
   const [htSubtype, setHtSubtype] = useState<'HT_BILL' | 'PROFORMO'>('HT_BILL');
@@ -250,18 +252,23 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
     const fetchMasters = async () => {
       setLoadingMasters(true);
       try {
-        const [partiesRes, jobsRes, settingsRes, exportersRes, masterChargesRes] = await Promise.all([
+        const [partiesRes, jobsRes, settingsRes, exportersRes, masterChargesRes, sugRes] = await Promise.all([
           api.getParties(),
           api.getJobs(),
           api.getSettings(),
           api.getExporters().catch(() => []),
           api.getCharges(true).catch(() => []),
+          api.getInvoiceSuggestions().catch(() => null),
         ]);
         setParties(partiesRes || []);
         setJobs(jobsRes || []);
         setSettings(settingsRes);
         setExporters(exportersRes || []);
         setMasterCharges(masterChargesRes || []);
+        if (sugRes) {
+          setSbSuggestions(sugRes.shippingBills || []);
+          setChaSuggestions(sugRes.chaNames || []);
+        }
 
         // Preselect initial party or restore from initialInvoice
         if (initialInvoice) {
@@ -385,17 +392,9 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         if (!active) return;
         const d = invoiceDate ? new Date(invoiceDate) : new Date();
         const safe = isNaN(d.getTime()) ? new Date() : d;
-        let fallback: string;
-        if (htSubtype === 'PROFORMO') {
-          const m = safe.getMonth();
-          const y = safe.getFullYear();
-          const fy = m >= 3 ? `${y}-${String(y + 1).slice(-2)}` : `${y - 1}-${String(y).slice(-2)}`;
-          fallback = `MSK/HT/${fy}/0001`;
-        } else {
-          const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-          const period = `${months[safe.getMonth()] || 'JAN'}${String(safe.getFullYear()).slice(-2)}`;
-          fallback = `MSK/HT0001/${period}`;
-        }
+        const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        const period = `${months[safe.getMonth()] || 'JAN'}${String(safe.getFullYear()).slice(-2)}`;
+        const fallback = htSubtype === 'PROFORMO' ? `MSK/PI0001/${period}` : `MSK/HT0001/${period}`;
         setAutoNumber(fallback);
         setInvoiceNumber((prev) => (!prev || !isCustomNumber ? fallback : prev));
       });
@@ -1393,8 +1392,16 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           </span>
                           <input
                             type="text"
+                            list="ht-sb-suggestions"
                             value={sb.sbNumber}
-                            onChange={(e) => handleUpdateShippingBill(sb.id, 'sbNumber', e.target.value.toUpperCase())}
+                            onChange={(e) => {
+                              const val = e.target.value.toUpperCase();
+                              handleUpdateShippingBill(sb.id, 'sbNumber', val);
+                              const match = sbSuggestions.find((s) => s.sbNumber.toUpperCase() === val.trim());
+                              if (match?.sbDate && !sb.sbDate) {
+                                handleUpdateShippingBill(sb.id, 'sbDate', match.sbDate);
+                              }
+                            }}
                             placeholder="Shipping Bill No."
                             className="col-span-6 min-w-0 px-2 py-1 bg-white border border-slate-300 rounded font-mono font-bold text-slate-900 text-[11px] focus:ring-1 focus:ring-blue-500"
                           />
@@ -1414,6 +1421,13 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           </button>
                         </div>
                       ))}
+                      <datalist id="ht-sb-suggestions">
+                        {sbSuggestions.map((s) => (
+                          <option key={s.sbNumber} value={s.sbNumber}>
+                            {s.sbDate ? `${s.sbNumber} (${s.sbDate})` : s.sbNumber}{s.exporterName ? ` — ${s.exporterName}` : ''}
+                          </option>
+                        ))}
+                      </datalist>
                     </div>
                   </div>
 
@@ -1464,9 +1478,9 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-slate-900 text-xs font-semibold focus:ring-1 focus:ring-blue-500"
                         />
                         <datalist id="cha-suggestions">
-                          <option value="MSK Custom House Agency" />
-                          <option value="MSK Logistics Clearing & Forwarding" />
-                          <option value="Insignia Custom House Agency" />
+                          {chaSuggestions.map((name) => (
+                            <option key={name} value={name} />
+                          ))}
                         </datalist>
                         <span className="text-[9px] text-slate-400 mt-1 block">
                           Select suggestion or type custom CHA name

@@ -3,6 +3,7 @@ import { useAuth, AuthProvider } from './context/AuthContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { BillTypeSelectionModal } from './components/invoice/BillTypeSelectionModal';
+import { UpdateNotificationModal } from './components/common/UpdateNotificationModal';
 import { Modal } from './components/common/Modal';
 
 // Synchronous core entrypoint (always instant on initial paint)
@@ -35,6 +36,7 @@ const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default:
 // Heavy Modals & Print Views
 const GlobalSearchModal = lazy(() => import('./components/layout/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })));
 const InvoiceWizard = lazy(() => import('./components/invoice/InvoiceWizard').then((m) => ({ default: m.InvoiceWizard })));
+const TaxInvoiceForm = lazy(() => import('./components/invoice/TaxInvoiceForm').then((m) => ({ default: m.TaxInvoiceForm })));
 const InvoicePrintView = lazy(() => import('./components/invoice/InvoicePrintView').then((m) => ({ default: m.InvoicePrintView })));
 const CreditNoteForm = lazy(() => import('./components/credit-note/CreditNoteForm').then((m) => ({ default: m.CreditNoteForm })));
 const CreditNotePrintView = lazy(() => import('./components/credit-note/CreditNotePrintView').then((m) => ({ default: m.CreditNotePrintView })));
@@ -104,6 +106,7 @@ const MainApp: React.FC = () => {
   const [isBillTypeModalOpen, setIsBillTypeModalOpen] = useState(false);
   const [selectedBillType, setSelectedBillType] = useState<BillType | null>(null);
   const [isInvoiceWizardOpen, setIsInvoiceWizardOpen] = useState(false);
+  const [isTaxInvoiceFormOpen, setIsTaxInvoiceFormOpen] = useState(false);
   const [isCreditNoteFormOpen, setIsCreditNoteFormOpen] = useState(false);
   const [isClearanceBillFormOpen, setIsClearanceBillFormOpen] = useState(false);
   const [isHtBillFormOpen, setIsHtBillFormOpen] = useState(false);
@@ -379,6 +382,8 @@ const MainApp: React.FC = () => {
       setIsForwardingBillFormOpen(true);
     } else if (billType === 'CLEARANCE_BILL') {
       setIsClearanceBillFormOpen(true);
+    } else if (billType === 'TAX_INVOICE' || billType === 'STANDARD') {
+      setIsTaxInvoiceFormOpen(true);
     } else {
       setSelectedBillType(null);
       setIsInvoiceWizardOpen(true);
@@ -398,6 +403,8 @@ const MainApp: React.FC = () => {
       setIsForwardingBillFormOpen(true);
     } else if (billType === 'CLEARANCE_BILL') {
       setIsClearanceBillFormOpen(true);
+    } else if (billType === 'TAX_INVOICE' || (billType as string) === 'STANDARD') {
+      setIsTaxInvoiceFormOpen(true);
     } else {
       setIsInvoiceWizardOpen(true);
     }
@@ -618,7 +625,23 @@ const MainApp: React.FC = () => {
         onSelectBillType={handleSelectBillType}
       />
 
-      {/* Invoice Creation Wizard Modal */}
+      {/* Dedicated Tax Invoice Creation Form */}
+      {isTaxInvoiceFormOpen && (
+        <TaxInvoiceForm
+          isOpen={isTaxInvoiceFormOpen}
+          onClose={() => setIsTaxInvoiceFormOpen(false)}
+          initialParty={prefilledPartyForWizard}
+          onSuccess={(savedTaxInv) => {
+            setIsTaxInvoiceFormOpen(false);
+            setInvoiceRefreshCounter((c) => c + 1);
+            setPrintableInvoice(savedTaxInv);
+            setSelectedInvoiceId(savedTaxInv.id);
+            setCurrentTab('invoices');
+          }}
+        />
+      )}
+
+      {/* Invoice Creation Wizard Modal (Fallback Only) */}
       {isInvoiceWizardOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-xs p-2 sm:p-5">
           <div className="max-w-6xl mx-auto">
@@ -758,6 +781,8 @@ const MainApp: React.FC = () => {
           onClose={() => setPrintableEmptyContainer(null)}
         />
       )}
+      {/* Desktop Software Updater Modal */}
+      <UpdateNotificationModal />
       </Suspense>
     </div>
   );

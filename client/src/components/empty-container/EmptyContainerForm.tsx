@@ -242,10 +242,10 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
       api.getNextInvoiceNumber('EMPTY_CONTAINER', todayStr)
         .then((res) => setInvoiceNumber(res.nextInvoiceNumber))
         .catch(() => {
-          const now = new Date();
-          const year = now.getFullYear();
-          const nextYear = String(year + 1).slice(-2);
-          setInvoiceNumber(`MSK/EC/${year}-${nextYear}/0001`);
+          const safe = new Date();
+          const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+          const period = `${months[safe.getMonth()] || 'JAN'}${String(safe.getFullYear()).slice(-2)}`;
+          setInvoiceNumber(`MSK/EC0001/${period}`);
         });
     }
 
@@ -563,7 +563,7 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
                 type="text"
                 value={invoiceNumber}
                 onChange={(e) => setInvoiceNumber(e.target.value)}
-                placeholder="MSK/EC/2026-27/0001"
+                placeholder="Auto MSK/EC0001/..."
                 className="w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono font-bold text-slate-900 bg-white"
               />
             </div>

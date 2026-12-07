@@ -75,6 +75,8 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
   const [masterContainers, setMasterContainers] = useState<Container[]>([]);
   const [masterCharges, setMasterCharges] = useState<any[]>([]);
   const [settings, setSettings] = useState<any>(null);
+  const [sbSuggestions, setSbSuggestions] = useState<Array<{ sbNumber: string; sbDate: string; exporterName?: string }>>([]);
+  const [chaSuggestions, setChaSuggestions] = useState<string[]>([]);
   const [loadingMasters, setLoadingMasters] = useState(false);
 
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -154,13 +156,14 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
     const loadMasters = async () => {
       setLoadingMasters(true);
       try {
-        const [pRes, eRes, jRes, cRes, contRes, sRes] = await Promise.all([
+        const [pRes, eRes, jRes, cRes, contRes, sRes, sugRes] = await Promise.all([
           api.getParties(),
           api.getExporters(),
           api.getJobs(),
           api.getCharges(true),
           api.getContainers().catch(() => []),
           api.getSettings().catch(() => null),
+          api.getInvoiceSuggestions().catch(() => null),
         ]);
         if (!active) return;
         setParties(pRes || []);
@@ -169,6 +172,10 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
         setMasterCharges(cRes || []);
         setMasterContainers(contRes || []);
         setSettings(sRes);
+        if (sugRes) {
+          setSbSuggestions(sugRes.shippingBills || []);
+          setChaSuggestions(sugRes.chaNames || []);
+        }
 
         if (initialInvoice) {
           const meta = initialInvoice.clearanceMeta || {};
@@ -303,7 +310,11 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
       })
       .catch(() => {
         if (!active) return;
-        const fallback = `MSK/CLR/2026-27/0001`;
+        const d = invoiceDate ? new Date(invoiceDate) : new Date();
+        const safe = isNaN(d.getTime()) ? new Date() : d;
+        const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+        const period = `${months[safe.getMonth()] || 'JAN'}${String(safe.getFullYear()).slice(-2)}`;
+        const fallback = `MSK/CLR0001/${period}`;
         setAutoNumber(fallback);
         setInvoiceNumber((prev) => (!prev || !isCustomNumber ? fallback : prev));
       });
@@ -894,7 +905,7 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
                       setInvoiceNumber(e.target.value);
                       setIsCustomNumber(Boolean(e.target.value.trim() && e.target.value.trim() !== autoNumber.trim()));
                     }}
-                    placeholder="Auto MSK/CLR/..."
+                    placeholder="Auto MSK/CLR0001/..."
                     className="w-full h-8 px-2 border border-slate-300 rounded bg-white font-mono font-bold"
                   />
                 </div>
@@ -922,7 +933,27 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
 
                 <div>
                   <label className="block text-[10px] font-bold text-slate-600 mb-1">Shipping Bill No.</label>
-                  <input type="text" value={sbNumber} onChange={(e) => setSbNumber(e.target.value)} placeholder="Enter SB No." className="w-full h-8 px-2 border border-slate-300 rounded bg-white font-mono" />
+                  <input
+                    type="text"
+                    list="clr-sb-suggestions"
+                    value={sbNumber}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSbNumber(val);
+                      const match = sbSuggestions.find((s) => s.sbNumber.toLowerCase() === val.trim().toLowerCase());
+                      if (match?.sbDate && !sbDate) setSbDate(match.sbDate);
+                      if (match?.exporterName && !exporterName) setExporterName(match.exporterName);
+                    }}
+                    placeholder="Enter or pick SB No."
+                    className="w-full h-8 px-2 border border-slate-300 rounded bg-white font-mono"
+                  />
+                  <datalist id="clr-sb-suggestions">
+                    {sbSuggestions.map((s) => (
+                      <option key={s.sbNumber} value={s.sbNumber}>
+                        {s.sbDate ? `${s.sbNumber} (${s.sbDate})` : s.sbNumber}{s.exporterName ? ` — ${s.exporterName}` : ''}
+                      </option>
+                    ))}
+                  </datalist>
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-slate-600 mb-1">Shipping Bill Date</label>
@@ -940,7 +971,10 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-slate-600 mb-1">CHA Name</label>
-                  <input type="text" value={chaName} onChange={(e) => setChaName(e.target.value)} placeholder="CHA Agency Name" className="w-full h-8 px-2 border border-slate-300 rounded bg-white" />
+                  <input type="text" list="clr-cha-suggestions" value={chaName} onChange={(e) => setChaName(e.target.value)} placeholder="CHA Agency Name" className="w-full h-8 px-2 border border-slate-300 rounded bg-white" />
+                  <datalist id="clr-cha-suggestions">
+                    {chaSuggestions.map((c) => <option key={c} value={c} />)}
+                  </datalist>
                 </div>
 
                 <div>

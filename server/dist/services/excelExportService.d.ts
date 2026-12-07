@@ -46,7 +46,11 @@ export declare class ExcelExportService {
      * Build a clean single-worksheet A4 Landscape fit-to-1-page Excel workbook
      * containing Corporate Header -> Party/Job/Date -> Carting Details (10 cols) -> Stuffing Details (9 cols).
      */
-    static buildSingleSheetWorkbook(records: any[], filters?: ExcelExportFilters, sessionPayload?: UnifiedOperationalExcelPayload | null): Promise<ExcelJS.Workbook>;
+    static buildSingleSheetWorkbook(records: any[], filters?: ExcelExportFilters, sessionPayload?: UnifiedOperationalExcelPayload | null): Promise<{
+        workbook: ExcelJS.Workbook;
+        paginationMode: 'ONE_PAGE_FIT' | 'MULTI_PAGE_READABLE';
+        totalDataRows: number;
+    }>;
     /**
      * Streams the unified single-sheet A4 Landscape Excel (.xlsx) report to the Express Response
      */

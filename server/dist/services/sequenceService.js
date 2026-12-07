@@ -28,51 +28,65 @@ export class SequenceService {
         return `${mon}${yr}`;
     }
     /**
-     * Monthly H&T numbering applies exclusively to HT_BILL (MSK/HT0001/NOV26).
-     * Proformo and all other categories continue on their existing FY sequence format.
+     * All active MSK invoice categories share the unified monthly numbering convention:
+     * `<COMPANY_ROOT>/<BILL_CODE><4-DIGIT_SEQ>/<MMMYY>` (e.g. `MSK/HT0001/DEC26`, `MSK/CLR0001/DEC26`, `MSK/TI0001/DEC26`).
+     * Legacy FY numbers (`MSK/CLR/2026-27/0001`) remain recognized read-only in historical checks.
      */
-    static isMonthlyHtType(billType) {
-        return billType === 'HT_BILL';
+    static isMonthlyHtType(_billType) {
+        return true;
     }
     /**
      * Check whether a supplied invoice number belongs to the managed auto-sequence format
-     * for the specified billType and invoice date.
+     * (either current `<PREFIX><SEQ>/<MMMYY>` or historical `<PREFIX>/<FY>/<SEQ>`)
      */
     static isManagedInvoiceNumber(billType, invoiceNumber, invoiceDate = new Date(), companyPrefix) {
         const prefix = this.getPrefixForBillType(billType, companyPrefix);
-        if (this.isMonthlyHtType(billType)) {
-            const period = this.getMonthYearCode(invoiceDate);
-            const suffix = `/${period}`;
-            if (!invoiceNumber.startsWith(prefix) || !invoiceNumber.endsWith(suffix))
-                return false;
+        const period = this.getMonthYearCode(invoiceDate);
+        const suffix = `/${period}`;
+        if (invoiceNumber.startsWith(prefix) && invoiceNumber.endsWith(suffix)) {
             const middle = invoiceNumber.slice(prefix.length, invoiceNumber.length - suffix.length);
-            return /^\d{1,7}$/.test(middle);
+            if (/^\d{1,7}$/.test(middle))
+                return true;
         }
         const finYear = this.getFinancialYear(invoiceDate);
         return invoiceNumber.startsWith(`${prefix}/${finYear}/`);
     }
     /**
-     * Get standard prefix for bill type
+     * Derive company root (default "MSK") from configured CompanySettings.invoicePrefix (e.g. "MSK/HT" -> "MSK")
+     */
+    static getCompanyRoot(companyPrefix) {
+        const raw = (companyPrefix || 'MSK/HT').trim().replace(/\/+$/, '');
+        if (!raw)
+            return 'MSK';
+        const firstSeg = raw.split('/')[0]?.trim();
+        return firstSeg || 'MSK';
+    }
+    /**
+     * Get standard prefix `<ROOT>/<CODE>` for each configured bill type
      */
     static getPrefixForBillType(billType, companyPrefix) {
         const cleanPrefix = (companyPrefix || 'MSK/HT').trim().replace(/\/+$/, '');
+        const root = this.getCompanyRoot(companyPrefix);
         switch (billType) {
             case 'CREDIT_NOTE':
-                return 'MSK/CN';
+                return `${root}/CN`;
             case 'EMPTY_CONTAINER':
-                return 'MSK/EC';
-            case 'HT_BILL':
+                return `${root}/EC`;
             case 'PROFORMO':
             case 'PERFORMO':
-                return cleanPrefix || 'MSK/HT';
+            case 'PROFORMA':
+                return `${root}/PI`;
+            case 'HT_BILL':
+                return cleanPrefix || `${root}/HT`;
             case 'FORWARDING':
-                return 'MSK/FWD';
+                return `${root}/FWD`;
             case 'CLEARANCE_BILL':
-                return 'MSK/CLR';
+                return `${root}/CLR`;
             case 'TAX_INVOICE':
-                return 'MSK/TI';
+            case 'STANDARD':
+                return `${root}/TI`;
             default:
-                return cleanPrefix || 'MSK/HT';
+                return `${root}/TI`;
         }
     }
     /**
@@ -86,6 +100,12 @@ export class SequenceService {
             const suffix = `/${period}`;
             const sequenceId = `${prefix.replace(/[\/\\]/g, '_')}_${period}`;
             const padLength = 4;
+            // Ensure sequence row exists without racing on either PK ("id") or ("prefix", "financialYear")
+            await tx.$executeRaw `
+        INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
+        VALUES (${sequenceId}, ${prefix}, ${period}, 0, NOW())
+        ON CONFLICT DO NOTHING;
+      `;
             const updated = await tx.$queryRaw `
         WITH max_existing AS (
           SELECT COALESCE(
@@ -110,12 +130,12 @@ export class SequenceService {
               CHAR_LENGTH("invoiceNumber") - ${prefix.length + suffix.length}::integer
             ) ~ '^[0-9]{1,7}$'
         )
-        INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
-        SELECT ${sequenceId}, ${prefix}, ${period}, (SELECT max_seq FROM max_existing) + 1, NOW()
-        ON CONFLICT ("prefix", "financialYear")
-        DO UPDATE SET
+        UPDATE "InvoiceSequence"
+        SET
           "currentSeq" = GREATEST("InvoiceSequence"."currentSeq", (SELECT max_seq FROM max_existing)) + 1,
           "updatedAt" = NOW()
+        WHERE "prefix" = ${prefix}
+          AND "financialYear" = ${period}
         RETURNING "currentSeq";
       `;
             const nextNumber = updated && updated.length > 0 ? updated[0].currentSeq : 1;
@@ -125,7 +145,13 @@ export class SequenceService {
         const sequenceId = `${prefix.replace(/[\/\\]/g, '_')}_${finYear}`;
         const padLength = billType === 'CREDIT_NOTE' ? 3 : 4;
         const fullPrefix = `${prefix}/${finYear}/`;
-        // Single atomic round trip: scan max numeric suffix (1..7 digits), upsert & row-lock InvoiceSequence, increment, and return next sequence
+        // Ensure sequence row exists without racing on either PK ("id") or ("prefix", "financialYear")
+        await tx.$executeRaw `
+      INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
+      VALUES (${sequenceId}, ${prefix}, ${finYear}, 0, NOW())
+      ON CONFLICT DO NOTHING;
+    `;
+        // Single atomic update: scan max numeric suffix (1..7 digits), row-lock InvoiceSequence, increment, and return next sequence
         const updated = await tx.$queryRaw `
       WITH max_existing AS (
         SELECT COALESCE(
@@ -136,12 +162,12 @@ export class SequenceService {
         WHERE LEFT("invoiceNumber", ${fullPrefix.length}::integer) = ${fullPrefix}
           AND substr("invoiceNumber", ${fullPrefix.length + 1}::integer) ~ '^[0-9]{1,7}$'
       )
-      INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
-      SELECT ${sequenceId}, ${prefix}, ${finYear}, (SELECT max_seq FROM max_existing) + 1, NOW()
-      ON CONFLICT ("prefix", "financialYear")
-      DO UPDATE SET
+      UPDATE "InvoiceSequence"
+      SET
         "currentSeq" = GREATEST("InvoiceSequence"."currentSeq", (SELECT max_seq FROM max_existing)) + 1,
         "updatedAt" = NOW()
+      WHERE "prefix" = ${prefix}
+        AND "financialYear" = ${finYear}
       RETURNING "currentSeq";
     `;
         const nextNumber = updated && updated.length > 0 ? updated[0].currentSeq : 1;
@@ -246,11 +272,16 @@ export class SequenceService {
             const sequenceId = `${prefix.replace(/[\/\\]/g, '_')}_${period}`;
             await tx.$executeRaw `
         INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
-        VALUES (${sequenceId}, ${prefix}, ${period}, ${num}::integer, NOW())
-        ON CONFLICT ("prefix", "financialYear")
-        DO UPDATE SET
-          "currentSeq" = GREATEST("InvoiceSequence"."currentSeq", EXCLUDED."currentSeq"),
-          "updatedAt" = NOW();
+        VALUES (${sequenceId}, ${prefix}, ${period}, 0, NOW())
+        ON CONFLICT DO NOTHING;
+      `;
+            await tx.$executeRaw `
+        UPDATE "InvoiceSequence"
+        SET
+          "currentSeq" = GREATEST("InvoiceSequence"."currentSeq", ${num}::integer),
+          "updatedAt" = NOW()
+        WHERE "prefix" = ${prefix}
+          AND "financialYear" = ${period};
       `;
             return;
         }
@@ -270,11 +301,16 @@ export class SequenceService {
         }
         await tx.$executeRaw `
       INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
-      VALUES (${sequenceId}, ${prefix}, ${finYear}, ${num}::integer, NOW())
-      ON CONFLICT ("prefix", "financialYear")
-      DO UPDATE SET
-        "currentSeq" = GREATEST("InvoiceSequence"."currentSeq", EXCLUDED."currentSeq"),
-        "updatedAt" = NOW();
+      VALUES (${sequenceId}, ${prefix}, ${finYear}, 0, NOW())
+      ON CONFLICT DO NOTHING;
+    `;
+        await tx.$executeRaw `
+      UPDATE "InvoiceSequence"
+      SET
+        "currentSeq" = GREATEST("InvoiceSequence"."currentSeq", ${num}::integer),
+        "updatedAt" = NOW()
+      WHERE "prefix" = ${prefix}
+        AND "financialYear" = ${finYear};
     `;
     }
 }

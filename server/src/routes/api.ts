@@ -133,6 +133,7 @@ router.delete('/charges/:id', requireRole(['ADMIN']), ChargeController.delete);
 
 // Invoices (Strictly restricted from Data Entry Operators)
 router.get('/invoices', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING']), InvoiceController.getAll);
+router.get('/invoices/suggestions', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING', 'OPERATIONS']), InvoiceController.getSuggestions);
 router.get('/invoices/next-number', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.getNextInvoiceNumber);
 router.get('/invoices/:id', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING']), InvoiceController.getById);
 router.post('/invoices/calculate', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.calculate);
