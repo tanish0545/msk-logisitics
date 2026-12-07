@@ -26,7 +26,7 @@ import {
 import { api } from '../services/api';
 import { formatCurrency, getCurrencySymbol } from '../utils/currency';
 import { InvoicePrintView } from '../components/invoice/InvoicePrintView';
-import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_EMAIL } from '../constants/company';
+import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_EMAIL, MSK_PHONE } from '../constants/company';
 
 interface BillVerificationPageProps {
   token: string;
@@ -496,7 +496,7 @@ export const BillVerificationPage: React.FC<BillVerificationPageProps> = ({ toke
           </div>
         </div>
         <p className="text-[10px] text-slate-500">
-          {MSK_REGISTERED_OFFICE_ADDRESS} • Phone: +91 8104592823 • Email: {MSK_EMAIL}
+          {MSK_REGISTERED_OFFICE_ADDRESS} • Phone: {MSK_PHONE} • Email: {MSK_EMAIL}
         </p>
       </footer>
     </div>

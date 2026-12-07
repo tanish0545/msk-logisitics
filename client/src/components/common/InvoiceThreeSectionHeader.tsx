@@ -1,5 +1,15 @@
 import React from 'react';
 import { ShieldCheck } from 'lucide-react';
+import {
+  MSK_COMPANY_NAME,
+  MSK_REGISTERED_OFFICE_ADDRESS,
+  MSK_GSTIN,
+  MSK_PAN,
+  MSK_TAN,
+  MSK_PHONE,
+  MSK_EMAIL,
+  normalizeCompanyWebsite,
+} from '../../constants/company';
 
 interface InvoiceThreeSectionHeaderProps {
   companySettings?: any;
@@ -14,16 +24,14 @@ export const InvoiceThreeSectionHeader: React.FC<InvoiceThreeSectionHeaderProps>
   invoiceNumber,
   scanLabel = 'SCAN TO VERIFY',
 }) => {
-  const companyName = companySettings?.companyName || 'MSK LOGISTIC SOLUTION';
-  const address =
-    companySettings?.address ||
-    'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614.';
-  const gstin = companySettings?.gstin || '27AXWPK4562G1ZX';
-  const pan = companySettings?.pan || 'AXWPK4562G';
-  const tan = companySettings?.tan || 'PNEA12948F';
-  const phone = companySettings?.phone || '+91 8104592823';
-  const email = companySettings?.email || 'accounts@msklogisticsolution.com';
-  const website = companySettings?.website || 'www.msklogisticsolution.com';
+  const companyName = companySettings?.companyName || MSK_COMPANY_NAME;
+  const address = companySettings?.address || MSK_REGISTERED_OFFICE_ADDRESS;
+  const gstin = companySettings?.gstin || MSK_GSTIN;
+  const pan = companySettings?.pan || MSK_PAN;
+  const tan = companySettings?.tan || MSK_TAN;
+  const phone = companySettings?.phone || MSK_PHONE;
+  const email = companySettings?.email || MSK_EMAIL;
+  const website = normalizeCompanyWebsite(companySettings?.website);
 
   const mskLogoUrl = companySettings?.logoUrl || '/images/msk-logo.png';
   const isoLogoUrl = companySettings?.isoLogoUrl || '/images/iso-logo.png';
@@ -80,9 +88,9 @@ export const InvoiceThreeSectionHeader: React.FC<InvoiceThreeSectionHeaderProps>
           {scanLabel}
         </span>
         {qrDataUrl ? (
-          <img src={qrDataUrl} alt="QR Verification" className="w-13 h-13 object-contain" />
+          <img src={qrDataUrl} alt="QR Verification" className="w-20 h-20 object-contain border border-slate-300 bg-white p-0.5" />
         ) : (
-          <div className="w-13 h-13 bg-slate-100 flex items-center justify-center text-[8px] text-slate-400">
+          <div className="w-20 h-20 bg-slate-100 flex items-center justify-center text-[8px] text-slate-400">
             QR Code
           </div>
         )}

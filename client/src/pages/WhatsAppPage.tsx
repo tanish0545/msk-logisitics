@@ -15,6 +15,7 @@ import { api } from '../services/api';
 import { WhatsAppMessage, WhatsAppTemplate } from '../types/index';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
+import { MSK_COMPANY_NAME, MSK_PHONE } from '../constants/company';
 
 export const WhatsAppPage: React.FC = () => {
   const [messages, setMessages] = useState<WhatsAppMessage[]>([]);
@@ -140,9 +141,13 @@ export const WhatsAppPage: React.FC = () => {
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Sender Phone ID</span>
           <div className="flex items-center gap-2 mt-2">
             <Phone className="w-4 h-4 text-emerald-600" />
-            <span className="text-base font-mono font-bold text-slate-900">+91 98200 12345</span>
+            <span className="text-base font-mono font-bold text-slate-900">
+              {connectionStatus?.details?.displayPhoneNumber || MSK_PHONE}
+            </span>
           </div>
-          <p className="text-xs text-slate-500 mt-1">Verified: LOGIBILL LOGISTICS</p>
+          <p className="text-xs text-slate-500 mt-1">
+            Verified: {connectionStatus?.details?.verifiedName || MSK_COMPANY_NAME}
+          </p>
         </div>
 
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">

@@ -21,6 +21,27 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
   autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
 
+  // On Windows with oneClick:false NSIS installers, electron-updater's NsisUpdater omits /currentuser
+  // when invoking the downloaded installer silently (--updated /S --force-run), causing NSIS to stall
+  // on the per-user vs all-users scope check. Inject /currentuser (or /allusers) when missing.
+  if (process.platform === 'win32' && typeof autoUpdater.spawnLog === 'function') {
+    const origSpawnLog = autoUpdater.spawnLog.bind(autoUpdater);
+    autoUpdater.spawnLog = (cmd, args = [], env = undefined, stdio = 'ignore') => {
+      const nextArgs = Array.isArray(args) ? [...args] : [];
+      if (
+        nextArgs.includes('--updated') &&
+        !nextArgs.includes('/currentuser') &&
+        !nextArgs.includes('/allusers')
+      ) {
+        const isMachineInstall = process.execPath.toLowerCase().includes('\\program files');
+        const scopeFlag = isMachineInstall ? '/allusers' : '/currentuser';
+        const idx = nextArgs.indexOf('--updated');
+        nextArgs.splice(idx + 1, 0, scopeFlag);
+      }
+      return origSpawnLog(cmd, nextArgs, env, stdio);
+    };
+  }
+
   // Custom logging
   autoUpdater.logger = {
     info: (msg) => logToFile(`[Updater Info] ${msg}`),

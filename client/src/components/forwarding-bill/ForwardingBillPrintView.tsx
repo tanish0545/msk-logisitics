@@ -46,9 +46,9 @@ export const ForwardingBillPrintView: React.FC<ForwardingBillPrintViewProps> = (
     const directPdfUrl = token ? `${base}/bills/${token}.pdf` : `${base}/invoices`;
 
     QRCode.toDataURL(directPdfUrl, {
-      width: 140,
-      margin: 1,
-      color: { dark: '#0f172a', light: '#ffffff' },
+      width: 360,
+      margin: 2,
+      color: { dark: '#000000', light: '#ffffff' },
       errorCorrectionLevel: 'M',
     })
       .then(setQrDataUrl)

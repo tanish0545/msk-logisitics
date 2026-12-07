@@ -59,7 +59,7 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     QRCode.toDataURL(verifyUrl, {
-      width: 300,
+      width: 360,
       margin: 2,
       color: {
         dark: '#000000',

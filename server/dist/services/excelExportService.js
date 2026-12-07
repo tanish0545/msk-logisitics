@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_EMAIL, MSK_WEBSITE, MSK_PHONE } from '../constants/company.js';
 function formatExcelDate(val) {
     if (!val)
         return '';
@@ -217,7 +218,7 @@ export class ExcelExportService {
         // Company Address & Official Contact Row
         sheet.mergeCells('A2:J2');
         const addrCell = sheet.getCell('A2');
-        addrCell.value = 'Office No-A-428, 4th Floor, Balaji Bhawan, Plot No-42A, Sector 11, CBD Belapur, Navi Mumbai 400 614 | Web: www.msklogisticsolution.in | Email: info@msklogisticsolution.com';
+        addrCell.value = `${MSK_REGISTERED_OFFICE_ADDRESS} | Phone: ${MSK_PHONE} | Web: ${MSK_WEBSITE} | Email: ${MSK_EMAIL}`;
         addrCell.font = { name: 'Calibri', size: 9, color: { argb: 'FF334155' } };
         addrCell.alignment = { horizontal: 'center', vertical: 'middle' };
         addrCell.border = { bottom: { style: 'medium', color: { argb: darkBorderHex } } };

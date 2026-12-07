@@ -73,7 +73,7 @@ export class EmailService {
    */
   static generateEmailHtml(invoice: any, settings: any, customMessage?: string, recipientName?: string): string {
     const company = settings?.companyName || 'MSK LOGISTIC SOLUTION';
-    const address = MSK_REGISTERED_OFFICE_ADDRESS;
+    const address = settings?.address || MSK_REGISTERED_OFFICE_ADDRESS;
     const phone = settings?.phone || MSK_PHONE;
     const email = settings?.email || MSK_EMAIL;
     const currSym = invoice.currency === 'USD' ? '$' : '₹';

@@ -1,5 +1,6 @@
 import { config } from '../config/index.js';
 import prisma from '../prisma.js';
+import { MSK_COMPANY_NAME, MSK_PHONE } from '../constants/company.js';
 
 export interface SendWhatsAppParams {
   recipientPhone: string;
@@ -146,9 +147,9 @@ export class WhatsAppService {
       connected: true,
       mode: 'MOCK_SANDBOX_SIMULATOR',
       details: {
-        phoneNumberId: 'MOCK_PHONE_919820012345',
-        displayPhoneNumber: '+91 98200 12345',
-        verifiedName: 'LOGIBILL LOGISTICS SOLUTIONS PVT. LTD.',
+        phoneNumberId: 'MOCK_PHONE_918108672929',
+        displayPhoneNumber: MSK_PHONE,
+        verifiedName: MSK_COMPANY_NAME,
         qualityRating: 'GREEN',
         status: 'ACTIVE_DEMO_MODE',
       },

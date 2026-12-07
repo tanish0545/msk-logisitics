@@ -59,10 +59,10 @@ export const EmptyContainerPrintView: React.FC<EmptyContainerPrintViewProps> = (
   useEffect(() => {
     if (!isOpen) return;
     QRCode.toDataURL(verifyUrl, {
-      width: 140,
-      margin: 1,
+      width: 360,
+      margin: 2,
       color: {
-        dark: '#0f172a',
+        dark: '#000000',
         light: '#ffffff',
       },
       errorCorrectionLevel: 'M',

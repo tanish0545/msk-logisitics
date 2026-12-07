@@ -1,33 +1,40 @@
 # RELEASE NOTES — MSK LOGISTICS ERP v1.0.2
 
 **Release Version:** `1.0.2`  
-**Build Tag:** `1.0.2+4bb4d5d0`  
+**Build Tag:** `1.0.2+0cef4d69` (`clientBundleEntry: index-B_9aKZmT.js`)  
 **Release Date:** 2026-12-07  
-**Windows Installer:** `c:\MSK-Software\msk-logisitics\dist-electron\MSK Logistics ERP Setup.exe` (`217,124,896` bytes, x64 NSIS)  
-**SHA-512 (`latest.yml` for `MSK-Logistics-ERP-Setup.exe`):** `N4ouNSwVj1dLyTms9/hcJzNrrmCMAzQseNPbIo+3ktyVwS/wwPBZVzgKV5KEdT4hn2ghLPhxHB5kZyX+AVCrCg==`
+**Windows Installer:** `c:\MSK-Software\msk-logisitics\dist-electron\MSK Logistics ERP Setup.exe`  
+- **Size:** `183,975,977` bytes (`175.45 MB`, x64 NSIS)  
+- **SHA-256:** `BBAC1D34B2BAB53746A732D8B335D3FFB9E9CB755FC94D90DA12447B1B669548`  
+- **SHA-512 (`latest.yml` for `MSK-Logistics-ERP-Setup.exe`):** `D3m9OIb+jZZByiYhCvm/qR3WEESNxKvM5OZKX0rUYiZRGE06aXmbf4e0IL+Nx+R0o/T9mGwPqHqo/DeE7atosA==`
 
 ---
 
-## What Changed in v1.0.2
+## What Changed in Final v1.0.2 Delivery
 
-### 1. Tax Invoice Dedicated Workflow & Clean Layout
-- Added dedicated single-page `TaxInvoiceForm.tsx` wired to Party Master, Exporter Master, Jobs, Charges Master, and `/api/invoices/suggestions` for Create, Draft Save, Finalize, Preview, Reopen & Edit.
-- Updated `InvoicePrintView.tsx` and `pdfService.ts` (`TAX_INVOICE` / `STANDARD`) to use the approved 2-part header (**Left:** original `MSK LOGISTIC SOLUTION` logo only; **Right:** centered `TAX INVOICE` only) with zero QR code, zero ISO badge, zero `Copy Link` button, and dynamic jurisdictional GST (`SGST+CGST` or `IGST`, zero hardcoded `9%`).
+### 1. Official Company Identity & Branding Synchronization
+- Updated official contact phone across `client/src/constants/company.ts`, `server/src/constants/company.ts`, Neon `CompanySettings`, `BillVerificationPage.tsx`, `WhatsAppPage.tsx`, `whatsAppService.ts`, and `server/prisma/seed.ts` to **`+91 81086 72929`** (replacing legacy `+91 8104592823` and old Logibill sandbox strings).
+- Added **`MSK_BRANCH_OFFICE_ADDRESS`** (JNPT Township Colony Branch Office) and **`normalizeCompanyWebsite()`** so headers, PrintViews, PDFs, email templates, and Excel exports consistently display **`www.msklogisticsolution.in`**, **`info@msklogisticsolution.com`**, and **`Office No-A-428, 4th Floor, Balaji Bhawan, Plot No-42A, Sector 11, CBD Belapur, Navi Mumbai 400 614, Maharashtra, India`**.
 
-### 2. Unified Invoice Numbering & Concurrency Safety
-- Standardized auto-numbering across all 7 invoice types under `<COMPANY_ROOT>/<BILL_CODE><4-digit SEQ>/<MMMYY>` (`HT`, `PI`, `CLR`, `TI`, `EC`, `FWD`, `CN`) while keeping historical invoice records and formats untouched and read-only compatible.
-- Hardened `sequenceService.ts` (`INSERT ... ON CONFLICT DO NOTHING` + atomic row-locked `UPDATE`) and `invoiceController.ts` transaction retries to eliminate concurrent sequence collisions when initializing a new period, without reusing deleted draft numbers.
-- Added `/api/invoices/suggestions` backed solely by real database records (`CompanySettings`, `Job`, historical `Invoice` SBs, CHAs, vessels, ports, shipping lines) and removed unrelated SB auto-fill on blank forms.
+### 2. QR Size & Scannability Upgrade + PDF Polish
+- Enlarged QR frames and source PNG resolution across all 6 QR-enabled invoice formats (`HT_BILL`, `PROFORMO`, `CLEARANCE_BILL`, `EMPTY_CONTAINER`, `FORWARDING`, `CREDIT_NOTE`):
+  - React `StandardInvoiceHeader.tsx` (`104px × 104px` bordered crisp white box) & `InvoiceThreeSectionHeader.tsx` (`80px × 80px`).
+  - Client PrintViews generating `360px` PNG data URLs (`margin: 2`, `#000000` on `#ffffff`).
+  - Backend `pdfService.ts` (`100pt × 100pt` frame in `drawStandard3ColumnBillHeader`, `450px`, `margin: 2`).
+- Kept **Tax Invoice** strictly free of QR code and ISO badges, and upgraded `renderCommonTaxInvoiceLayout` to dynamically size the `SHIPPING BILL` row height for multi-SB wrapping.
+- Stripped internal metadata tags (`[TEMPLATE:...]`) from `Reason for Credit` in Credit Note PDF generation.
 
-### 3. Unified Admin & Operator Carting/Stuffing Operations
-- Connected Admin `CartingDetailsPage.tsx` directly to `OperatorDataEntryWorkspace.tsx` (`SECTION 1: CARTING DETAILS` stacked above `SECTION 2: STUFFING DETAILS`, `Select Party` / `Enter Manually`, `1. Sr No.`, `3. Customer Operations.`, `6. Pkg.`, `5. Gate Out.`) so Admin and Operator operate on identical UI and shared PostgreSQL records with role-gated delete permissions.
+### 3. Windows NSIS Auto-Updater Silent Upgrade Fix
+- Updated `electron/updater.cjs` so when `autoUpdater` invokes a downloaded `--updated` Windows installer under `oneClick: false` without a scope flag, `/currentuser` (or `/allusers` for Program Files installs) is injected automatically — eliminating silent NSIS updater timeouts during in-app **`Restart & Install Update`**.
 
-### 4. Localhost vs Installed EXE Parity, Clean Dev Boot & Sidebar Updater
-- Fixed Node v24 `[DEP0190]` dev-runner warnings and gated Vite `:3000` behind `/api/health` readiness (`scripts/dev-runner.cjs`, `4000ms` health DB timeout in `server/src/app.ts`) to prevent login `502` errors.
-- Synchronized localhost and packaged `v1.0.2` builds (`86` files/manifests verified identical via `verify-exe-parity.cjs`) and added a persistent **`Check for Updates v1.0.2`** button to `Sidebar.tsx` across all desktop roles opening `UpdateNotificationModal`.
+### 4. Previously Included v1.0.2 Release Features
+- Dedicated `TaxInvoiceForm.tsx` with dynamic GST (`SGST+CGST` or `IGST`) and multi-SB support.
+- Unified `<COMPANY_ROOT>/<BILL_CODE><4-digit SEQ>/<MMMYY>` atomic sequence service (`HT`, `PI`, `CLR`, `TI`, `EC`, `FWD`, `CN`).
+- Connected `/api/invoices/suggestions` backed by Neon DB masters and historical SBs.
+- Unified `OperatorDataEntryWorkspace` across Admin & Operator Carting/Stuffing + 1-page A4 Landscape Excel export + visible Sidebar `Check for Updates v1.0.2`.
 
 ---
 
 ## Client Installation Notes
-1. If an older per-machine installation (`v1.0.1`) exists under `C:\Program Files\MSK Logistics ERP`, uninstall it first via Windows **Installed Apps / Control Panel** (with Administrator privileges) so outdated shortcuts are not launched by mistake.
-2. Run `MSK Logistics ERP Setup.exe` — installs cleanly per-user under `%LocalAppData%\Programs\MSK Logistics ERP` without requiring UAC elevation.
+1. If an older per-machine installation (`v1.0.1`) exists under `C:\Program Files\MSK Logistics ERP`, uninstall it first via Windows **Installed Apps** using an Administrator account so outdated shortcuts are not launched.
+2. Run `MSK Logistics ERP Setup.exe` (`175.45 MB`) to install cleanly per-user under `%LocalAppData%\Programs\MSK Logistics ERP` (silent CLI automation: `MSK Logistics ERP Setup.exe /currentuser /S`).

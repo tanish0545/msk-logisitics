@@ -4,7 +4,7 @@ import prisma from '../prisma.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { MSK_COMPANY_NAME, MSK_REGISTERED_OFFICE_ADDRESS, MSK_PHONE, MSK_EMAIL, MSK_WEBSITE, MSK_GSTIN, MSK_PAN, MSK_TAN, } from '../constants/company.js';
+import { MSK_COMPANY_NAME, MSK_REGISTERED_OFFICE_ADDRESS, MSK_PHONE, MSK_EMAIL, MSK_GSTIN, MSK_PAN, MSK_TAN, normalizeCompanyWebsite, } from '../constants/company.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 // In-memory cache for static assets to eliminate redundant disk reads across PDF generations
@@ -309,7 +309,7 @@ function drawStandard3ColumnBillHeader(doc, options) {
     const headerBoxHeight = options.headerBoxHeight ?? 104;
     const bannerHeight = options.bannerHeight ?? 20;
     const leftLogoW = 152;
-    const qrBoxW = 108;
+    const qrBoxW = 114;
     const centerW = contentWidth - leftLogoW - qrBoxW;
     const centerX = leftX + leftLogoW;
     const qrX = rightX - qrBoxW;
@@ -351,21 +351,21 @@ function drawStandard3ColumnBillHeader(doc, options) {
     doc.font('Helvetica-Bold').fontSize(16).fillColor(mskRed)
         .text(settings?.companyName || MSK_COMPANY_NAME, centerX + 4, y + 8, { width: centerW - 8, align: 'center' });
     doc.font('Helvetica').fontSize(7.5).fillColor(textDark)
-        .text(MSK_REGISTERED_OFFICE_ADDRESS, centerX + 10, y + 31, { width: centerW - 20, align: 'center', lineGap: 1.4 });
+        .text(settings?.address || MSK_REGISTERED_OFFICE_ADDRESS, centerX + 10, y + 31, { width: centerW - 20, align: 'center', lineGap: 1.4 });
     doc.font('Helvetica-Bold').fontSize(8).fillColor(corporateNavy)
         .text(`GSTIN: ${settings?.gstin || MSK_GSTIN} | PAN: ${settings?.pan || MSK_PAN} | TAN: ${settings?.tan || MSK_TAN}`, centerX + 4, y + 62, { width: centerW - 8, align: 'center' });
     doc.font('Helvetica').fontSize(7.2).fillColor(textMuted)
-        .text(`Phone: ${settings?.phone || MSK_PHONE} | Email: ${MSK_EMAIL} | Web: ${MSK_WEBSITE}`, centerX + 4, y + 81, { width: centerW - 8, align: 'center' });
+        .text(`Phone: ${settings?.phone || MSK_PHONE} | Email: ${settings?.email || MSK_EMAIL} | Web: ${normalizeCompanyWebsite(settings?.website)}`, centerX + 4, y + 81, { width: centerW - 8, align: 'center' });
     // ==========================================
     // C. Right Column: Centered High-Res Scannable QR Box (QR Only — No Surrounding Text)
     // ==========================================
-    const qrFrameSize = Math.min(qrBoxW - 14, headerBoxHeight - 10);
+    const qrFrameSize = Math.min(qrBoxW - 8, headerBoxHeight - 4);
     const qrFrameX = qrX + (qrBoxW - qrFrameSize) / 2;
     const qrFrameY = y + (headerBoxHeight - qrFrameSize) / 2;
-    doc.rect(qrFrameX, qrFrameY, qrFrameSize, qrFrameSize).fillAndStroke('#ffffff', '#94a3b8');
+    doc.rect(qrFrameX, qrFrameY, qrFrameSize, qrFrameSize).fillAndStroke('#ffffff', '#64748b');
     if (qrBuffer) {
         try {
-            const innerPad = 3;
+            const innerPad = 2;
             const imgSize = qrFrameSize - innerPad * 2;
             doc.image(qrBuffer, qrFrameX + innerPad, qrFrameY + innerPad, {
                 fit: [imgSize, imgSize],
@@ -1104,16 +1104,19 @@ function renderCommonTaxInvoiceLayout(doc, invoice, settings, qrBuffer) {
         .fillColor(textDark).text(`: ${invoice.invoiceNumber || ''}`, splitX + 76, y + 36, { width: 122 });
     y += custBoxHeight;
     // 3. EXPORTER NAME & SHIPPING BILL REFERENCE
-    const expBoxHeight = 20;
+    const exporterName = invoice.exporter?.name || invoice.exporterName || invoice.consigneeName || '';
+    const sbRef = invoice.sbNumbers || invoice.shippingBillNo || invoice.job?.sbNumber || '';
+    const sbAvailW = contentWidth - (splitX - leftX) - 16;
+    doc.font('Helvetica-Bold').fontSize(7.2);
+    const sbTextH = sbRef ? doc.heightOfString(`SHIPPING BILL : ${String(sbRef).toUpperCase()}`, { width: sbAvailW }) : 10;
+    const expBoxHeight = Math.max(20, Math.ceil(sbTextH + 9));
     doc.rect(leftX, y, contentWidth, expBoxHeight).stroke(borderDark);
     doc.moveTo(splitX, y).lineTo(splitX, y + expBoxHeight).stroke(borderDark);
-    const exporterName = invoice.exporter?.name || invoice.exporterName || invoice.consigneeName || '';
     doc.font('Helvetica-Bold').fontSize(7.8).fillColor(textDark)
-        .text(`EXPORTER NAME : ${String(exporterName).toUpperCase()}`, leftX + 8, y + 5.5, { width: 328, lineBreak: false });
-    const sbRef = invoice.sbNumbers || invoice.shippingBillNo || invoice.job?.sbNumber || '';
-    doc.font('Helvetica-Bold').fontSize(7.8).fillColor(headerNavy)
-        .text('SHIPPING BILL : ', splitX + 8, y + 5.5, { continued: true })
-        .fillColor(textDark).text(String(sbRef).toUpperCase(), { width: contentWidth - (splitX - leftX) - 16, lineBreak: false });
+        .text(`EXPORTER NAME : ${String(exporterName).toUpperCase()}`, leftX + 8, y + 5.5, { width: 328, lineBreak: false, ellipsis: true });
+    doc.font('Helvetica-Bold').fontSize(7.2).fillColor(headerNavy)
+        .text('SHIPPING BILL : ', splitX + 8, y + 5.5, { width: sbAvailW, continued: true })
+        .fillColor(textDark).text(String(sbRef).toUpperCase(), { width: sbAvailW });
     y += expBoxHeight;
     // 4. ITEMIZED PARTICULARS TABLE (6 COLUMNS, DYNAMIC HEIGHT + MULTI-PAGE SAFE)
     const cols = [
@@ -1494,8 +1497,8 @@ export class PDFService {
         let qrBuffer = null;
         try {
             qrBuffer = await QRCode.toBuffer(verifyUrl, {
-                width: 400,
-                margin: 1,
+                width: 450,
+                margin: 2,
                 color: { dark: '#000000', light: '#ffffff' },
                 errorCorrectionLevel: 'M',
             });
@@ -1576,7 +1579,8 @@ export class PDFService {
             doc.font('Helvetica').fontSize(6.6).fillColor(textMuted).text('Currency:', v1 + 4, r2Y + 2.5);
             doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textDark).text(invoice.currency || 'INR', v1 + 4, r2Y + 9.5);
             doc.font('Helvetica').fontSize(6.6).fillColor(textMuted).text('Reason for Credit:', v2 + 4, r2Y + 2.5);
-            doc.font('Helvetica-Bold').fontSize(7.0).fillColor(textDark).text(invoice.reasonForCredit || invoice.notes || '', v2 + 4, r2Y + 9.5, { width: colW3 - 8, lineBreak: false, ellipsis: true });
+            const cleanCreditReason = (invoice.reasonForCredit || invoice.creditReason || String(invoice.notes || '').replace(/\[[A-Z0-9_]+:[^\]]*\]/gi, '').trim());
+            doc.font('Helvetica-Bold').fontSize(7.0).fillColor(textDark).text(cleanCreditReason, v2 + 4, r2Y + 9.5, { width: colW3 - 8, lineBreak: false, ellipsis: true });
             doc.font('Helvetica').fontSize(6.6).fillColor(textMuted).text('Status:', v3 + 4, r2Y + 2.5);
             doc.font('Helvetica-Bold').fontSize(7.5).fillColor(fillHeader).text((invoice.status || 'FINAL').toUpperCase(), v3 + 4, r2Y + 9.5);
             y += gridTotalH;
@@ -1728,7 +1732,7 @@ export class PDFService {
             drawTranslucentRect(doc, leftPadX, y + 6, leftInnerW, reasonBoxH, tintBlueGrey, 0.7, borderDark);
             doc.font('Helvetica-Bold').fontSize(6.8).fillColor(fillHeader)
                 .text('REASON FOR CREDIT / REMARK:', leftPadX + 5, y + 10);
-            const creditReasonText = invoice.reasonForCredit || invoice.notes || '';
+            const creditReasonText = invoice.reasonForCredit || invoice.creditReason || String(invoice.notes || '').replace(/\[[A-Z0-9_]+:[^\]]*\]/gi, '').trim();
             doc.font('Helvetica-Bold').fontSize(7.6).fillColor(textDark)
                 .text(creditReasonText, leftPadX + 5, y + 20, { width: leftInnerW - 10, height: 18, ellipsis: true });
             const wordsTopY = y + 46;
@@ -1840,8 +1844,8 @@ export class PDFService {
         let qrBuffer = null;
         try {
             qrBuffer = await QRCode.toBuffer(verifyUrl, {
-                width: 400,
-                margin: 1,
+                width: 450,
+                margin: 2,
                 color: { dark: '#000000', light: '#ffffff' },
                 errorCorrectionLevel: 'M',
             });
@@ -1924,7 +1928,7 @@ export class PDFService {
             doc.font('Helvetica-Bold').fontSize(8).fillColor(textDark)
                 .text(settings?.companyName || MSK_COMPANY_NAME, leftX + 6, y + 14, { width: 260 });
             doc.font('Helvetica').fontSize(6.5).fillColor(textDark)
-                .text(MSK_REGISTERED_OFFICE_ADDRESS, leftX + 6, y + 24, { width: 260 });
+                .text(settings?.address || MSK_REGISTERED_OFFICE_ADDRESS, leftX + 6, y + 24, { width: 260 });
             doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textMuted)
                 .text(`GSTIN: ${settings?.gstin || MSK_GSTIN} | State: Maharashtra (27)`, leftX + 6, y + 45);
             doc.font('Helvetica-Bold').fontSize(7.5).fillColor(headerNavy)
@@ -2223,8 +2227,8 @@ export class PDFService {
         let qrBuffer = null;
         try {
             qrBuffer = await QRCode.toBuffer(verifyUrl, {
-                width: 400,
-                margin: 1,
+                width: 450,
+                margin: 2,
                 color: {
                     dark: '#000000',
                     light: '#ffffff',
@@ -2273,8 +2277,8 @@ export class PDFService {
         let qrBuffer = null;
         try {
             qrBuffer = await QRCode.toBuffer(verifyUrl, {
-                width: 400,
-                margin: 1,
+                width: 450,
+                margin: 2,
                 color: { dark: '#000000', light: '#ffffff' },
                 errorCorrectionLevel: 'M',
             });

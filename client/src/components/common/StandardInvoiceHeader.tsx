@@ -8,6 +8,7 @@ import {
   MSK_GSTIN,
   MSK_PAN,
   MSK_TAN,
+  normalizeCompanyWebsite,
 } from '../../constants/company';
 
 interface StandardInvoiceHeaderProps {
@@ -42,13 +43,13 @@ export const StandardInvoiceHeader: React.FC<StandardInvoiceHeaderProps> = ({
   qrDataUrl,
 }) => {
   const companyName = settings?.companyName || MSK_COMPANY_NAME;
-  const address = MSK_REGISTERED_OFFICE_ADDRESS;
+  const address = settings?.address || MSK_REGISTERED_OFFICE_ADDRESS;
   const gstin = settings?.gstin || MSK_GSTIN;
   const pan = settings?.pan || MSK_PAN;
   const tan = settings?.tan || MSK_TAN;
   const phone = settings?.phone || MSK_PHONE;
-  const email = MSK_EMAIL;
-  const website = MSK_WEBSITE;
+  const email = settings?.email || MSK_EMAIL;
+  const website = normalizeCompanyWebsite(settings?.website);
 
   return (
     <div className="w-full bg-transparent">
@@ -56,7 +57,7 @@ export const StandardInvoiceHeader: React.FC<StandardInvoiceHeaderProps> = ({
       <div className="h-[3px] w-full bg-[#DC2626]" />
 
       {/* 3-Column Header Box: Enlarged Left Logos (27%), Centre Company Block (53%), Enlarged QR (20%) */}
-      <div className="border-b-2 border-[#0F294A] grid grid-cols-[27%_53%_20%] items-stretch bg-transparent">
+      <div className="border-b-2 border-[#0F294A] grid grid-cols-[27%_52%_21%] items-stretch bg-transparent">
         {/* LEFT COLUMN: Enlarged Original MSK Logo + ISO 9001:2015 Logo */}
         <div className="border-r-2 border-[#0F294A] px-2 py-2 flex flex-col items-center justify-center gap-1.5 bg-[#EEF3F8]/45">
           <img
@@ -113,9 +114,9 @@ export const StandardInvoiceHeader: React.FC<StandardInvoiceHeaderProps> = ({
 
         {/* RIGHT COLUMN: Centered Scannable QR Verification Box (QR Only — No Surrounding Text) */}
         <div className="border-l-2 border-[#0F294A] p-1.5 flex items-center justify-center bg-[#EEF3F8]/45">
-          <div className="p-1 bg-white border border-slate-300 rounded-xs shadow-2xs flex items-center justify-center aspect-square">
+          <div className="p-1.5 bg-white border border-slate-400 rounded-xs shadow-2xs flex items-center justify-center aspect-square">
             {qrDataUrl ? (
-              <img src={qrDataUrl} alt="Invoice Verification QR Code" className="w-[92px] h-[92px] object-contain block" />
+              <img src={qrDataUrl} alt="Invoice Verification QR Code" className="w-[104px] h-[104px] object-contain block" />
             ) : (
               <div className="w-[92px] h-[92px] bg-slate-50 flex items-center justify-center text-[9px] text-slate-400 font-semibold">
                 QR
