@@ -129,6 +129,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [partyRatesInfo, setPartyRatesInfo] = useState<string | null>(null);
 
   // Load masters on mount
   useEffect(() => {
@@ -190,6 +191,38 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
     setStateAndCode(`${stateName} / ${sCode}`);
     setPlaceOfSupply(`${stateName} (${sCode})`);
     setIsPartyDropdownOpen(false);
+
+    // Auto-populate party-specific charges if configured
+    if (p.id) {
+      api.getPartyCharges(p.id, 'FORWARDING')
+        .then((pCharges) => {
+          if (pCharges && pCharges.length > 0) {
+            setPartyRatesInfo(`Party-specific rates loaded (${pCharges.length} configured charges)`);
+            const mapped: ForwardingChargeItem[] = pCharges.map((pc, idx) => {
+              const q = 1;
+              const r = pc.rate || 0;
+              const taxable = Math.round(q * r * 100) / 100;
+              const gst = pc.gstRate || 18;
+              const gstAmt = Math.round(taxable * (gst / 100) * 100) / 100;
+              return {
+                id: `party-fwd-${idx + 1}`,
+                srNo: idx + 1,
+                description: pc.chargeName + (pc.description ? ` (${pc.description})` : ''),
+                hsnSacCode: pc.chargeMaster?.hsnSacCode || '996719',
+                quantity: q,
+                rate: r,
+                taxableAmount: taxable,
+                gstRate: gst,
+                gstAmount: gstAmt,
+              };
+            });
+            setChargeItems(mapped);
+          } else {
+            setPartyRatesInfo(null);
+          }
+        })
+        .catch(() => setPartyRatesInfo(null));
+    }
   };
 
   const handleSavePartyEmail = async () => {
@@ -357,6 +390,8 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
     portOfLoading: cfsPort,
     portOfDischarge: cfsPort,
     sbNumbers: jobBookingNo,
+    terms:
+      '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.\n2. All business transacted subject to standard Freight Forwarders Association Conditions.\n3. Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.',
     notes: JSON.stringify({
       placeOfSupply,
       supplyType: effectiveSupplyTypeLabel,
@@ -443,7 +478,9 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
         mblHbl: blAwbNo,
         portOfLoading: cfsPort,
         sbNumbers: jobBookingNo,
-        notes: JSON.stringify({
+        terms:
+      '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.\n2. All business transacted subject to standard Freight Forwarders Association Conditions.\n3. Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.',
+    notes: JSON.stringify({
           placeOfSupply,
           supplyType: effectiveSupplyTypeLabel,
           reverseCharge,
@@ -941,7 +978,12 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
                 <div>
                   <span className="text-[11px] font-black uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-red-600" />
-                    <span>SERVICE / CHARGES DETAILS (Excel 8-Column GST Grid)</span>
+                    <span>Service & Charges Particulars</span>
+                    {partyRatesInfo && (
+                      <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full font-semibold bg-blue-50 text-blue-700 border border-blue-200 normal-case">
+                        {partyRatesInfo}
+                      </span>
+                    )}
                   </span>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     12 default services from template selectable, dynamic row additions, SAC codes, and automated GST calculations.

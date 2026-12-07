@@ -9,4 +9,7 @@ export declare class PartyController {
     static getPartyRates(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static updatePartyRates(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static resolveRates(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static getCharges(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static saveCharge(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static deleteCharge(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
 }

@@ -23,6 +23,10 @@ export class PartyController {
                 take: limit,
                 ...(skip !== undefined ? { skip } : {}),
                 include: {
+                    partyCharges: {
+                        include: { chargeMaster: true },
+                        orderBy: { createdAt: 'asc' },
+                    },
                     _count: {
                         select: { invoices: true, jobs: true, containers: true },
                     },
@@ -58,6 +62,10 @@ export class PartyController {
                 include: {
                     addresses: true,
                     contacts: true,
+                    partyCharges: {
+                        include: { chargeMaster: true },
+                        orderBy: { createdAt: 'asc' },
+                    },
                     jobs: {
                         include: { _count: { select: { containers: true } } },
                         orderBy: { createdAt: 'desc' },
@@ -134,6 +142,26 @@ export class PartyController {
                 newValues: party,
                 req,
             });
+            // If initial charges provided, create them
+            if (Array.isArray(req.body.charges) && req.body.charges.length > 0) {
+                for (const ch of req.body.charges) {
+                    if (ch.chargeName) {
+                        await prisma.partyCharge.create({
+                            data: {
+                                partyId: party.id,
+                                chargeMasterId: ch.chargeMasterId || null,
+                                chargeName: ch.chargeName.trim(),
+                                billFormat: ch.billFormat || 'ALL',
+                                description: ch.description || null,
+                                rate: Number(ch.rate) || 0,
+                                unit: ch.unit || 'PER_CONTAINER',
+                                gstRate: Number(ch.gstRate) || 18.0,
+                                isActive: ch.isActive !== false,
+                            },
+                        });
+                    }
+                }
+            }
             invalidateDashboardCache();
             return res.status(201).json(party);
         }
@@ -195,6 +223,100 @@ export class PartyController {
             });
             invalidateDashboardCache();
             return res.json({ message: 'Party deleted successfully' });
+        }
+        catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    static async getCharges(req, res) {
+        try {
+            const { id } = req.params;
+            const { billFormat } = req.query;
+            const where = { partyId: id };
+            if (billFormat && billFormat !== 'ALL') {
+                where.OR = [
+                    { billFormat: String(billFormat) },
+                    { billFormat: 'ALL' },
+                ];
+            }
+            const charges = await prisma.partyCharge.findMany({
+                where,
+                include: { chargeMaster: true },
+                orderBy: { createdAt: 'asc' },
+            });
+            return res.json(charges);
+        }
+        catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    static async saveCharge(req, res) {
+        try {
+            const { id: partyId } = req.params;
+            const { id: chargeId, chargeMasterId, chargeName, billFormat = 'ALL', description, rate = 0, unit = 'PER_CONTAINER', gstRate = 18.0, isActive = true, } = req.body;
+            if (!chargeName || !chargeName.trim()) {
+                return res.status(400).json({ error: 'Charge Name is required.' });
+            }
+            let charge;
+            if (chargeId) {
+                charge = await prisma.partyCharge.update({
+                    where: { id: chargeId },
+                    data: {
+                        chargeMasterId: chargeMasterId || null,
+                        chargeName: chargeName.trim(),
+                        billFormat,
+                        description: description?.trim() || null,
+                        rate: Number(rate) || 0,
+                        unit,
+                        gstRate: Number(gstRate) || 18.0,
+                        isActive: Boolean(isActive),
+                    },
+                    include: { chargeMaster: true },
+                });
+            }
+            else {
+                charge = await prisma.partyCharge.create({
+                    data: {
+                        partyId,
+                        chargeMasterId: chargeMasterId || null,
+                        chargeName: chargeName.trim(),
+                        billFormat,
+                        description: description?.trim() || null,
+                        rate: Number(rate) || 0,
+                        unit,
+                        gstRate: Number(gstRate) || 18.0,
+                        isActive: Boolean(isActive),
+                    },
+                    include: { chargeMaster: true },
+                });
+            }
+            await logAudit({
+                action: chargeId ? 'UPDATE' : 'CREATE',
+                entityType: 'PARTY',
+                entityId: partyId,
+                details: `${chargeId ? 'Updated' : 'Added'} party-specific charge '${charge.chargeName}' (Rate: ₹${charge.rate})`,
+                req,
+            });
+            return res.status(chargeId ? 200 : 201).json(charge);
+        }
+        catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    static async deleteCharge(req, res) {
+        try {
+            const { id: partyId, chargeId } = req.params;
+            await prisma.partyCharge.delete({
+                where: { id: chargeId },
+            });
+            await logAudit({
+                action: 'DELETE',
+                entityType: 'PARTY',
+                entityId: partyId,
+                details: `Deleted party-specific charge ${chargeId}`,
+                req,
+            });
+            return res.json({ message: 'Party charge configuration removed successfully.' });
         }
         catch (err) {
             return res.status(500).json({ error: err.message });

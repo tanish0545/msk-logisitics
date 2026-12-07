@@ -10,15 +10,15 @@
   "rewrites": [
     {
       "source": "/bills/(.*)",
-      "destination": "/api"
+      "destination": "/api/bills/$1"
     },
     {
       "source": "/bill/(.*)",
-      "destination": "/api"
+      "destination": "/api/bill/$1"
     },
     {
       "source": "/verify-bill/(.*)",
-      "destination": "/api"
+      "destination": "/api/verify-bill/$1"
     },
     {
       "source": "/api/(.*)",

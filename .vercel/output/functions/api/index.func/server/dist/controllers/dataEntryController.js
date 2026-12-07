@@ -21,7 +21,7 @@ const STANDARD_SHIPPING_LINES = [
     'EMIRATES SHIPPING LINE',
 ];
 const CONTAINER_TYPES = ['DRY', 'REEFER', 'OPEN_TOP', 'FLAT_RACK', 'TANK'];
-const CONTAINER_SIZES = ['20 FT', '40 FT'];
+const CONTAINER_SIZES = ['20 FT', '40 FT', '50 FT', '60 FT'];
 export class DataEntryController {
     /**
      * Reference data for dropdowns / autocompletes
@@ -82,8 +82,8 @@ export class DataEntryController {
                 res.status(400).json({ error: 'Exporter name is required.' });
                 return;
             }
-            if (!['20 FT', '40 FT'].includes(containerSize)) {
-                res.status(400).json({ error: 'Container size must be either 20 FT or 40 FT.' });
+            if (!CONTAINER_SIZES.includes(containerSize)) {
+                res.status(400).json({ error: 'Container size must be 20 FT, 40 FT, 50 FT, or 60 FT.' });
                 return;
             }
             if (!['IN', 'OUT'].includes(movementType)) {

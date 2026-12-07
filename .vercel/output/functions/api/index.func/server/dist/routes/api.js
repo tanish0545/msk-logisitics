@@ -69,6 +69,9 @@ router.delete('/carting-details/:id', requireRole(['ADMIN', 'DATA_ENTRY']), Cart
 // Parties (Strictly restricted to Admin and Account/Billing)
 router.get('/parties', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), PartyController.getAll);
 router.get('/parties/:id', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), PartyController.getById);
+router.get('/parties/:id/charges', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING', 'OPERATIONS']), PartyController.getCharges);
+router.post('/parties/:id/charges', requireRole(['ADMIN', 'BILLING', 'ACCOUNT_MANAGER']), PartyController.saveCharge);
+router.delete('/parties/:id/charges/:chargeId', requireRole(['ADMIN', 'BILLING']), PartyController.deleteCharge);
 router.post('/parties', requireRole(['ADMIN', 'BILLING', 'OPERATIONS', 'ACCOUNT_MANAGER']), PartyController.create);
 router.put('/parties/:id', requireRole(['ADMIN', 'BILLING', 'OPERATIONS', 'ACCOUNT_MANAGER']), PartyController.update);
 router.delete('/parties/:id', requireRole(['ADMIN']), PartyController.delete);

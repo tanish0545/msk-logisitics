@@ -102,6 +102,9 @@ router.delete('/parties/:id', requireRole(['ADMIN']), PartyController.delete);
 router.get('/parties/:id/rates', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING', 'OPERATIONS']), PartyController.getPartyRates);
 router.put('/parties/:id/rates', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), PartyController.updatePartyRates);
 router.post('/parties/:id/resolve-rates', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING', 'OPERATIONS']), PartyController.resolveRates);
+router.get('/parties/:id/charges', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING', 'OPERATIONS']), PartyController.getCharges);
+router.post('/parties/:id/charges', requireRole(['ADMIN', 'BILLING', 'ACCOUNT_MANAGER']), PartyController.saveCharge);
+router.delete('/parties/:id/charges/:chargeId', requireRole(['ADMIN', 'BILLING']), PartyController.deleteCharge);
 
 // Exporters (Shared with Data Entry Operators for daily operations)
 router.get('/exporters', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING', 'OPERATIONS', 'DATA_ENTRY']), ExporterController.getAll);

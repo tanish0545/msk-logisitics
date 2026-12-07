@@ -30,6 +30,8 @@ export class SequenceService {
                 return cleanPrefix || 'MSK/HT';
             case 'FORWARDING':
                 return 'MSK/FWD';
+            case 'PROFORMA':
+                return 'MSK/PI';
             default:
                 return cleanPrefix || 'MSK/HT';
         }

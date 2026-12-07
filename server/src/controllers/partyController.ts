@@ -43,6 +43,14 @@ export class PartyController {
       const enriched = parties.map((p) => {
         const totalBilled = p.invoices.reduce((sum, inv) => sum + inv.grandTotal, 0);
         const outstanding = p.invoices.reduce((sum, inv) => sum + inv.balanceAmount, 0);
+        let parsedRates: any[] = [];
+        if (p.notes) {
+          const m = p.notes.match(/\[PARTY_RATES_START\]([\s\S]*?)\[PARTY_RATES_END\]/) ||
+                    p.notes.match(/\[PARTY_RATES:(\[[\s\S]*?\])\]/);
+          if (m && m[1]) {
+            try { parsedRates = JSON.parse(m[1]); } catch { parsedRates = []; }
+          }
+        }
         return {
           ...p,
           totalBilled,
@@ -50,6 +58,7 @@ export class PartyController {
           invoicesCount: p._count.invoices,
           jobsCount: p._count.jobs,
           containersCount: p._count.containers,
+          partyCharges: Array.isArray(parsedRates) ? parsedRates : [],
         };
       });
 
@@ -180,6 +189,30 @@ export class PartyController {
         newValues: party,
         req,
       });
+
+      // If initial charges provided, persist them cleanly in Party.notes [PARTY_RATES_START] metadata
+      if (Array.isArray(req.body.charges) && req.body.charges.length > 0) {
+        const cleanInitial = req.body.charges
+          .filter((ch: any) => ch && (ch.chargeName || ch.description))
+          .map((ch: any, idx: number) => ({
+            id: `pr-${Date.now()}-${idx + 1}`,
+            chargeMasterId: ch.chargeMasterId || null,
+            chargeName: String(ch.chargeName || ch.description).trim(),
+            billFormat: ch.billFormat || 'ALL',
+            description: String(ch.description || ch.chargeName).trim(),
+            rate: Number(ch.rate) || 0,
+            unit: ch.unit || 'PER_CONTAINER',
+            gstRate: Number(ch.gstRate) || 18.0,
+            isActive: ch.isActive !== false,
+          }));
+        if (cleanInitial.length > 0) {
+          const baseNotes = (party.notes || '').trim();
+          const newNotes = baseNotes
+            ? `${baseNotes}\n[PARTY_RATES_START]${JSON.stringify(cleanInitial)}[PARTY_RATES_END]`
+            : `[PARTY_RATES_START]${JSON.stringify(cleanInitial)}[PARTY_RATES_END]`;
+          await prisma.party.update({ where: { id: party.id }, data: { notes: newNotes } });
+        }
+      }
 
       invalidateDashboardCache();
       return res.status(201).json(party);
@@ -573,6 +606,143 @@ export class PartyController {
         containerCount: Number(containerCount) || 1,
         items: resolvedItems,
       });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  // Backward-compatible /parties/:id/charges endpoints backed safely by Party.notes JSON storage
+  static async getCharges(req: AuthRequest, res: Response) {
+    try {
+      const { id } = req.params;
+      const { billFormat } = req.query;
+      const party = await prisma.party.findUnique({
+        where: { id },
+        select: { id: true, notes: true },
+      });
+      if (!party) return res.status(404).json({ error: 'Party not found' });
+
+      let parsed: any[] = [];
+      if (party.notes) {
+        const m = party.notes.match(/\[PARTY_RATES_START\]([\s\S]*?)\[PARTY_RATES_END\]/) ||
+                  party.notes.match(/\[PARTY_RATES:(\[[\s\S]*?\])\]/);
+        if (m && m[1]) {
+          try { parsed = JSON.parse(m[1]); } catch { parsed = []; }
+        }
+      }
+      if (!Array.isArray(parsed)) parsed = [];
+      const charges = parsed
+        .filter((r: any) => r && r.isActive !== false && (!billFormat || billFormat === 'ALL' || !r.billFormat || r.billFormat === 'ALL' || r.billFormat === String(billFormat)))
+        .map((r: any, idx: number) => ({
+          id: r.id || `pr-${idx + 1}`,
+          partyId: id,
+          chargeMasterId: r.chargeMasterId || null,
+          chargeMaster: r.hsnSacCode ? { hsnSacCode: r.hsnSacCode } : null,
+          chargeName: r.chargeName || r.description || '',
+          billFormat: r.billFormat || 'ALL',
+          description: r.description || r.chargeName || '',
+          rate: Number(r.rate) || 0,
+          unit: r.unit || 'PER_CONTAINER',
+          gstRate: Number(r.gstRate !== undefined ? r.gstRate : 18),
+          isActive: r.isActive !== false,
+        }));
+      return res.json(charges);
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  static async saveCharge(req: AuthRequest, res: Response) {
+    try {
+      const { id: partyId } = req.params;
+      const { id: chargeId, chargeMasterId, chargeName, billFormat = 'ALL', description, rate = 0, unit = 'PER_CONTAINER', gstRate = 18.0, isActive = true } = req.body;
+      const effectiveName = String(chargeName || description || '').trim();
+      if (!effectiveName) return res.status(400).json({ error: 'Charge Name is required.' });
+
+      const party = await prisma.party.findUnique({ where: { id: partyId } });
+      if (!party) return res.status(404).json({ error: 'Party not found' });
+
+      let parsed: any[] = [];
+      if (party.notes) {
+        const m = party.notes.match(/\[PARTY_RATES_START\]([\s\S]*?)\[PARTY_RATES_END\]/) ||
+                  party.notes.match(/\[PARTY_RATES:(\[[\s\S]*?\])\]/);
+        if (m && m[1]) {
+          try { parsed = JSON.parse(m[1]); } catch { parsed = []; }
+        }
+      }
+      if (!Array.isArray(parsed)) parsed = [];
+
+      const record = {
+        id: chargeId || `pr-${Date.now()}`,
+        chargeMasterId: chargeMasterId || null,
+        chargeName: effectiveName,
+        billFormat,
+        description: (description && String(description).trim()) || effectiveName,
+        rate: Number(rate) || 0,
+        unit,
+        gstRate: Number(gstRate) || 18.0,
+        isActive: Boolean(isActive),
+      };
+
+      const existingIdx = chargeId ? parsed.findIndex((r: any) => r.id === chargeId) : -1;
+      if (existingIdx >= 0) parsed[existingIdx] = { ...parsed[existingIdx], ...record };
+      else parsed.push(record);
+
+      const cleaned = (party.notes || '')
+        .replace(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/g, '')
+        .replace(/\[PARTY_RATES:[\s\S]*?\]/g, '')
+        .trim();
+      const updatedNotes = cleaned
+        ? `${cleaned}\n[PARTY_RATES_START]${JSON.stringify(parsed)}[PARTY_RATES_END]`
+        : `[PARTY_RATES_START]${JSON.stringify(parsed)}[PARTY_RATES_END]`;
+
+      await prisma.party.update({ where: { id: partyId }, data: { notes: updatedNotes } });
+      await logAudit({
+        action: existingIdx >= 0 ? 'UPDATE' : 'CREATE',
+        entityType: 'PARTY',
+        entityId: partyId,
+        details: `${existingIdx >= 0 ? 'Updated' : 'Added'} party-specific charge '${record.chargeName}' (Rate: ₹${record.rate})`,
+        req,
+      });
+
+      return res.status(existingIdx >= 0 ? 200 : 201).json({ ...record, partyId });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  static async deleteCharge(req: AuthRequest, res: Response) {
+    try {
+      const { id: partyId, chargeId } = req.params;
+      const party = await prisma.party.findUnique({ where: { id: partyId } });
+      if (!party) return res.status(404).json({ error: 'Party not found' });
+
+      let parsed: any[] = [];
+      if (party.notes) {
+        const m = party.notes.match(/\[PARTY_RATES_START\]([\s\S]*?)\[PARTY_RATES_END\]/) ||
+                  party.notes.match(/\[PARTY_RATES:(\[[\s\S]*?\])\]/);
+        if (m && m[1]) {
+          try { parsed = JSON.parse(m[1]); } catch { parsed = []; }
+        }
+      }
+      const next = Array.isArray(parsed) ? parsed.filter((r: any) => r.id !== chargeId) : [];
+      const cleaned = (party.notes || '')
+        .replace(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/g, '')
+        .replace(/\[PARTY_RATES:[\s\S]*?\]/g, '')
+        .trim();
+      const updatedNotes = next.length > 0
+        ? (cleaned ? `${cleaned}\n[PARTY_RATES_START]${JSON.stringify(next)}[PARTY_RATES_END]` : `[PARTY_RATES_START]${JSON.stringify(next)}[PARTY_RATES_END]`)
+        : cleaned;
+
+      await prisma.party.update({ where: { id: partyId }, data: { notes: updatedNotes } });
+      await logAudit({
+        action: 'DELETE',
+        entityType: 'PARTY',
+        entityId: partyId,
+        details: `Deleted party-specific charge ${chargeId}`,
+        req,
+      });
+      return res.json({ message: 'Party charge configuration removed successfully.' });
     } catch (err: any) {
       return res.status(500).json({ error: err.message });
     }

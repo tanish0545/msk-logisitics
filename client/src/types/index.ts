@@ -146,7 +146,7 @@ export interface User {
 
 export type Currency = 'INR' | 'USD';
 
-export type BillType = 'EMPTY_CONTAINER' | 'CREDIT_NOTE' | 'HT_BILL' | 'FORWARDING' | 'CLEARANCE_BILL' | 'OTHER' | 'TAX_INVOICE';
+export type BillType = 'EMPTY_CONTAINER' | 'CREDIT_NOTE' | 'HT_BILL' | 'FORWARDING' | 'CLEARANCE_BILL' | 'OTHER' | 'TAX_INVOICE' | 'PROFORMA';
 
 export type HtSubtype = 'HT_BILL' | 'PROFORMO' | 'PERFORMO';
 
@@ -333,6 +333,7 @@ export interface Party {
   createdAt: string;
   updatedAt: string;
   invoicesCount?: number;
+  partyCharges?: PartyCharge[];
   jobsCount?: number;
   containersCount?: number;
   totalBilled?: number;
@@ -410,8 +411,24 @@ export interface Job {
   _count?: { containers: number; invoices: number };
 }
 
-export const CONTAINER_SIZES = ['20 FT', '40 FT'] as const;
+export const CONTAINER_SIZES = ['20 FT', '40 FT', '50 FT', '60 FT'] as const;
 export type ContainerSizeType = (typeof CONTAINER_SIZES)[number];
+
+export interface PartyCharge {
+  id: string;
+  partyId: string;
+  chargeMasterId?: string | null;
+  chargeMaster?: ChargeMaster | null;
+  chargeName: string;
+  billFormat: 'ALL' | 'HT_BILL' | 'EMPTY_CONTAINER' | 'FORWARDING' | 'CREDIT_NOTE' | 'PROFORMA';
+  description?: string | null;
+  rate: number;
+  unit: string;
+  gstRate: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
 
 export const CONTAINER_TYPES = [
   'HAZ',
@@ -512,6 +529,8 @@ export interface InvoiceContainer {
   htCharges?: number;
   logisticsCharges?: number;
   emptyTransportCharges?: number;
+  mtInCfs?: string;
+  mtOutCfs?: string;
 }
 
 export interface Invoice {

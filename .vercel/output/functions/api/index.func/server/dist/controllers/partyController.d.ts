@@ -6,4 +6,7 @@ export declare class PartyController {
     static create(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static update(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static delete(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static getCharges(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static saveCharge(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static deleteCharge(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
 }

@@ -376,7 +376,7 @@ const MainApp: React.FC = () => {
       setIsEmptyContainerFormOpen(true);
     } else if (billType === 'CREDIT_NOTE') {
       setIsCreditNoteFormOpen(true);
-    } else if (billType === 'HT_BILL') {
+    } else if (billType === 'HT_BILL' || billType === 'PROFORMA') {
       setIsHtBillFormOpen(true);
     } else if (billType === 'FORWARDING') {
       setIsForwardingBillFormOpen(true);
@@ -397,7 +397,7 @@ const MainApp: React.FC = () => {
       setIsEmptyContainerFormOpen(true);
     } else if (billType === 'CREDIT_NOTE') {
       setIsCreditNoteFormOpen(true);
-    } else if (billType === 'HT_BILL') {
+    } else if (billType === 'HT_BILL' || billType === 'PROFORMA') {
       setIsHtBillFormOpen(true);
     } else if (billType === 'FORWARDING') {
       setIsForwardingBillFormOpen(true);
@@ -420,7 +420,8 @@ const MainApp: React.FC = () => {
       (inv as any).subtype === 'PROFORMO' ||
       (inv as any).subtype === 'PERFORMO' ||
       (inv as any).billType === 'PROFORMO' ||
-      (inv as any).billType === 'PERFORMO'
+      (inv as any).billType === 'PERFORMO' ||
+      inv.billType === 'PROFORMA'
     ) {
       setPrintableHtInvoice(inv);
     } else if (inv.billType === 'FORWARDING') {

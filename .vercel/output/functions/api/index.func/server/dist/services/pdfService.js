@@ -125,6 +125,88 @@ function drawCancelledWatermark(doc) {
         console.error('Failed to draw cancelled watermark on PDF:', err);
     }
 }
+const STATUTORY_DELIVERY_NOTE = 'Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.';
+function getBaseUrl() {
+    const envUrl = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null) || process.env.CLIENT_URL;
+    if (envUrl && !envUrl.includes('logistics-rouge-omega') && !envUrl.includes('localhost')) {
+        return envUrl.replace(/\/+$/, '');
+    }
+    return 'https://msk-logisitics.vercel.app';
+}
+function getDirectPdfUrl(invoice) {
+    const base = getBaseUrl();
+    const token = invoice.verificationToken || invoice.id;
+    return `${base}/bills/${token}`;
+}
+function drawThreeSectionHeader(doc, settings, invoice, qrBuffer, leftX, y, contentWidth, headerBoxHeight = 68) {
+    const rightX = leftX + contentWidth;
+    const borderDark = '#1f2937';
+    const borderLight = '#94a3b8';
+    const textDark = '#0f172a';
+    const textMuted = '#334155';
+    // Outer header frame
+    doc.rect(leftX, y, contentWidth, headerBoxHeight).stroke(borderDark);
+    // A. Left Corner: Both Logos Together (MSK Logo & ISO 9001:2015 Logo)
+    const leftBoxWidth = 114;
+    doc.rect(leftX, y, leftBoxWidth, headerBoxHeight).stroke(borderLight);
+    const mskLogoPath = getAssetPath('msk-logo.png');
+    const isoLogoPath = getAssetPath('iso-logo.png');
+    if (mskLogoPath) {
+        try {
+            doc.image(mskLogoPath, leftX + 4, y + 6, {
+                fit: [54, 44],
+                align: 'center',
+                valign: 'center',
+            });
+        }
+        catch { }
+    }
+    if (isoLogoPath) {
+        try {
+            doc.image(isoLogoPath, leftX + 60, y + 6, {
+                fit: [48, 44],
+                align: 'center',
+                valign: 'center',
+            });
+        }
+        catch { }
+    }
+    doc.font('Helvetica-Bold').fontSize(4.8).fillColor(textDark)
+        .text('ISO 9001:2015 CERTIFIED', leftX + 2, y + 54, { width: leftBoxWidth - 4, align: 'center' });
+    // B. Center: Company Heading & Details
+    const qrBoxWidth = 84;
+    const centerX = leftX + leftBoxWidth;
+    const centerWidth = contentWidth - leftBoxWidth - qrBoxWidth;
+    doc.font('Helvetica-Bold').fontSize(13.5).fillColor(textDark)
+        .text(settings?.companyName || 'MSK LOGISTIC SOLUTION', centerX, y + 6, {
+        width: centerWidth,
+        align: 'center',
+    });
+    doc.font('Helvetica').fontSize(7.2).fillColor(textMuted)
+        .text('OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614.', centerX, y + 23, { width: centerWidth, align: 'center' });
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textDark)
+        .text(`TAN NO: ${settings?.tan || 'PNES72845D'}   PAN NO: ${settings?.pan || 'AXWPK4562G'}   GST NO: ${settings?.gstin || '27AXWPK4562G1ZX'}`, centerX, y + 36, { width: centerWidth, align: 'center' });
+    doc.font('Helvetica').fontSize(7.2).fillColor(textMuted)
+        .text(`Email id : ${settings?.email || 'accounts@msklogisticsolution.com'}   Mob No. ${settings?.phone || '+91 8104592823'}`, centerX, y + 49, { width: centerWidth, align: 'center' });
+    // C. Right Corner: Clearly defined QR Code Box (direct PDF endpoint)
+    const qrX = rightX - qrBoxWidth;
+    doc.rect(qrX, y, qrBoxWidth, headerBoxHeight).stroke(borderLight);
+    doc.font('Helvetica-Bold').fontSize(5.2).fillColor(textDark)
+        .text('Scan to Open Bill PDF', qrX + 2, y + 4, { width: qrBoxWidth - 4, align: 'center' });
+    if (qrBuffer) {
+        try {
+            doc.image(qrBuffer, qrX + (qrBoxWidth - 46) / 2, y + 13, {
+                fit: [46, 46],
+                align: 'center',
+                valign: 'center',
+            });
+        }
+        catch { }
+    }
+    doc.font('Helvetica').fontSize(4.6).fillColor(textMuted)
+        .text('Direct PDF Access', qrX + 2, y + 59, { width: qrBoxWidth - 4, align: 'center' });
+    return y + headerBoxHeight;
+}
 export class PDFService {
     /**
      * Generate A4 Tax Invoice PDF buffer following the exact MSK Logistic Solution sample invoice layout (Image 3)
@@ -154,7 +236,7 @@ export class PDFService {
         if (invoice.billType === 'CREDIT_NOTE') {
             return PDFService.generateCreditNotePDF(invoice, settings);
         }
-        if (invoice.billType === 'HT_BILL') {
+        if (invoice.billType === 'HT_BILL' || invoice.billType === 'PROFORMA') {
             return PDFService.generateHtBillPDF(invoice, settings);
         }
         if (invoice.billType === 'EMPTY_CONTAINER') {
@@ -189,11 +271,7 @@ export class PDFService {
                 // continue
             }
         }
-        const baseUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://logistics-rouge-omega.vercel.app';
-        const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
-        const verifyUrl = invoice.verificationToken
-            ? `${cleanBaseUrl}/bills/${invoice.verificationToken}.pdf`
-            : `${cleanBaseUrl}/invoices`;
+        const verifyUrl = getDirectPdfUrl(invoice);
         let qrBuffer = null;
         try {
             qrBuffer = await QRCode.toBuffer(verifyUrl, {
@@ -242,70 +320,10 @@ export class PDFService {
             // Outer bounding box for A4 sheet styling (matching Image 3 frame)
             const pageTopY = y;
             // ==========================================
-            // 1. TOP HEADER (ISO LOGO, COMPANY DETAILS, MSK LOGO)
+            // 1. TOP HEADER (THREE-SECTION: LOGOS, COMPANY DETAILS, QR CODE)
             // ==========================================
             const headerBoxHeight = 68;
-            doc.rect(leftX, y, contentWidth, headerBoxHeight).stroke(borderDark);
-            // A. ISO 9001:2015 Logo Box (Left) - exactly framed as in image 3
-            const isoBoxWidth = 72;
-            doc.rect(leftX, y, isoBoxWidth, headerBoxHeight).stroke(borderLight);
-            const isoLogoPath = getAssetPath('iso-logo.png');
-            if (isoLogoPath) {
-                try {
-                    doc.image(isoLogoPath, leftX + 11, y + 5, {
-                        fit: [50, 46],
-                        align: 'center',
-                        valign: 'center',
-                    });
-                    doc.font('Helvetica-Bold').fontSize(5.5).fillColor(textDark)
-                        .text('ISO CERTIFIED 9001:2015', leftX + 2, y + 54, { width: isoBoxWidth - 4, align: 'center' });
-                }
-                catch (e) {
-                    doc.font('Helvetica-Bold').fontSize(6).fillColor(textDark)
-                        .text('CERTIFIED\nISO\n9001:2015\nCOMPANY', leftX + 4, y + 16, { width: isoBoxWidth - 8, align: 'center' });
-                }
-            }
-            else {
-                doc.font('Helvetica-Bold').fontSize(6).fillColor(textDark)
-                    .text('CERTIFIED\nISO\n9001:2015\nCOMPANY', leftX + 4, y + 16, { width: isoBoxWidth - 8, align: 'center' });
-            }
-            // B. Center: Company Heading & Details
-            const centerWidth = 357;
-            const centerX = leftX + isoBoxWidth;
-            doc.font('Helvetica-Bold').fontSize(14).fillColor(textDark)
-                .text(settings?.companyName || 'MSK LOGISTIC SOLUTION', centerX, y + 6, {
-                width: centerWidth,
-                align: 'center',
-            });
-            doc.font('Helvetica').fontSize(7.5).fillColor(textMuted)
-                .text(`${settings?.address || 'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614.'}`, centerX, y + 24, { width: centerWidth, align: 'center' });
-            doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textDark)
-                .text(`TAN NO: ${settings?.tan || 'PNES72845D'}   PAN NO: ${settings?.pan || 'AXWPK4562G'}   GST NO: ${settings?.gstin || '27AXWPK4562G1ZX'}`, centerX, y + 36, { width: centerWidth, align: 'center' });
-            doc.font('Helvetica').fontSize(7.5).fillColor(textMuted)
-                .text(`Email id : ${settings?.email || 'accounts@msklogisticsolution.com'}   Mob No.${settings?.phone || '+91 8104592823'}`, centerX, y + 48, { width: centerWidth, align: 'center' });
-            // C. MSK LOGISTIC SOLUTION Logo Box (Right) - exactly framed as in image 3
-            const mskBoxWidth = 118;
-            const mskX = rightX - mskBoxWidth;
-            doc.rect(mskX, y, mskBoxWidth, headerBoxHeight).stroke(borderLight);
-            const mskLogoPath = getAssetPath('msk-logo.png');
-            if (mskLogoPath) {
-                try {
-                    doc.image(mskLogoPath, mskX + 5, y + 5, {
-                        fit: [108, 58],
-                        align: 'center',
-                        valign: 'center',
-                    });
-                }
-                catch (e) {
-                    doc.font('Helvetica-Bold').fontSize(9).fillColor(mskRed)
-                        .text('MSK LOGISTIC\nSOLUTION', mskX + 5, y + 22, { width: 108, align: 'center' });
-                }
-            }
-            else {
-                doc.font('Helvetica-Bold').fontSize(9).fillColor(mskRed)
-                    .text('MSK LOGISTIC\nSOLUTION', mskX + 5, y + 22, { width: 108, align: 'center' });
-            }
-            y += headerBoxHeight;
+            y = drawThreeSectionHeader(doc, settings, invoice, qrBuffer, leftX, y, contentWidth, headerBoxHeight);
             // ==========================================
             // 2. INVOICE TITLE BANNER (Solid Dark Bar)
             // ==========================================
@@ -696,6 +714,12 @@ export class PDFService {
                 width: rightX - bottomSplitX,
                 align: 'center',
             });
+            // Statutory Terms & Conditions Notice
+            const termsBoxY = y + bottomBoxHeight + 3;
+            doc.rect(leftX, termsBoxY, contentWidth, 22).stroke(borderLight);
+            doc.font('Helvetica-Bold').fontSize(5.8).fillColor(textDark)
+                .text('Statutory Delivery Notice: ', leftX + 6, termsBoxY + 3, { continued: true })
+                .font('Helvetica').fillColor(textMuted).text(STATUTORY_DELIVERY_NOTE, { continued: false });
             // Finalize PDF Document
             doc.end();
         });
@@ -705,15 +729,11 @@ export class PDFService {
      * Exactly matching the Credit Note layout format
      */
     static async generateCreditNotePDF(invoice, settings) {
-        const baseUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://logistics-rouge-omega.vercel.app';
-        const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
-        const verifyUrl = invoice.verificationToken
-            ? `${cleanBaseUrl}/bills/${invoice.verificationToken}.pdf`
-            : `${cleanBaseUrl}/invoices`;
+        const verifyUrl = getDirectPdfUrl(invoice);
         let qrBuffer = null;
         try {
             qrBuffer = await QRCode.toBuffer(verifyUrl, {
-                width: 120,
+                width: 140,
                 margin: 1,
                 color: {
                     dark: '#0f172a',
@@ -759,77 +779,10 @@ export class PDFService {
             const mskRed = '#dc2626';
             let y = 22;
             // ==========================================
-            // 1. TOP HEADER (QR CODE, COMPANY DETAILS, MSK & ISO LOGOS)
+            // 1. TOP HEADER (THREE-SECTION: LOGOS, COMPANY DETAILS, QR CODE)
             // ==========================================
-            const headerBoxHeight = 78;
-            doc.rect(leftX, y, contentWidth, headerBoxHeight).stroke(borderDark);
-            // A. QR Code Box (Left) - "Scan to Verify Credit Note"
-            const qrBoxWidth = 84;
-            doc.rect(leftX, y, qrBoxWidth, headerBoxHeight).stroke(borderLight);
-            doc.font('Helvetica-Bold').fontSize(5.2).fillColor(textDark)
-                .text('Scan to Open Credit Note', leftX + 2, y + 5, { width: qrBoxWidth - 4, align: 'center' });
-            if (qrBuffer) {
-                try {
-                    doc.image(qrBuffer, leftX + (qrBoxWidth - 52) / 2, y + 16, {
-                        fit: [52, 52],
-                        align: 'center',
-                        valign: 'center',
-                    });
-                }
-                catch (e) {
-                    // ignore
-                }
-            }
-            // B. Center: Company Heading & Details
-            const centerWidth = 370;
-            const centerX = leftX + qrBoxWidth;
-            doc.font('Helvetica-Bold').fontSize(13).fillColor(textDark)
-                .text(settings?.companyName || 'MSK LOGISTIC SOLUTION', centerX, y + 7, {
-                width: centerWidth,
-                align: 'center',
-            });
-            doc.font('Helvetica').fontSize(7.5).fillColor(textMuted)
-                .text(`${settings?.address || 'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614.'}`, centerX, y + 24, { width: centerWidth, align: 'center' });
-            doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textDark)
-                .text(`TAN NO: ${settings?.tan || 'PNES72845D'}   PAN NO: ${settings?.pan || 'AXWPK4562G'}   GST NO: ${settings?.gstin || '27AXWPK4562G1ZX'}`, centerX, y + 37, { width: centerWidth, align: 'center' });
-            doc.font('Helvetica').fontSize(7.5).fillColor(textMuted)
-                .text(`Email id : ${settings?.email || 'accounts@msklogisticsolution.com'}   Mob No. ${settings?.phone || '+91 8104592823'}`, centerX, y + 49, { width: centerWidth, align: 'center' });
-            doc.font('Helvetica-Bold').fontSize(7).fillColor(mskRed)
-                .text(settings?.website || 'www.msklogisticsolution.com', centerX, y + 61, {
-                width: centerWidth,
-                align: 'center',
-            });
-            // C. Right: Official Logos (MSK Logo & ISO Certified Stamp)
-            const rightBoxWidth = 93;
-            const rightBoxX = rightX - rightBoxWidth;
-            doc.rect(rightBoxX, y, rightBoxWidth, headerBoxHeight).stroke(borderLight);
-            const mskLogoPath = getAssetPath('msk-logo.png');
-            const isoLogoPath = getAssetPath('iso-logo.png');
-            if (mskLogoPath) {
-                try {
-                    doc.image(mskLogoPath, rightBoxX + 6, y + 6, {
-                        fit: [81, 38],
-                        align: 'center',
-                        valign: 'center',
-                    });
-                }
-                catch (e) {
-                    // ignore
-                }
-            }
-            if (isoLogoPath) {
-                try {
-                    doc.image(isoLogoPath, rightBoxX + 26, y + 46, {
-                        fit: [40, 26],
-                        align: 'center',
-                        valign: 'center',
-                    });
-                }
-                catch (e) {
-                    // ignore
-                }
-            }
-            y += headerBoxHeight;
+            const headerBoxHeight = 68;
+            y = drawThreeSectionHeader(doc, settings, invoice, qrBuffer, leftX, y, contentWidth, headerBoxHeight);
             // ==========================================
             // 2. DOCUMENT TITLE BANNER: CREDIT NOTE
             // ==========================================
@@ -1034,7 +987,7 @@ export class PDFService {
             doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark)
                 .text('NOTES & STATUTORY COMPLIANCE:', leftPadX, noteTopY);
             doc.font('Helvetica').fontSize(6.2).fillColor(textMuted)
-                .text(`1. This Credit Note is issued in accordance with Section 34 of the CGST Act, 2017 against Original Tax Invoice ${invoice.originalInvoiceNumber || 'referenced above'}.\n2. Input Tax Credit (ITC) reversed / credited shall be adjusted in GSTR-1 & GSTR-3B filings.\n3. All credit adjustments are subject to final accounts reconciliation.\n4. Scan the top-left QR code anytime to verify the authenticity of this document.`, leftPadX, noteTopY + 10, { width: leftInnerW, lineGap: 1.5 });
+                .text(`1. This Credit Note is issued in accordance with Section 34 of the CGST Act, 2017 against Original Tax Invoice ${invoice.originalInvoiceNumber || 'referenced above'}.\n2. Input Tax Credit (ITC) reversed shall be adjusted in GSTR-1/GSTR-3B filings.\n3. ${STATUTORY_DELIVERY_NOTE}`, leftPadX, noteTopY + 8, { width: leftInnerW, lineGap: 1.5 });
             // --- RIGHT SIDE: Tax Summary & Authorized Signatory ---
             const rightPadX = bottomSplitX + 8;
             const rightInnerW = rightX - bottomSplitX - 16;
@@ -1134,15 +1087,11 @@ export class PDFService {
      * Exactly matching the Empty Container Bill layout format
      */
     static async generateEmptyContainerPDF(invoice, settings) {
-        const baseUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://logistics-rouge-omega.vercel.app';
-        const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
-        const verifyUrl = invoice.verificationToken
-            ? `${cleanBaseUrl}/bills/${invoice.verificationToken}.pdf`
-            : `${cleanBaseUrl}/invoices`;
+        const verifyUrl = getDirectPdfUrl(invoice);
         let qrBuffer = null;
         try {
             qrBuffer = await QRCode.toBuffer(verifyUrl, {
-                width: 110,
+                width: 140,
                 margin: 1,
                 color: {
                     dark: '#0f172a',
@@ -1185,58 +1134,11 @@ export class PDFService {
             const mskRed = '#dc2626';
             let y = 18;
             // ==========================================
-            // 1. TOP HEADER (QR CODE, MSK BRANDING & TAX INVOICE)
+            // 1. TOP HEADER (THREE-SECTION: LOGOS, COMPANY DETAILS, QR CODE)
             // ==========================================
-            const headerBoxHeight = 62;
-            doc.rect(leftX, y, contentWidth, headerBoxHeight).stroke(borderDark);
-            // A. QR Code Box (Left)
-            const qrBoxWidth = 68;
-            doc.rect(leftX, y, qrBoxWidth, headerBoxHeight).stroke(borderLight);
-            doc.font('Helvetica-Bold').fontSize(5.2).fillColor(textDark)
-                .text('Scan to Open Bill PDF', leftX + 2, y + 4, { width: qrBoxWidth - 4, align: 'center' });
-            if (qrBuffer) {
-                try {
-                    doc.image(qrBuffer, leftX + 10, y + 12, { width: 48, height: 48 });
-                }
-                catch (e) {
-                    // ignore
-                }
-            }
-            // B. Company Brand & Details (Center)
-            const brandX = leftX + qrBoxWidth + 8;
-            const brandWidth = 285;
-            const logoPath = getAssetPath('msk-logo.png');
-            let textStartX = brandX;
-            if (logoPath) {
-                try {
-                    doc.image(logoPath, brandX, y + 5, { fit: [42, 26] });
-                    textStartX = brandX + 46;
-                }
-                catch (e) {
-                    // ignore
-                }
-            }
-            doc.font('Helvetica-Bold').fontSize(11).fillColor(mskRed)
-                .text(settings?.companyName || 'MSK LOGISTIC SOLUTION', textStartX, y + 5, { width: brandWidth - (textStartX - brandX) });
-            doc.font('Helvetica').fontSize(6.5).fillColor(textDark)
-                .text(settings?.address || 'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614.', brandX, y + 25, {
-                width: brandWidth,
-                lineGap: 1,
-            });
-            doc.font('Helvetica').fontSize(6).fillColor(textMuted)
-                .text(`Email: ${settings?.email || 'accounts@msklogisticsolution.com'} | Web: ${settings?.website || 'www.msklogisticsolution.com'}`, brandX, y + 45, {
-                width: brandWidth,
-            });
-            // C. Tax Invoice & GSTIN (Right)
-            const infoBoxX = rightX - 175;
-            const infoBoxWidth = 175;
-            doc.font('Helvetica-Bold').fontSize(14).fillColor(textDark)
-                .text('TAX INVOICE', infoBoxX, y + 6, { width: infoBoxWidth - 8, align: 'right' });
-            doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textDark)
-                .text(`GSTIN: ${settings?.gstin || '27AXWPK4562G1ZX'}`, infoBoxX, y + 25, { width: infoBoxWidth - 8, align: 'right' });
-            doc.font('Helvetica').fontSize(6.5).fillColor(textMuted)
-                .text(`CIN: ${settings?.cin || 'U63090MH2026PTC123456'}`, infoBoxX, y + 37, { width: infoBoxWidth - 8, align: 'right' });
-            y += headerBoxHeight + 3;
+            const headerBoxHeight = 68;
+            y = drawThreeSectionHeader(doc, settings, invoice, qrBuffer, leftX, y, contentWidth, headerBoxHeight);
+            y += 3;
             // ==========================================
             // 2. META BAR (INVOICE NO, DATE, GATE PASS, EIR, TERMS)
             // ==========================================
@@ -1311,14 +1213,8 @@ export class PDFService {
             doc.font('Helvetica-Bold').fontSize(6.5).fillColor(textMuted).text('Vehicle No.: ', leftX + 185, y + 22, { continued: true })
                 .font('Helvetica').fillColor(textDark).text(vehicleVal, { continued: false });
             y += shipBoxH + 5;
-            // ==========================================
-            // 5. SECTION 1 — EQUIPMENT TRACKING & OPERATION TIMELINES
-            // ==========================================
-            doc.font('Helvetica-Bold').fontSize(7.8).fillColor(textDark)
-                .text('1. EQUIPMENT TRACKING & OPERATION TIMELINES', leftX, y);
-            y += 10;
-            // Table Header
-            const eqColW = [125, 80, 85, 85, 80, 96];
+            // First Container Table: Sr. No., Container Number, Size, Type, MT In CFS, MT Out CFS
+            const eqColW = [28, 110, 54, 48, 150, 161];
             const eqColX = [leftX];
             for (let i = 0; i < eqColW.length; i++) {
                 eqColX.push(eqColX[i] + eqColW[i]);
@@ -1326,18 +1222,18 @@ export class PDFService {
             const eqHeaderH = 14;
             doc.rect(leftX, y, contentWidth, eqHeaderH).fillAndStroke('#1e293b', borderDark);
             const eqHeaders = [
-                'CONTAINER NO.',
-                'SIZE / TYPE',
-                'GATE-IN DATE',
-                'GATE-OUT DATE',
-                'FREE DAYS',
-                'STORAGE DAYS',
+                'SR NO',
+                'CONTAINER NUMBER',
+                'SIZE',
+                'TYPE',
+                'MT IN CFS',
+                'MT OUT CFS',
             ];
             doc.font('Helvetica-Bold').fontSize(5.8).fillColor('#ffffff');
             eqHeaders.forEach((h, i) => {
-                const align = i === 0 ? 'left' : 'center';
-                const padX = i === 0 ? eqColX[i] + 4 : eqColX[i];
-                const padW = i === 0 ? eqColW[i] - 6 : eqColW[i];
+                const align = i === 0 ? 'center' : (i === 1 ? 'left' : (i >= 4 ? 'left' : 'center'));
+                const padX = i === 1 || i >= 4 ? eqColX[i] + 4 : eqColX[i];
+                const padW = i === 1 || i >= 4 ? eqColW[i] - 6 : eqColW[i];
                 doc.text(h, padX, y + 4, { width: padW, align });
             });
             y += eqHeaderH;
@@ -1346,66 +1242,51 @@ export class PDFService {
                 : [
                     {
                         containerNumber: 'MSCU4810294',
-                        size: "40' HC",
-                        type: 'Dry',
-                        emptyGateInDate: '2026-10-12',
-                        lddOutDate: '2026-10-24',
-                        emptyGroundDays: 3,
-                        loadedGroundDays: 12,
-                        daysAfterCarting: 9,
+                        size: '40 FT',
+                        type: 'DRY',
+                        mtInCfs: 'MSK Nhava Sheva CFS',
+                        mtOutCfs: 'Speedway CFS / Port Terminal',
                     },
                     {
                         containerNumber: 'MSCU9182740',
-                        size: "40' HC",
-                        type: 'Dry',
-                        emptyGateInDate: '2026-10-12',
-                        lddOutDate: '2026-10-24',
-                        emptyGroundDays: 3,
-                        loadedGroundDays: 12,
-                        daysAfterCarting: 9,
+                        size: '40 FT',
+                        type: 'DRY',
+                        mtInCfs: 'MSK Nhava Sheva CFS',
+                        mtOutCfs: 'Speedway CFS / Port Terminal',
                     },
                 ];
             const eqRowH = 15;
             const eqTableTop = y - eqHeaderH;
-            const fmtD = (dVal) => {
-                if (!dVal)
-                    return '-';
-                const dt = new Date(dVal);
-                return isNaN(dt.getTime()) ? '-' : dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-            };
             containers.forEach((c, idx) => {
                 const isAlt = idx % 2 === 1;
                 doc.rect(leftX, y, contentWidth, eqRowH).fillAndStroke(isAlt ? '#f8fafc' : '#ffffff', borderLight);
-                let sDays = c.loadedGroundDays;
-                let freeD = c.emptyGroundDays || 3;
-                let chgDays = c.daysAfterCarting;
-                if ((sDays === undefined || sDays === null) && c.emptyGateInDate && c.lddOutDate) {
-                    const t1 = new Date(c.emptyGateInDate).getTime();
-                    const t2 = new Date(c.lddOutDate).getTime();
-                    if (!isNaN(t1) && !isNaN(t2) && t2 >= t1) {
-                        sDays = Math.max(0, Math.round((t2 - t1) / (1000 * 3600 * 24)));
-                        chgDays = Math.max(0, sDays - freeD);
-                    }
-                }
+                const mtIn = c.mtInCfs || invoice.fromCfs || 'MSK Nhava Sheva CFS';
+                const mtOut = c.mtOutCfs || invoice.toCfs || 'Speedway CFS / Port Terminal';
+                // 1. Sr. No.
                 doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark)
-                    .text(c.containerNumber || 'CONTAINER', eqColX[0] + 4, y + 4, { width: eqColW[0] - 6 });
-                doc.font('Helvetica').fontSize(6.5).fillColor(textDark);
-                doc.text(`${c.size || "40'"} ${c.type || 'Dry'}`, eqColX[1], y + 4, { width: eqColW[1], align: 'center' });
-                doc.text(fmtD(c.emptyGateInDate), eqColX[2], y + 4, { width: eqColW[2], align: 'center' });
-                doc.text(fmtD(c.lddOutDate), eqColX[3], y + 4, { width: eqColW[3], align: 'center' });
-                doc.text(`${freeD} Days`, eqColX[4], y + 4, { width: eqColW[4], align: 'center' });
-                doc.font('Helvetica-Bold').fontSize(6.5).fillColor('#0f766e');
-                doc.text(`${sDays || 0} Days (Charge: ${chgDays || 0}D)`, eqColX[5], y + 4, { width: eqColW[5], align: 'center' });
+                    .text(String(idx + 1), eqColX[0], y + 4, { width: eqColW[0], align: 'center' });
+                // 2. Container Number
+                doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark)
+                    .text(c.containerNumber || 'CONTAINER', eqColX[1] + 4, y + 4, { width: eqColW[1] - 6, align: 'left' });
+                // 3. Size
+                doc.font('Helvetica').fontSize(6.5).fillColor(textDark)
+                    .text(c.size || '40 FT', eqColX[2], y + 4, { width: eqColW[2], align: 'center' });
+                // 4. Type
+                doc.font('Helvetica').fontSize(6.5).fillColor(textDark)
+                    .text(c.type || 'DRY', eqColX[3], y + 4, { width: eqColW[3], align: 'center' });
+                // 5. MT In CFS
+                doc.font('Helvetica').fontSize(6.2).fillColor(textDark)
+                    .text(mtIn, eqColX[4] + 4, y + 4, { width: eqColW[4] - 6, align: 'left' });
+                // 6. MT Out CFS
+                doc.font('Helvetica').fontSize(6.2).fillColor(textDark)
+                    .text(mtOut, eqColX[5] + 4, y + 4, { width: eqColW[5] - 6, align: 'left' });
                 y += eqRowH;
             });
             doc.rect(leftX, eqTableTop, contentWidth, y - eqTableTop).stroke(borderDark);
-            y += 5;
+            y += 6;
             // ==========================================
-            // 6. SECTION 2 — ITEMISED TARIFF & FINANCIAL CHARGES
+            // 6. ITEMISED TARIFF & FINANCIAL CHARGES TABLE
             // ==========================================
-            doc.font('Helvetica-Bold').fontSize(7.8).fillColor(textDark)
-                .text('2. ITEMISED TARIFF & FINANCIAL CHARGES', leftX, y);
-            y += 10;
             // Charge Table Columns
             const chColW = [24, 260, 56, 68, 38, 105];
             const chColX = [leftX];
@@ -1525,7 +1406,7 @@ export class PDFService {
             // ==========================================
             // 9. TERMS & CONDITIONS AND BANK REMITTANCE (TWO COLUMNS)
             // ==========================================
-            const bottomBoxH = 50;
+            const bottomBoxH = 56;
             const termsW = 310;
             const bankW = contentWidth - termsW; // 241
             const bankX = leftX + termsW;
@@ -1534,15 +1415,15 @@ export class PDFService {
             doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark)
                 .text('Terms & Conditions:', leftX + 6, y + 4);
             const termsList = [
-                '1. EIR verification and physical condition inspection must be acknowledged before gate-out.',
-                '2. Storage slab calculations and demurrage accrue according to the standard empty depot tariff.',
-                '3. No claims for discrepancies or damaged equipment will be entertained unless notified in writing within 7 days.',
+                '1. EIR verification and physical inspection must be acknowledged before gate-out.',
+                '2. Storage slab calculations accrue according to the standard empty depot tariff.',
+                `3. ${STATUTORY_DELIVERY_NOTE}`,
             ];
-            let termY = y + 14;
-            doc.font('Helvetica').fontSize(5.8).fillColor(textDark);
+            let termY = y + 13;
+            doc.font('Helvetica').fontSize(5.3).fillColor(textDark);
             termsList.forEach((t) => {
-                doc.text(t, leftX + 6, termY, { width: termsW - 12, lineGap: 1 });
-                termY += 10;
+                doc.text(t, leftX + 6, termY, { width: termsW - 12, lineGap: 0.8 });
+                termY += t.length > 80 ? 15 : 9;
             });
             // Bank Remittance Box (Right)
             doc.rect(bankX, y, bankW, bottomBoxH).fillAndStroke('#f8fafc', borderDark);
@@ -1587,15 +1468,11 @@ export class PDFService {
      * Exactly matching the uploaded Reference Images 1 & 2 layout format
      */
     static async generateHtBillPDF(invoice, settings) {
-        const baseUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://logistics-rouge-omega.vercel.app';
-        const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
-        const verifyUrl = invoice.verificationToken
-            ? `${cleanBaseUrl}/bills/${invoice.verificationToken}.pdf`
-            : `${cleanBaseUrl}/invoices`;
+        const verifyUrl = getDirectPdfUrl(invoice);
         let qrBuffer = null;
         try {
             qrBuffer = await QRCode.toBuffer(verifyUrl, {
-                width: 110,
+                width: 140,
                 margin: 1,
                 color: {
                     dark: '#0f172a',
@@ -1607,13 +1484,17 @@ export class PDFService {
         catch (e) {
             console.error('Failed to generate QR code buffer for H&T Bill:', e);
         }
+        const isProforma = invoice.billType === 'PROFORMA' || invoice.invoiceNumber?.startsWith('MSK/PI');
+        const headingText = isProforma ? 'PROFORMA H&T BILL' : 'H&T BILL';
+        const numberLabel = isProforma ? 'Proforma No: ' : 'Invoice No: ';
+        const docTitle = isProforma ? `Proforma H&T Bill - ${invoice.invoiceNumber}` : `H & T Bill - ${invoice.invoiceNumber}`;
         return new Promise((resolve, reject) => {
             const doc = new PDFDocument({
                 size: 'A4',
                 margin: 18,
                 compress: false,
                 info: {
-                    Title: `H & T Tax Invoice - ${invoice.invoiceNumber}`,
+                    Title: docTitle,
                     Author: settings?.companyName || 'MSK LOGISTIC SOLUTION',
                 },
             });
@@ -1661,79 +1542,39 @@ export class PDFService {
                 ? invoice.items
                 : [
                     { srNo: 1, description: 'Ocean Freight Charges (Base Carrier Contracted Rates)', hsnSacCode: '996521', rate: 140000, quantity: 2, taxableValue: 280000 },
-                    { srNo: 2, description: 'Empty Container Depot Supervision & Detention Fees (Total 7 Days)', hsnSacCode: '996719', rate: 1200, quantity: 7, taxableValue: 8400 },
-                    { srNo: 3, description: 'Cargo Staging & Warehouse Handling (Carting Days: Total 4 Days)', hsnSacCode: '996729', rate: 2500, quantity: 4, taxableValue: 10000 },
-                    { srNo: 4, description: 'Loaded Ground Rent & Port Terminal Storage (Loaded Days: Total 7 Days)', hsnSacCode: '996711', rate: 1800, quantity: 7, taxableValue: 12600 },
+                    { srNo: 2, description: 'Empty Container Depot Supervision & Detention Fees', hsnSacCode: '996719', rate: 1200, quantity: 7, taxableValue: 8400 },
+                    { srNo: 3, description: 'Cargo Staging & Warehouse Handling', hsnSacCode: '996729', rate: 2500, quantity: 4, taxableValue: 10000 },
+                    { srNo: 4, description: 'Loaded Ground Rent & Port Terminal Storage', hsnSacCode: '996711', rate: 1800, quantity: 7, taxableValue: 12600 },
                     { srNo: 5, description: 'Terminal Handling Charges (THC) & Origin Drayage Services', hsnSacCode: '996713', rate: 18500, quantity: 2, taxableValue: 37000 },
                 ];
             const isShortInvoice = rawContainers.length <= 3 && rawItems.length <= 6;
             const cRowHeight = isShortInvoice ? 18.5 : 15;
             const chRowH = isShortInvoice ? 17.5 : 14.5;
             // ==========================================
-            // 1. TOP HEADER (QR CODE, MSK BRANDING & TAX INVOICE DETAILS)
+            // 1. TOP HEADER (THREE-SECTION: LOGOS, COMPANY DETAILS, QR CODE)
             // ==========================================
-            const headerBoxHeight = isShortInvoice ? 70 : 66;
-            doc.rect(leftX, y, contentWidth, headerBoxHeight).stroke(borderDark);
-            // A. QR Code Box (Left) - "Scan to Verify H&T Bill"
-            const qrBoxWidth = 74;
-            doc.rect(leftX, y, qrBoxWidth, headerBoxHeight).stroke(borderLight);
-            doc.font('Helvetica-Bold').fontSize(5.2).fillColor(textDark)
-                .text('Scan to Open Bill PDF', leftX + 2, y + 4, { width: qrBoxWidth - 4, align: 'center' });
-            if (qrBuffer) {
-                try {
-                    doc.image(qrBuffer, leftX + 11, y + 13, { width: 52, height: 52 });
-                }
-                catch (e) {
-                    // ignore
-                }
-            }
-            // B. Company Brand & Details (Center-Left)
-            const brandX = leftX + qrBoxWidth + 8;
-            const brandWidth = 275;
-            // Logo + Name row
-            const logoPath = getAssetPath('msk-logo.png');
-            const isoLogoPath = getAssetPath('iso-logo.png');
-            let textStartX = brandX;
-            if (logoPath) {
-                try {
-                    doc.image(logoPath, brandX, y + 5, { fit: [44, 30] });
-                    textStartX = brandX + 48;
-                }
-                catch (e) {
-                    // ignore
-                }
-            }
-            doc.font('Helvetica-Bold').fontSize(12).fillColor(mskRed)
-                .text(settings?.companyName || 'MSK LOGISTIC SOLUTION', textStartX, y + 5, { width: brandWidth - (textStartX - brandX) });
-            doc.font('Helvetica').fontSize(6.5).fillColor(textDark)
-                .text(settings?.address || 'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR, NAVI MUMBAI 400 614.', brandX, y + 27, {
-                width: brandWidth,
-                lineGap: 1,
-            });
-            doc.font('Helvetica-Bold').fontSize(6.5).fillColor(textDark)
-                .text(`GSTIN: ${settings?.gstin || '27AXWPK4562G1ZX'} | PAN: ${settings?.pan || 'AXWPK4562G'} | TAN: ${settings?.tan || 'PNES72845D'}`, brandX, y + 47, {
-                width: brandWidth,
-            });
-            doc.font('Helvetica').fontSize(6).fillColor(textMuted)
-                .text(`Email: ${settings?.email || 'accounts@msklogisticsolution.com'} | Web: ${settings?.website || 'www.msklogisticsolution.com'}`, brandX, y + 58, {
-                width: brandWidth,
-            });
-            // C. Tax Invoice Details (Right Box)
-            const infoBoxX = rightX - 185;
-            const infoBoxWidth = 185;
-            doc.font('Helvetica-Bold').fontSize(15).fillColor(textDark)
-                .text('TAX INVOICE', infoBoxX, y + 6, { width: infoBoxWidth - 8, align: 'right' });
-            doc.font('Helvetica-Bold').fontSize(8.5).fillColor(mskRed)
-                .text(`Invoice No: ${invoice.invoiceNumber}`, infoBoxX, y + 26, { width: infoBoxWidth - 8, align: 'right' });
+            const headerBoxHeight = 68;
+            y = drawThreeSectionHeader(doc, settings, invoice, qrBuffer, leftX, y, contentWidth, headerBoxHeight);
+            y += 3;
+            // ==========================================
+            // 1B. INVOICE META BAR (TAX INVOICE, INVOICE NO, DATE, PLACE OF SUPPLY)
+            // ==========================================
+            const metaBoxH = 19;
+            doc.rect(leftX, y, contentWidth, metaBoxH).fillAndStroke('#f8fafc', borderDark);
             const invDateStr = invoice.invoiceDate
                 ? new Date(invoice.invoiceDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
                 : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-            doc.font('Helvetica').fontSize(7.5).fillColor(textDark)
-                .text(`Date: ${invDateStr}`, infoBoxX, y + 39, { width: infoBoxWidth - 8, align: 'right' });
-            const stateDisplay = invoice.billToState ? `${invoice.billToState} (Code ${invoice.billToStateCode || '27'})` : 'Maharashtra (Code 27)';
-            doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textMuted)
-                .text(`Place of Supply: ${stateDisplay}`, infoBoxX, y + 52, { width: infoBoxWidth - 8, align: 'right' });
-            y += headerBoxHeight + 4;
+            const stateDisplay = invoice.billToState ? `${invoice.billToState} (${invoice.billToStateCode || '27'})` : 'Maharashtra (27)';
+            doc.font('Helvetica-Bold').fontSize(8.5).fillColor(textDark)
+                .text(headingText, leftX + 8, y + 5);
+            const numX = isProforma ? leftX + 118 : leftX + 90;
+            doc.font('Helvetica-Bold').fontSize(7.2).fillColor(textMuted).text(numberLabel, numX, y + 5, { continued: true })
+                .font('Helvetica-Bold').fillColor(mskRed).text(invoice.invoiceNumber, { continued: false });
+            doc.font('Helvetica-Bold').fontSize(7.2).fillColor(textMuted).text('Date: ', leftX + 270, y + 5, { continued: true })
+                .font('Helvetica').fillColor(textDark).text(invDateStr, { continued: false });
+            doc.font('Helvetica-Bold').fontSize(7.2).fillColor(textMuted).text('Place of Supply: ', leftX + 380, y + 5, { continued: true })
+                .font('Helvetica').fillColor(textDark).text(stateDisplay, { continued: false });
+            y += metaBoxH + 4;
             // ==========================================
             // 2. BILL TO & CONSIGNEE DETAILS (TWO COLUMNS)
             // ==========================================
@@ -1785,56 +1626,55 @@ export class PDFService {
             doc.font('Helvetica').fontSize(6).fillColor(textMuted).text('Port Load / Discharge:', leftX + 5 + colStep * 4, y + 3);
             doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark).text(polPodStr, leftX + 5 + colStep * 4, y + 11, { width: 105, height: 11 });
             y += shipBarH + 5;
-            // ==========================================
-            // 3. SECTION 1 — CONTAINER TRACKING, MILESTONES & PERIOD CALCULATIONS
-            // ==========================================
-            doc.font('Helvetica-Bold').fontSize(8).fillColor(textDark)
-                .text('1. CONTAINER TRACKING, MILESTONES & PERIOD CALCULATIONS', leftX, y);
-            y += 11;
             // Container Table Header Heights
             const superHeaderHeight = 12;
             const subHeaderHeight = 16;
             const containerTableTop = y;
-            // Columns Widths (Total: 551)
-            const cColW = [135, 58, 58, 58, 62, 60, 60, 60];
+            // Columns Widths: Sr No (24), Container Details (115), 4 Dates (58x4), 3 Day Breakdown (60x3) = 551
+            const cColW = [24, 115, 58, 58, 58, 58, 60, 60, 60];
             const cColX = [leftX];
             for (let i = 0; i < cColW.length; i++) {
                 cColX.push(cColX[i] + cColW[i]);
             }
-            // Group 1 Header: Over Cols 1-4 (Timeline Dates in exact sequence 1 to 4)
-            const datesGroupX = cColX[1];
-            const datesGroupW = cColW[1] + cColW[2] + cColW[3] + cColW[4]; // 236
+            // Container Col 0 Super Header Box (Sr No)
+            doc.rect(cColX[0], y, cColW[0], superHeaderHeight).fillAndStroke('#1e293b', borderDark);
+            doc.font('Helvetica-Bold').fontSize(5.8).fillColor('#ffffff')
+                .text('SR', cColX[0], y + 3, { width: cColW[0], align: 'center' });
+            // Container Col 1 Super Header Box (Container Details)
+            doc.rect(cColX[1], y, cColW[1], superHeaderHeight).fillAndStroke('#1e293b', borderDark);
+            doc.font('Helvetica-Bold').fontSize(5.8).fillColor('#ffffff')
+                .text('CONTAINER DETAILS', cColX[1] + 4, y + 3, { width: cColW[1] - 8, align: 'left' });
+            // Group 1 Header: Over Cols 2-5 (Timeline Dates in exact sequence 1 to 4)
+            const datesGroupX = cColX[2];
+            const datesGroupW = cColW[2] + cColW[3] + cColW[4] + cColW[5]; // 232
             doc.rect(datesGroupX, y, datesGroupW, superHeaderHeight).fillAndStroke('#334155', borderDark);
             doc.font('Helvetica-Bold').fontSize(5.8).fillColor('#ffffff')
                 .text('OPERATIONAL MILESTONE TIMELINE DATES (1 TO 4)', datesGroupX, y + 3, { width: datesGroupW, align: 'center' });
-            // Group 2 Header: Over Cols 5-7 (Inclusive Days Breakdown)
-            const daysGroupX = cColX[5];
-            const daysGroupW = cColW[5] + cColW[6] + cColW[7]; // 180
+            // Group 2 Header: Over Cols 6-8 (Days Breakdown)
+            const daysGroupX = cColX[6];
+            const daysGroupW = cColW[6] + cColW[7] + cColW[8]; // 180
             doc.rect(daysGroupX, y, daysGroupW, superHeaderHeight).fillAndStroke('#1e293b', borderDark);
             doc.font('Helvetica-Bold').fontSize(5.8).fillColor('#ffffff')
-                .text('INCLUSIVE DAYS BREAKDOWN (+1 DAY)', daysGroupX, y + 3, { width: daysGroupW, align: 'center' });
-            // Container Col 0 Super Header Box
-            doc.rect(cColX[0], y, cColW[0], superHeaderHeight).fillAndStroke('#1e293b', borderDark);
-            doc.font('Helvetica-Bold').fontSize(5.8).fillColor('#ffffff')
-                .text('CONTAINER DETAILS', cColX[0] + 4, y + 3, { width: cColW[0] - 8, align: 'left' });
+                .text('DAYS BREAKDOWN', daysGroupX, y + 3, { width: daysGroupW, align: 'center' });
             y += superHeaderHeight;
             // Sub-Headers Row (Exact requested sequence: 1. Empty In, 2. Carting, 3. Stuffing, 4. Loaded Out)
             doc.rect(leftX, y, contentWidth, subHeaderHeight).fillAndStroke('#1e293b', borderDark);
             const cHeaders = [
+                'SR NO',
                 'CONTAINER NO. & SIZE/TYPE',
                 '1. EMPTY IN DATE',
                 '2. CARTING DATE',
                 '3. STUFFING DATE',
                 '4. LOADED OUT DATE',
-                'EMPTY GROUND\n(IN TO STUFF +1)',
-                'CARTING DAYS\n(CART TO STUFF +1)',
-                'LOADED GROUND\n(STUFF TO OUT +1)',
+                'EMPTY GROUND\n(DAYS)',
+                'CARTING DAYS',
+                'LOADED GROUND\n(DAYS)',
             ];
             doc.font('Helvetica-Bold').fontSize(5.2).fillColor('#ffffff');
             cHeaders.forEach((h, i) => {
-                const align = i === 0 ? 'left' : 'center';
-                const padX = i === 0 ? cColX[i] + 4 : cColX[i];
-                const padW = i === 0 ? cColW[i] - 6 : cColW[i];
+                const align = i === 0 ? 'center' : (i === 1 ? 'left' : 'center');
+                const padX = i === 1 ? cColX[i] + 4 : cColX[i];
+                const padW = i === 1 ? cColW[i] - 6 : cColW[i];
                 doc.text(h, padX, y + 3, { width: padW, align });
             });
             y += subHeaderHeight;
@@ -1871,32 +1711,31 @@ export class PDFService {
                 const emptyD = calcInclusiveDays(c.emptyGateInDate, c.stuffingDate, c.emptyGroundDays);
                 const cartingD = calcInclusiveDays(c.cartingDate, c.stuffingDate, c.daysAfterCarting);
                 const loadedD = calcInclusiveDays(c.stuffingDate, c.lddOutDate, c.loadedGroundDays);
-                // Container number & prominent size/type display
+                // Col 0: Sr No
+                doc.font('Helvetica-Bold').fontSize(7).fillColor(textDark)
+                    .text(String(idx + 1), cColX[0], y + 5, { width: cColW[0], align: 'center' });
+                // Col 1: Container number & prominent size/type display
                 doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textDark)
-                    .text(`${c.containerNumber || 'CONTAINER'}`, cColX[0] + 4, y + 2.5, { width: cColW[0] - 8 });
-                // Size / type displayed prominently in bold
+                    .text(`${c.containerNumber || 'CONTAINER'}`, cColX[1] + 4, y + 2.5, { width: cColW[1] - 8 });
                 doc.font('Helvetica-Bold').fontSize(6.8).fillColor('#0284c7')
-                    .text(`[ ${c.size || '40 FT'} ${c.type || 'HC'} ]`, cColX[0] + 4, y + 10, { width: cColW[0] - 8 });
+                    .text(`[ ${c.size || '40 FT'} ${c.type || 'HC'} ]`, cColX[1] + 4, y + 10, { width: cColW[1] - 8 });
                 doc.font('Helvetica').fontSize(6.8).fillColor(textDark);
-                doc.text(fmtD(c.emptyGateInDate), cColX[1], y + 5, { width: cColW[1], align: 'center' });
-                doc.text(fmtD(c.cartingDate), cColX[2], y + 5, { width: cColW[2], align: 'center' });
-                doc.text(fmtD(c.stuffingDate), cColX[3], y + 5, { width: cColW[3], align: 'center' });
-                doc.text(fmtD(c.lddOutDate), cColX[4], y + 5, { width: cColW[4], align: 'center' });
+                doc.text(fmtD(c.emptyGateInDate), cColX[2], y + 5, { width: cColW[2], align: 'center' });
+                doc.text(fmtD(c.cartingDate), cColX[3], y + 5, { width: cColW[3], align: 'center' });
+                doc.text(fmtD(c.stuffingDate), cColX[4], y + 5, { width: cColW[4], align: 'center' });
+                doc.text(fmtD(c.lddOutDate), cColX[5], y + 5, { width: cColW[5], align: 'center' });
                 doc.font('Helvetica-Bold').fontSize(7).fillColor('#0f766e');
-                doc.text(emptyD, cColX[5], y + 5, { width: cColW[5], align: 'center' });
-                doc.text(cartingD, cColX[6], y + 5, { width: cColW[6], align: 'center' });
-                doc.text(loadedD, cColX[7], y + 5, { width: cColW[7], align: 'center' });
+                doc.text(emptyD, cColX[6], y + 5, { width: cColW[6], align: 'center' });
+                doc.text(cartingD, cColX[7], y + 5, { width: cColW[7], align: 'center' });
+                doc.text(loadedD, cColX[8], y + 5, { width: cColW[8], align: 'center' });
                 y += cRowHeight;
             });
-            // Stroke outer boundary of Section 1 table
+            // Stroke outer boundary of container table
             doc.rect(leftX, containerTableTop, contentWidth, y - containerTableTop).stroke(borderDark);
             y += isShortInvoice ? 8 : 5;
             // ==========================================
-            // 4. SECTION 2 — ITEMISED FINANCIAL CHARGE PARTICULARS
+            // 4. ITEMISED FINANCIAL CHARGE PARTICULARS TABLE
             // ==========================================
-            doc.font('Helvetica-Bold').fontSize(8).fillColor(textDark)
-                .text('2. ITEMISED FINANCIAL CHARGE PARTICULARS', leftX, y);
-            y += 11;
             // Charges Columns Widths (Total: 551)
             const chColW = [24, 257, 54, 68, 38, 110];
             const chColX = [leftX];
@@ -2021,13 +1860,13 @@ export class PDFService {
             const termsList = [
                 '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.',
                 '2. All business is transacted subject to standard Freight Forwarders Association Conditions.',
-                '3. No claims for discrepancies will be entertained unless notified in writing within 7 days.',
+                `3. ${STATUTORY_DELIVERY_NOTE}`,
             ];
-            let termY = y + 17;
-            doc.font('Helvetica').fontSize(6.5).fillColor(textDark);
+            let termY = y + 15;
+            doc.font('Helvetica').fontSize(5.3).fillColor(textDark);
             termsList.forEach((t) => {
-                doc.text(t, leftX + 6, termY, { width: termsW - 12, lineGap: 1 });
-                termY += 12;
+                doc.text(t, leftX + 6, termY, { width: termsW - 12, lineGap: 0.8 });
+                termY += t.length > 80 ? 15 : 9;
             });
             // Bank Remittance Box (Right)
             doc.rect(bankX, y, bankW, bottomBoxH).fillAndStroke('#f8fafc', borderDark);
@@ -2046,8 +1885,11 @@ export class PDFService {
             doc.rect(leftX, y, contentWidth, signBoxH).stroke(borderDark);
             // Left Stamp
             const tokenRef = invoice.verificationToken ? invoice.verificationToken.slice(0, 12).toUpperCase() : 'VERIFIED';
+            const stampText = isProforma
+                ? `Generated System Stamp: MSK ERP Proforma Document (Ref: ${tokenRef})`
+                : `Generated System Stamp: MSK ERP Verified Authentic (Ref: ${tokenRef})`;
             doc.font('Helvetica').fontSize(6.8).fillColor(textMuted)
-                .text(`Generated System Stamp: MSK ERP Verified Authentic (Ref: ${tokenRef})`, leftX + 8, y + 16, { width: 280 });
+                .text(stampText, leftX + 8, y + 16, { width: 280 });
             // Right Signatory
             const sigX = rightX - 190;
             doc.font('Helvetica-Bold').fontSize(8).fillColor(textDark)
@@ -2074,11 +1916,7 @@ export class PDFService {
      * (Professional_Container_Billing_Format-2.xlsx)
      */
     static async generateForwardingBillPDF(invoice, settings) {
-        const baseUrl = process.env.APP_URL || process.env.CLIENT_URL || 'https://logistics-rouge-omega.vercel.app';
-        const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
-        const verifyUrl = invoice.verificationToken
-            ? `${cleanBaseUrl}/bills/${invoice.verificationToken}.pdf`
-            : `${cleanBaseUrl}/invoices`;
+        const verifyUrl = getDirectPdfUrl(invoice);
         let qrBuffer = null;
         try {
             qrBuffer = await QRCode.toBuffer(verifyUrl, {
@@ -2121,7 +1959,7 @@ export class PDFService {
             const fillHeader = '#f1f5f9';
             const textDark = '#0f172a';
             const textMuted = '#475569';
-            let y = 22;
+            let y = 18;
             // Parse metadata from notes
             let meta = {};
             if (invoice.notes) {
@@ -2150,51 +1988,24 @@ export class PDFService {
             const igstAmount = invoice.igstAmount ?? 0;
             const grandTotal = invoice.grandTotal ?? 0;
             const companyName = settings?.companyName || 'MSK LOGISTIC SOLUTION';
-            const address = settings?.address || 'OFFICE NO-A-428, 4th FLOOR, BALAJI BHAWAN, PLOT NO-42A, SECTOR 11, CBD BELAPUR';
-            const city = settings?.city || 'Navi Mumbai';
-            const pincode = settings?.pincode || '400 614';
-            const phone = settings?.phone || '+91 8104592823';
-            const email = settings?.email || 'accounts@msklogisticsolution.com';
-            const website = settings?.website || 'www.msklogisticsolution.com';
-            const gstin = settings?.gstin || '27AXWPK4562G1ZX';
-            const pan = settings?.pan || 'AXWPK4562G';
             const bankName = settings?.bankName || 'ICICI Bank';
             const bankAccountNo = settings?.bankAccountNo || '574005000006';
             const bankIfsc = settings?.bankIfsc || 'ICIC0005740';
             const bankBranch = settings?.bankBranch || 'Dronagiri Node (Nhava Sheva)';
             // ==========================================
-            // 1. TOP HEADER (Excel Rows 1, 2, 3)
+            // 1. TOP HEADER (THREE-SECTION: LOGOS, COMPANY DETAILS, QR CODE)
             // ==========================================
-            const headerBoxH = 64;
-            doc.rect(leftX, y, contentWidth, headerBoxH).stroke(borderDark);
-            // QR Code in Header (Right corner)
-            if (qrBuffer) {
-                try {
-                    doc.image(qrBuffer, rightX - 58, y + 4, { fit: [48, 48], align: 'center' });
-                    doc.font('Helvetica-Bold').fontSize(5).fillColor(textDark)
-                        .text('SCAN TO VERIFY', rightX - 60, y + 54, { width: 52, align: 'center' });
-                }
-                catch (e) {
-                    // ignore
-                }
-            }
-            // Company Info (Center)
-            const titleW = contentWidth - 75;
-            doc.font('Helvetica-Bold').fontSize(14).fillColor(textDark)
-                .text(companyName, leftX + 10, y + 6, { width: titleW, align: 'center' });
-            doc.font('Helvetica').fontSize(7.5).fillColor(textMuted)
-                .text(`${address}, ${city} - ${pincode} | Phone: ${phone} | Email: ${email} | Web: ${website}`, leftX + 10, y + 25, { width: titleW, align: 'center' });
-            doc.font('Helvetica-Bold').fontSize(8).fillColor(textDark)
-                .text(`GSTIN: ${gstin}     PAN: ${pan}`, leftX + 10, y + 42, { width: titleW, align: 'center' });
-            y += headerBoxH;
+            const headerBoxHeight = 68;
+            y = drawThreeSectionHeader(doc, settings, invoice, qrBuffer, leftX, y, contentWidth, headerBoxHeight);
+            y += 3;
             // ==========================================
             // 2. TITLE BAR: TAX INVOICE (Excel Row 5)
             // ==========================================
-            const bannerH = 16;
+            const bannerH = 15;
             doc.rect(leftX, y, contentWidth, bannerH).fillAndStroke('#0f172a', borderDark);
             doc.font('Helvetica-Bold').fontSize(9).fillColor('#ffffff')
-                .text('TAX INVOICE', leftX, y + 3.5, { width: contentWidth, align: 'center' });
-            y += bannerH;
+                .text('TAX INVOICE', leftX, y + 3, { width: contentWidth, align: 'center' });
+            y += bannerH + 3;
             // ==========================================
             // 3. INVOICE METADATA GRID (Excel Rows 7 & 8)
             // ==========================================
@@ -2260,17 +2071,9 @@ export class PDFService {
             doc.font('Helvetica').fontSize(6.8).text(cfsPort, midX + 85, y + 64, { width: halfW - 92 });
             doc.font('Helvetica-Bold').fontSize(6.8).text('Vehicle No.:', midX + 6, y + 74);
             doc.font('Helvetica').fontSize(6.8).text(vehicleNo, midX + 85, y + 74, { width: halfW - 92 });
-            y += boxContentH;
+            y += boxContentH + 3;
             // ==========================================
-            // 5. SERVICE / CHARGES DETAILS TITLE (Excel Row 20)
-            // ==========================================
-            const secH = 14;
-            doc.rect(leftX, y, contentWidth, secH).fillAndStroke('#1e293b', borderDark);
-            doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#ffffff')
-                .text('SERVICE / CHARGES DETAILS', leftX + 8, y + 3.5, { width: contentWidth - 16 });
-            y += secH;
-            // ==========================================
-            // 6. 8-COLUMN CHARGES TABLE (Excel Rows 21 - 33)
+            // 5. 8-COLUMN CHARGES TABLE (Excel Rows 21 - 33)
             // ==========================================
             // Columns: Sr. No. (28) | Description (195) | SAC (44) | Qty (30) | Rate (54) | Taxable (66) | GST Rate (46) | GST Amount (84) = 547
             const colW = [28, 195, 44, 30, 54, 66, 46, 84];
@@ -2392,34 +2195,66 @@ export class PDFService {
                 .text(amountInWordsStr, leftX + 82, y + 3.5, { width: contentWidth - 90 });
             y += wordsH + 4;
             // ==========================================
-            // 9. BANK DETAILS (Excel Row 42)
+            // 9. TERMS & CONDITIONS AND BANK REMITTANCE (TWO COLUMNS)
             // ==========================================
-            const bankH = 15;
-            doc.rect(leftX, y, contentWidth, bankH).stroke(borderDark);
-            doc.font('Helvetica-Bold').fontSize(6.5).fillColor(textDark)
-                .text(`Bank Name: ${bankName}     |     A/C No.: ${bankAccountNo}     |     IFSC: ${bankIfsc}     |     Branch: ${bankBranch}`, leftX + 6, y + 4, { width: contentWidth - 12, align: 'center' });
-            y += bankH + 4;
+            const bottomBoxH = 54;
+            const termsW = 310;
+            const bankW = contentWidth - termsW;
+            const bankX = leftX + termsW;
+            // Terms box (Left)
+            doc.rect(leftX, y, termsW, bottomBoxH).stroke(borderDark);
+            doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark)
+                .text('Terms & Conditions:', leftX + 6, y + 4);
+            const termsList = [
+                '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.',
+                '2. All business transacted subject to standard Freight Forwarders Association Conditions.',
+                `3. ${STATUTORY_DELIVERY_NOTE}`,
+            ];
+            let termY = y + 13;
+            doc.font('Helvetica').fontSize(5.3).fillColor(textDark);
+            termsList.forEach((t) => {
+                doc.text(t, leftX + 6, termY, { width: termsW - 12, lineGap: 0.8 });
+                termY += t.length > 80 ? 15 : 9;
+            });
+            // Bank Remittance Box (Right)
+            doc.rect(bankX, y, bankW, bottomBoxH).fillAndStroke('#f8fafc', borderDark);
+            doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark)
+                .text('Bank Remittance Details:', bankX + 6, y + 4);
+            doc.font('Helvetica').fontSize(6.2).fillColor(textDark);
+            doc.text(`Bank Name: ${bankName}`, bankX + 6, y + 14);
+            doc.text(`A/C Name: ${companyName}`, bankX + 6, y + 22);
+            doc.text(`A/C Number: ${bankAccountNo}`, bankX + 6, y + 30);
+            doc.text(`IFSC: ${bankIfsc}  |  Branch: ${bankBranch}`, bankX + 6, y + 38);
+            y += bottomBoxH + 4;
             // ==========================================
-            // 10. SIGNATURES (Excel Row 44)
+            // 10. SIGNATURES & STAMP
             // ==========================================
-            const signH = 46;
+            const signH = 44;
             doc.rect(leftX, y, contentWidth, signH).stroke(borderDark);
             // Left: Customer Signature / Seal
-            doc.moveTo(leftX + 20, y + 34).lineTo(leftX + 160, y + 34).stroke(borderLight);
-            doc.font('Helvetica-Bold').fontSize(7).fillColor(textDark)
-                .text('Customer Signature / Seal', leftX + 20, y + 36, { width: 140, align: 'center' });
+            doc.moveTo(leftX + 20, y + 32).lineTo(leftX + 160, y + 32).stroke(borderLight);
+            doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark)
+                .text('Customer Signature / Seal', leftX + 20, y + 34, { width: 140, align: 'center' });
             // Right: For Company | Authorized Signatory
             const authX = rightX - 220;
-            doc.font('Helvetica-Bold').fontSize(7).fillColor(textDark)
-                .text(`For ${companyName}`, authX, y + 6, { width: 210, align: 'center' });
-            doc.moveTo(authX + 35, y + 34).lineTo(authX + 175, y + 34).stroke(borderLight);
-            doc.font('Helvetica-Bold').fontSize(7).fillColor(textDark)
-                .text('Authorized Signatory', authX, y + 36, { width: 210, align: 'center' });
+            doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textDark)
+                .text(`For ${companyName}`, authX, y + 5, { width: 210, align: 'center' });
+            if (settings?.signatureUrl && fs.existsSync(settings.signatureUrl)) {
+                try {
+                    doc.image(settings.signatureUrl, authX + 65, y + 15, { fit: [80, 14], align: 'center' });
+                }
+                catch (e) {
+                    // ignore
+                }
+            }
+            doc.moveTo(authX + 35, y + 32).lineTo(authX + 175, y + 32).stroke(borderLight);
+            doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark)
+                .text('Authorized Signatory', authX, y + 34, { width: 210, align: 'center' });
             y += signH + 4;
             // ==========================================
             // 11. DECLARATION (Excel Row 46)
             // ==========================================
-            doc.font('Helvetica-Oblique').fontSize(6.5).fillColor(textMuted)
+            doc.font('Helvetica-Oblique').fontSize(6).fillColor(textMuted)
                 .text('Declaration: We declare that this invoice shows the actual price of the services described and that all particulars are true and correct.', leftX, y, { width: contentWidth, align: 'center' });
             // Finalize document
             doc.end();

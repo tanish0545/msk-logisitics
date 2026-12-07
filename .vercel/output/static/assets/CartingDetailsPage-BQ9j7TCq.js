@@ -1,0 +1,1 @@
+import{r as t}from"./rolldown-runtime-CXHxssQy.js";import{jt as a}from"./vendor-icons-DJVeU0xj.js";import{t as e}from"./vendor-react-x9yiB6Dr.js";import{t as i}from"./CartingDetailsSection-DffhHKra.js";var _=t(a(),1),r=e(),n=()=>(0,r.jsx)("div",{className:"space-y-6",children:(0,r.jsx)(i,{})});export{n as CartingDetailsPage};

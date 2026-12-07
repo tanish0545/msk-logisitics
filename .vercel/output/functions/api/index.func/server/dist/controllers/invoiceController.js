@@ -280,6 +280,8 @@ export class InvoiceController {
                     htCharges: Number(c.htCharges || 0),
                     logisticsCharges: Number(c.logisticsCharges || 0),
                     emptyTransportCharges: Number(c.emptyTransportCharges || 0),
+                    mtInCfs: c.mtInCfs || fromCfs || null,
+                    mtOutCfs: c.mtOutCfs || toCfs || null,
                 }));
                 // Prepare item records
                 let sr = 1;

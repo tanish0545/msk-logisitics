@@ -19,6 +19,7 @@ import {
   Mail,
   MapPin,
   Building2,
+  Tag,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { Party } from '../types/index';
@@ -298,6 +299,18 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                           className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-blue-600"
                         >
                           <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => onSelectParty(p.id)}
+                          title="Party Rates & Tariff Configuration"
+                          className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-teal-600 flex items-center gap-0.5"
+                        >
+                          <Tag className="w-3.5 h-3.5" />
+                          {p.partyCharges && p.partyCharges.length > 0 && (
+                            <span className="text-[9px] font-bold text-teal-700 bg-teal-50 px-1 rounded-full">
+                              {p.partyCharges.length}
+                            </span>
+                          )}
                         </button>
                         <button
                           onClick={() => openSectionEditor(p, 'all')}

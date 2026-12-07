@@ -444,6 +444,12 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
             <Truck className="w-2.5 h-2.5" /> H & T Bill
           </span>
         );
+      case 'PROFORMA':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 text-indigo-800 border border-indigo-200">
+            <FileText className="w-2.5 h-2.5" /> Proformo H&amp;T Bill
+          </span>
+        );
       case 'FORWARDING':
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-blue-100 text-blue-800 border border-blue-200">
@@ -635,6 +641,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
             { id: 'EMPTY_CONTAINER', label: 'Empty Container' },
             { id: 'CREDIT_NOTE', label: 'Credit Notes' },
             { id: 'HT_BILL', label: 'H & T Bills' },
+            { id: 'PROFORMA', label: 'Proformo Bills' },
             { id: 'FORWARDING', label: 'Forwarding' },
             { id: 'CLEARANCE_BILL', label: 'Clearance Bills' },
           ].map((tab) => (
