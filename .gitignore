@@ -41,3 +41,17 @@ Thumbs.db
 # Temporary / Scratch artifacts
 scratch*
 *.tmp
+temp-build/
+tmp/
+coverage/
+test_output*/
+
+# Electron Desktop Installers & Source Archives (distributed via Releases, not Git objects)
+dist-electron/
+MSK_ERP_SOURCE.zip
+
+# Generated Dev / Test Output Logs
+*.out
+*.err
+dev_srv_test.*
+dev_verify.*

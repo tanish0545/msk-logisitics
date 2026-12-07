@@ -1,9 +1,0 @@
-[DEV] Starting single backend instance on port 5000...
-[DEV] Still waiting for backend health on http://127.0.0.1:5000 (5s)...
-[Express] Serving static client SPA from: C:\MSK-Software\msk-logisitics\client\dist
-[Database] Initializing PostgreSQL connection (postgresql://***:***@ep-orange-mouse-b51ilmon-pooler.c-7.us-east-2.aws.neon.tech/neondb?sslmode=require&connect_timeout=15&pool_timeout=30&pgbouncer=true&connection_limit=12)
-[Database] PostgreSQL connectivity verified.
-🚀 MSK Logistics ERP Server running on http://localhost:5000
-📡 GST Integration: MOCK SANDBOX
-💬 WhatsApp Integration: MOCK SANDBOX
-[DEV] Backend ready on http://127.0.0.1:5000 (DB: CONNECTED). Starting Vite on http://localhost:3000 (proxy -> http://127.0.0.1:5000)...
