@@ -5,7 +5,8 @@ import path from 'path';
 async function runBackup() {
   console.log("Starting full database export from Neon PostgreSQL...");
 
-  const users = await prisma.user.findMany();
+  const rawUsers = await prisma.user.findMany();
+  const users = rawUsers.map(({ passwordHash: _omitted, ...safeUser }) => safeUser);
   console.log(`Fetched ${users.length} users`);
 
   const settings = await prisma.companySettings.findMany();
@@ -58,9 +59,17 @@ async function runBackup() {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupFile = path.join(backupDir, `db_backup_${timestamp}.json`);
 
+  const safeDbHost = (() => {
+    try {
+      return process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL).hostname : 'configured-via-env';
+    } catch {
+      return 'configured-via-env';
+    }
+  })();
+
   const backupData = {
     backupTimestamp: new Date().toISOString(),
-    databaseHost: "ep-orange-mouse-b51ilmon.c-7.us-east-2.aws.neon.tech",
+    databaseHost: safeDbHost,
     counts: {
       users: users.length,
       settings: settings.length,

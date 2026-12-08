@@ -161,7 +161,7 @@ sequenceDiagram
    - Every invoice record is assigned a unique cryptographic UUID (`verificationToken`) upon creation in `invoiceController.ts`.
 2. **QR Code Encoding:**
    - On the frontend (`InvoicePrintView.tsx`, `HtBillPrintView.tsx`, etc.), the `qrcode` library generates a Data URL pointing to the canonical verification link:
-     `https://logistics-rouge-omega.vercel.app/bills/<verificationToken>.pdf`
+     `https://<VERIFICATION_DOMAIN>/bills/<verificationToken>.pdf`
    - In backend PDFKit generation (`pdfService.ts`), vector QR codes are rendered directly into the PDF header or footer box.
 3. **Public Verification Endpoints (No Login Required):**
    - `GET /api/invoices/public/verify/:token`: Returns a JSON verification report confirming document authenticity, status, invoice number, party name, and grand total.

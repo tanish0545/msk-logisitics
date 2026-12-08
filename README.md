@@ -33,8 +33,8 @@ MSK Logistics ERP is an integrated desktop and cloud-enabled enterprise applicat
    ```
 3. Update `.env` with your actual database and JWT secret:
    ```env
-   DATABASE_URL="postgresql://postgres:password@localhost:5432/msk_logistics?schema=public"
-   JWT_SECRET="your-secure-random-jwt-secret-here"
+   DATABASE_URL="postgresql://USER:PASSWORD@HOST:5432/DATABASE?schema=public&sslmode=require"
+   JWT_SECRET="CHANGE_ME_GENERATE_RANDOM_HEX_SECRET"
    PORT=5000
    NODE_ENV="development"
    ```
@@ -55,14 +55,11 @@ npm run prisma:generate
 # Push database schema
 npm run prisma:push
 
-# (Optional) Seed default users, settings, and charge catalogs
+# (Optional) Seed baseline charge catalogs and settings
 npm run prisma:seed
 ```
 
-Default seeded credentials:
-- **Admin**: `admin@login` / `admin@123` (Role: `ADMIN`)
-- **Accounts**: `accounts@login` / `accounts@123` (Role: `ACCOUNTANT`)
-- **Operator**: `operator@login` / `operator@123` (Role: `DATA_ENTRY`)
+Initial user credentials are configured securely outside source control (change any seeded defaults immediately after first login).
 
 ---
 

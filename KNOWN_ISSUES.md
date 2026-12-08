@@ -20,8 +20,8 @@ This document records verified environmental constraints, identity notes, unconf
 ---
 
 ## 3. Company Legal Name Variation Between Public Website & Billing Masters
-- **Observed Discrepancy:** Public website (`https://www.msklogisticsolution.in/`) and `C:\MSK-Logistics\src\data\company.ts` display `MSK Logistics Pvt. Ltd.` in body text while the website graphic logo shows `MSK Logistic Solution`.
-- **ERP Decision:** `MSK LOGISTIC SOLUTION` is retained across `CompanySettings`, invoice headers, PDFs, GSTIN `27AXWPK4562G1ZX` (4th PAN char `P`), and ICICI Bank `574005000006` (`MSK LOGISTIC SOLUTION`) to match registered GST/bank records and approved invoices. Official contact phone (`+91 81086 72929`), email (`info@msklogisticsolution.com`), website (`www.msklogisticsolution.in`), and CBD Belapur address are synchronized across all modules.
+- **Observed Discrepancy:** Public website (`https://www.msklogisticsolution.in/`) and `<WEBSITE_COMPANY_DATA>` display `MSK Logistics Pvt. Ltd.` in body text while the website graphic logo shows `MSK Logistic Solution`.
+- **ERP Decision:** `MSK LOGISTIC SOLUTION` is retained across `CompanySettings`, invoice headers, PDFs, GSTIN `<COMPANY_GSTIN>` (4th PAN char `P`), and ICICI Bank `<MASKED_BANK_ACCOUNT>` (`MSK LOGISTIC SOLUTION`) to match registered GST/bank records and approved invoices. Official contact phone (`<OFFICIAL_PHONE>`), email (`info@msklogisticsolution.com`), website (`www.msklogisticsolution.in`), and CBD Belapur address are synchronized across all modules.
 
 ---
 

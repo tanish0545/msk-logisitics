@@ -3,7 +3,7 @@
 **Release Version:** `1.0.2`  
 **Build Tag:** `1.0.2+0cef4d69` (`clientBundleEntry: index-B_9aKZmT.js`)  
 **Release Date:** 2026-12-07  
-**Windows Installer:** `c:\MSK-Software\msk-logisitics\dist-electron\MSK Logistics ERP Setup.exe`  
+**Windows Installer:** `dist-electron\MSK Logistics ERP Setup.exe`  
 - **Size:** `183,975,977` bytes (`175.45 MB`, x64 NSIS)  
 - **SHA-256:** `BBAC1D34B2BAB53746A732D8B335D3FFB9E9CB755FC94D90DA12447B1B669548`  
 - **SHA-512 (`latest.yml` for `MSK-Logistics-ERP-Setup.exe`):** `D3m9OIb+jZZByiYhCvm/qR3WEESNxKvM5OZKX0rUYiZRGE06aXmbf4e0IL+Nx+R0o/T9mGwPqHqo/DeE7atosA==`
@@ -13,8 +13,8 @@
 ## What Changed in Final v1.0.2 Delivery
 
 ### 1. Official Company Identity & Branding Synchronization
-- Updated official contact phone across `client/src/constants/company.ts`, `server/src/constants/company.ts`, Neon `CompanySettings`, `BillVerificationPage.tsx`, `WhatsAppPage.tsx`, `whatsAppService.ts`, and `server/prisma/seed.ts` to **`+91 81086 72929`** (replacing legacy `+91 8104592823` and old Logibill sandbox strings).
-- Added **`MSK_BRANCH_OFFICE_ADDRESS`** (JNPT Township Colony Branch Office) and **`normalizeCompanyWebsite()`** so headers, PrintViews, PDFs, email templates, and Excel exports consistently display **`www.msklogisticsolution.in`**, **`info@msklogisticsolution.com`**, and **`Office No-A-428, 4th Floor, Balaji Bhawan, Plot No-42A, Sector 11, CBD Belapur, Navi Mumbai 400 614, Maharashtra, India`**.
+- Updated official contact phone across `client/src/constants/company.ts`, `server/src/constants/company.ts`, Neon `CompanySettings`, `BillVerificationPage.tsx`, `WhatsAppPage.tsx`, `whatsAppService.ts`, and `server/prisma/seed.ts` to **`<OFFICIAL_PHONE>`** (replacing legacy `<LEGACY_PHONE>` and old Logibill sandbox strings).
+- Added **`MSK_BRANCH_OFFICE_ADDRESS`** (JNPT Township Colony Branch Office) and **`normalizeCompanyWebsite()`** so headers, PrintViews, PDFs, email templates, and Excel exports consistently display **`www.msklogisticsolution.in`**, **`info@msklogisticsolution.com`**, and **`<REGISTERED_OFFICE_ADDRESS>`**.
 
 ### 2. QR Size & Scannability Upgrade + PDF Polish
 - Enlarged QR frames and source PNG resolution across all 6 QR-enabled invoice formats (`HT_BILL`, `PROFORMO`, `CLEARANCE_BILL`, `EMPTY_CONTAINER`, `FORWARDING`, `CREDIT_NOTE`):

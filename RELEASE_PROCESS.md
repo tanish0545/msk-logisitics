@@ -56,7 +56,7 @@ Obtain one of the following **before publishing to end users**:
 
 4. **Antivirus Scan**
    ```powershell
-   & "C:\Program Files\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "c:\MSK-Software\msk-logisitics\dist-electron\MSK Logistics ERP Setup.exe"
+   & "C:\Program Files\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "dist-electron\MSK Logistics ERP Setup.exe"
    ```
 
 5. **Publish Signed Release**

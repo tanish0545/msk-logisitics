@@ -1,7 +1,7 @@
 # LOCALHOST vs INSTALLED WINDOWS EXE PARITY AUDIT — MSK LOGISTICS ERP
 
 **Audit Date:** 2026-12-06  
-**Project Directory:** `c:\MSK-Software\msk-logisitics`  
+**Project Directory:** `<REPO_ROOT>`  
 **Synchronized Application Version:** `1.0.2`  
 **Verified Build Identifier:** `1.0.2+0f27bd54`  
 **Verified Client Bundle Entry:** `index-BerEPMle.js` (`client/dist/index.html` SHA-256 prefix `0f27bd54`)
@@ -13,7 +13,7 @@
 Phase 1 investigation uncovered **four distinct structural & environmental causes** behind the installed Windows app appearing outdated compared to `localhost`:
 
 1. **Stale Pre-Existing All-Users Installation (`C:\Program Files\MSK Logistics ERP`) & Public Desktop Shortcut (`PASS` — Diagnosed):**
-   - Inspection of `C:\Users\Public\Desktop\MSK Logistics ERP.lnk` and `C:\ProgramData\Microsoft\Windows\Start Menu\Programs\MSK Logistics ERP.lnk` showed both shortcuts still pointed to `C:\Program Files\MSK Logistics ERP\MSK Logistics ERP.exe` installed on **12/4/2026 at 11:44:52 AM**.
+   - Inspection of `%PUBLIC%\Desktop\MSK Logistics ERP.lnk` and `C:\ProgramData\Microsoft\Windows\Start Menu\Programs\MSK Logistics ERP.lnk` showed both shortcuts still pointed to `C:\Program Files\MSK Logistics ERP\MSK Logistics ERP.exe` installed on **12/4/2026 at 11:44:52 AM**.
    - Direct `@electron/asar` extraction of `C:\Program Files\MSK Logistics ERP\resources\app.asar` (`85,387,511` bytes) proved it contained older bundles (`index-aksuWcUM.js`, `index-CJgNTFDY.css`, `SettingsPage-BucRYqDL.js`, `Dashboard-DX5sWlY3.js`, `HtBillPrintView-CkHn8L9v.js`), `author: undefined`, and an older `electron/main.cjs` (`setupUpdater: false`), while `client/src` had newer commits from 12/4–12/6.
    - Because recent rebuilds only wrote `dist-electron\MSK Logistics ERP Setup.exe` inside the workspace and the non-elevated shell (`IS_ADMIN=False`) cannot overwrite `C:\Program Files` without UAC, the Public Desktop shortcut continued launching the 12/4 installation.
 
@@ -32,13 +32,13 @@ Phase 1 investigation uncovered **four distinct structural & environmental cause
 
 ## 2. Exact Files Changed
 
-- [package.json](file:///c:/MSK-Software/msk-logisitics/package.json) — Synchronized version `1.0.2`; added `clean:dist`, asset sync in `build`, `parity:verify`, and parity enforcement in `electron:pack`, `electron:dist`, and `release:prod`.
-- [client/package.json](file:///c:/MSK-Software/msk-logisitics/client/package.json) & [server/package.json](file:///c:/MSK-Software/msk-logisitics/server/package.json) — Synchronized version `1.0.2`.
-- [electron/main.cjs](file:///c:/MSK-Software/msk-logisitics/electron/main.cjs) — Fixed `isPortAvailable` with dual-stack (`null` + `'127.0.0.1'`) bind checks; disabled `reuseExisting` in `app.isPackaged` so packaged EXE always runs its own bundled server/frontend; added `clearStaleRendererCacheIfNeeded()` on build stamp change; removed `file://` localhost fallback confusion.
-- [server/src/app.ts](file:///c:/MSK-Software/msk-logisitics/server/src/app.ts) — Added `getClientBuildMetadata()` exposing `version`, `buildId` (`1.0.2+<sha8>`), `buildHash`, `clientBundleEntry`, and `builtAt` on `/api/health` and `/api/system/version`; added `Cache-Control: no-store, no-cache, must-revalidate` for `index.html`.
-- [client/src/pages/SettingsPage.tsx](file:///c:/MSK-Software/msk-logisitics/client/src/pages/SettingsPage.tsx) — Displayed dynamic `Build {buildId}` fetched from `/api/system/version` and updated default version baseline to `1.0.2`.
-- [scripts/sync-public-assets.cjs](file:///c:/MSK-Software/msk-logisitics/scripts/sync-public-assets.cjs) — Syncs `client/public/images` cleanly into `server/public/images` on every `npm run build`.
-- [scripts/verify-exe-parity.cjs](file:///c:/MSK-Software/msk-logisitics/scripts/verify-exe-parity.cjs) — Verifies byte-for-byte SHA-256 identity across `electron/`, `client/dist/`, `server/dist/`, images, and manifest inside `dist-electron\win-unpacked\resources\app.asar`.
+- [package.json](./package.json) — Synchronized version `1.0.2`; added `clean:dist`, asset sync in `build`, `parity:verify`, and parity enforcement in `electron:pack`, `electron:dist`, and `release:prod`.
+- [client/package.json](./client/package.json) & [server/package.json](./server/package.json) — Synchronized version `1.0.2`.
+- [electron/main.cjs](./electron/main.cjs) — Fixed `isPortAvailable` with dual-stack (`null` + `'127.0.0.1'`) bind checks; disabled `reuseExisting` in `app.isPackaged` so packaged EXE always runs its own bundled server/frontend; added `clearStaleRendererCacheIfNeeded()` on build stamp change; removed `file://` localhost fallback confusion.
+- [server/src/app.ts](./server/src/app.ts) — Added `getClientBuildMetadata()` exposing `version`, `buildId` (`1.0.2+<sha8>`), `buildHash`, `clientBundleEntry`, and `builtAt` on `/api/health` and `/api/system/version`; added `Cache-Control: no-store, no-cache, must-revalidate` for `index.html`.
+- [client/src/pages/SettingsPage.tsx](./client/src/pages/SettingsPage.tsx) — Displayed dynamic `Build {buildId}` fetched from `/api/system/version` and updated default version baseline to `1.0.2`.
+- [scripts/sync-public-assets.cjs](./scripts/sync-public-assets.cjs) — Syncs `client/public/images` cleanly into `server/public/images` on every `npm run build`.
+- [scripts/verify-exe-parity.cjs](./scripts/verify-exe-parity.cjs) — Verifies byte-for-byte SHA-256 identity across `electron/`, `client/dist/`, `server/dist/`, images, and manifest inside `dist-electron\win-unpacked\resources\app.asar`.
 
 ---
 
@@ -59,10 +59,10 @@ npm run electron:dist
 # 6) node scripts/verify-exe-parity.cjs
 ```
 
-- **Frontend Build Location:** [client/dist](file:///c:/MSK-Software/msk-logisitics/client/dist/index.html) (`index.html`, `assets/index-BerEPMle.js`, `assets/index-SMhjagi5.css`)
-- **Packaged Unpacked App Location:** [MSK Logistics ERP.exe](file:///c:/MSK-Software/msk-logisitics/dist-electron/win-unpacked/MSK%20Logistics%20ERP.exe) (`250,011,648` bytes)
-- **Windows Installer Output Location:** [MSK Logistics ERP Setup.exe](file:///c:/MSK-Software/msk-logisitics/dist-electron/MSK%20Logistics%20ERP%20Setup.exe) (`217,121,551` bytes)
-- **Installed Per-User App Location:** `C:\Users\tanis\AppData\Local\Programs\MSK Logistics ERP\MSK Logistics ERP.exe` (`250,011,648` bytes, `FileVersion: 1.0.2`)
+- **Frontend Build Location:** [client/dist](./client/dist/index.html) (`index.html`, `assets/index-BerEPMle.js`, `assets/index-SMhjagi5.css`)
+- **Packaged Unpacked App Location:** [MSK Logistics ERP.exe](./dist-electron/win-unpacked/MSK%20Logistics%20ERP.exe) (`250,011,648` bytes)
+- **Windows Installer Output Location:** [MSK Logistics ERP Setup.exe](./dist-electron/MSK%20Logistics%20ERP%20Setup.exe) (`217,121,551` bytes)
+- **Installed Per-User App Location:** `%LocalAppData%\Programs\MSK Logistics ERP\MSK Logistics ERP.exe` (`250,011,648` bytes, `FileVersion: 1.0.2`)
 - **Application Version / Build Identifier:** `v1.0.2` / `Build 1.0.2+0f27bd54` / `index-BerEPMle.js`
 
 ---
@@ -80,15 +80,15 @@ npm run electron:dist
 | **All 7 Invoice Types PDF Download** | Tested via shared API/storage | All 7 types generated HTTP `200` `%PDF-` | **PASS** | `CLEARANCE_BILL` (`961,321` B), `TAX_INVOICE` (`939,262` B), `HT_BILL` (`951,762` B), `EMPTY_CONTAINER` (`943,142` B), `PROFORMA` (`944,174` B), `FORWARDING` (`942,187` B), `STANDARD` (`944,008` B). |
 | **Authentication, RBAC & Live Neon DB** | `CONNECTED`, `33` invoices | `CONNECTED`, `33` invoices, `401` guard, `3` RBAC users | **PASS** | Admin login, unauthenticated `401` enforcement, `/api/auth/users` (`3` roles/users), live invoice count (`33`) verified without DB reset or mock data. |
 | **Microsoft Defender Malware Scan** | N/A | `MSK Logistics ERP Setup.exe` | **PASS** | `MpCmdRun.exe -Scan -ScanType 3` returned `found no threats`, `DEFENDER_SETUP_EXIT=0` (`task-16796`). |
-| **Per-User Shortcut Refresh** | N/A | Start Menu `.lnk` -> `v1.0.2` | **PASS** | `C:\Users\tanis\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\MSK Logistics ERP.lnk` targets `AppData\Local\Programs\MSK Logistics ERP\MSK Logistics ERP.exe` (`1.0.2`). |
-| **Overwrite All-Users `C:\Program Files` & `Public\Desktop`** | N/A | `1.0.1` (`12/4/2026`) still on `C:\Program Files` | **BLOCKED (Requires Admin UAC)** | Non-elevated shell (`IS_ADMIN=False`) cannot modify `C:\Program Files\MSK Logistics ERP` or `C:\Users\Public\Desktop\MSK Logistics ERP.lnk`. User should uninstall old 1.0.1 from Apps & Features or run `MSK Logistics ERP Setup.exe` (choosing All Users + clicking UAC Yes) to overwrite Public Desktop. |
+| **Per-User Shortcut Refresh** | N/A | Start Menu `.lnk` -> `v1.0.2` | **PASS** | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\MSK Logistics ERP.lnk` targets `AppData\Local\Programs\MSK Logistics ERP\MSK Logistics ERP.exe` (`1.0.2`). |
+| **Overwrite All-Users `C:\Program Files` & `Public\Desktop`** | N/A | `1.0.1` (`12/4/2026`) still on `C:\Program Files` | **BLOCKED (Requires Admin UAC)** | Non-elevated shell (`IS_ADMIN=False`) cannot modify `C:\Program Files\MSK Logistics ERP` or `%PUBLIC%\Desktop\MSK Logistics ERP.lnk`. User should uninstall old 1.0.1 from Apps & Features or run `MSK Logistics ERP Setup.exe` (choosing All Users + clicking UAC Yes) to overwrite Public Desktop. |
 | **Authenticode Code Signing** | N/A | `Status: NotSigned` | **BLOCKED (No Signing Cert)** | Zero code-signing certificates or CI secrets configured on this machine; `npm run release:prod` enforces strict signing block until CA cert is configured. |
 
 ---
 
 ## 5. Side-by-Side Screenshots
 
-Saved in `C:\Users\tanis\.gemini\antigravity\brain\c72c07c8-f5c9-4914-ba35-f186c78c346f\scratch\parity_out\pngs\`:
+Saved in `<LOCAL_ARTIFACT_ARCHIVE>`:
 - Dashboard & Sidebar: `localhost_dashboard.png` vs `installed_exe_dashboard.png`
 - Settings & Build ID (`v1.0.2 / Build 1.0.2+0f27bd54`): `localhost_settings.png` vs `installed_exe_settings.png`
 - Invoice Preview: `localhost_invoice_preview.png` vs `installed_exe_invoice_preview.png`

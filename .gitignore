@@ -1,26 +1,56 @@
 # Dependencies
 node_modules/
 */node_modules/
+!node_modules/.prisma/
 
-# Environment and sensitive keys
+# Environment & Secrets (NEVER commit real credentials)
 .env
 .env.*
+**/.env
+**/.env.*
+!.env.example
+!server/.env.example
+!client/.env.example
 *.env
 !.env.example
+config.json
+**/config.json
 *.pem
 *.key
-*.cert
+*.p12
+*.pfx
+*.crt
+*.cer
+*.mobileprovision
+*service-account*.json
+*serviceAccount*.json
+firebase-adminsdk*.json
+google-services.json
+GoogleService-Info.plist
 
-# Production build outputs
+# Vercel / Cloud Deployment Local State
+.vercel/
+**/.vercel/
+
+# Production Build Outputs & Compiler State
 /dist/
 /client/dist/
 build/
 *.tsbuildinfo
 
-# Vercel
-.vercel/*.local
-.vercel/node/
-.vercel/README.txt
+# Local Databases, Backups & Generated Customer Documents
+backups/
+*.sql
+*.dump
+*.bak
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+server/prisma/*.db
+storage/
+server/storage/
+uploads/
 
 # Logs
 logs/
@@ -30,7 +60,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# OS and Editor files
+# OS & Editor files
 .DS_Store
 Thumbs.db
 .idea/
@@ -39,6 +69,7 @@ Thumbs.db
 *.swo
 
 # Temporary / Scratch artifacts
+scratch/
 scratch*
 *.tmp
 temp-build/
@@ -55,3 +86,5 @@ MSK_ERP_SOURCE.zip
 *.err
 dev_srv_test.*
 dev_verify.*
+server_out.log
+server_err.log
