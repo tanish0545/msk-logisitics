@@ -13,11 +13,13 @@ import {
   Percent,
   CheckCircle2,
   Sparkles,
+  Truck,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { ChargeMaster, CompanySettings, Exporter, Invoice, Job, Party } from '../../types/index';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
+import { WaraiVehicleRow, normalizeWaraiVehicles } from '../../utils/warai';
 import { InvoicePrintView } from './InvoicePrintView';
 
 interface TaxInvoiceFormProps {
@@ -73,6 +75,16 @@ const makeBlankItem = (srNo = 1): TaxLineItem => ({
   rate: 0,
 });
 
+const makeBlankWaraiVehicle = (srNo = 1): WaraiVehicleRow => ({
+  id: `ti-warai-${Date.now()}-${srNo}-${Math.random().toString(36).slice(2, 5)}`,
+  srNo,
+  vehicleNumber: '',
+  capacity: '',
+  hsnSacCode: '999799',
+  quantity: 1,
+  rate: 0,
+});
+
 export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
   isOpen,
   onClose,
@@ -112,8 +124,10 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
   const [sbNumber, setSbNumber] = useState('');
   const [sbDate, setSbDate] = useState('');
 
-  // Line Items
+  // Line Items & WARAI Vehicles
   const [items, setItems] = useState<TaxLineItem[]>(() => [makeBlankItem(1)]);
+  const [waraiVehicles, setWaraiVehicles] = useState<WaraiVehicleRow[]>([]);
+  const [waraiInsertAfter, setWaraiInsertAfter] = useState<string>('');
 
   // GST / Jurisdictional Config
   const [taxSupplyMode, setTaxSupplyMode] = useState<'AUTO' | 'INTRA_STATE' | 'INTER_STATE'>('AUTO');
@@ -209,7 +223,30 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
                 rate: Number(it.rate) || 0,
               }))
             );
+          } else {
+            setItems([makeBlankItem(1)]);
           }
+
+          if (Array.isArray(initialInvoice.waraiVehicles) && initialInvoice.waraiVehicles.length > 0) {
+            setWaraiVehicles(
+              initialInvoice.waraiVehicles.map((w: any, idx: number) => ({
+                id: w.id || `ti-warai-edit-${idx}`,
+                srNo: w.srNo || idx + 1,
+                vehicleNumber: w.vehicleNumber || '',
+                capacity: w.capacity || '',
+                hsnSacCode: w.hsnSacCode || '999799',
+                quantity: Number(w.quantity ?? 1) || 0,
+                rate: Number(w.rate ?? 0) || 0,
+              }))
+            );
+          } else {
+            setWaraiVehicles([]);
+          }
+          setWaraiInsertAfter(
+            initialInvoice.waraiInsertAfter !== null && initialInvoice.waraiInsertAfter !== undefined
+              ? String(initialInvoice.waraiInsertAfter)
+              : ''
+          );
 
           setTaxSupplyMode(initialInvoice.isInterState ? 'INTER_STATE' : 'INTRA_STATE');
           setCgstRate(Number(initialInvoice.cgstRate ?? sRes?.cgstDefaultRate ?? 9));
@@ -232,6 +269,8 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
           setSbNumber('');
           setSbDate('');
           setItems([makeBlankItem(1)]);
+          setWaraiVehicles([]);
+          setWaraiInsertAfter('');
           setRoundOff(0);
           setNotes('');
           if (sRes) {
@@ -361,6 +400,18 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
     });
   };
 
+  const handleAddWaraiVehicle = () => {
+    setWaraiVehicles((prev) => [...prev, makeBlankWaraiVehicle(prev.length + 1)]);
+  };
+
+  const updateWaraiVehicle = (idx: number, field: keyof WaraiVehicleRow, val: any) => {
+    setWaraiVehicles((prev) => prev.map((v, i) => (i === idx ? { ...v, [field]: val } : v)));
+  };
+
+  const removeWaraiVehicle = (idx: number) => {
+    setWaraiVehicles((prev) => prev.filter((_, i) => i !== idx).map((v, n) => ({ ...v, srNo: n + 1 })));
+  };
+
   // Dynamic Jurisdictional Tax Calculation
   const homeStateCode = String(settings?.stateCode || '27').trim();
   const resolvedInterState = useMemo(() => {
@@ -371,9 +422,31 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
     return partyCode !== homeStateCode;
   }, [taxSupplyMode, billToStateCode, homeStateCode]);
 
-  const subtotal = useMemo(
+  const regularSubtotal = useMemo(
     () => items.reduce((sum, it) => sum + Math.round(Number(it.quantity || 0) * Number(it.rate || 0) * 100) / 100, 0),
     [items]
+  );
+
+  const waraiSubtotal = useMemo(
+    () =>
+      waraiVehicles.reduce(
+        (sum, v) =>
+          v.vehicleNumber.trim().length > 0
+            ? sum + Math.round(Number(v.quantity || 0) * Number(v.rate || 0) * 100) / 100
+            : sum,
+        0
+      ),
+    [waraiVehicles]
+  );
+
+  const subtotal = useMemo(
+    () => Math.round((regularSubtotal + waraiSubtotal) * 100) / 100,
+    [regularSubtotal, waraiSubtotal]
+  );
+
+  const hasDuplicateWaraiItem = useMemo(
+    () => waraiVehicles.some((v) => v.vehicleNumber.trim().length > 0) && items.some((it) => /warai/i.test(it.description || '')),
+    [items, waraiVehicles]
   );
 
   const cgstAmount = useMemo(
@@ -432,6 +505,11 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
     const structuredSbs = sbNumber.trim()
       ? [{ id: 'sb-1', sbNumber: sbNumber.trim(), sbDate: sbDate || '' }]
       : [];
+    const normalizedWarai = normalizeWaraiVehicles(waraiVehicles);
+    const parsedInsertAfter =
+      waraiInsertAfter !== '' && Number.isFinite(Number(waraiInsertAfter))
+        ? Math.max(0, Math.min(validItems.length, Math.floor(Number(waraiInsertAfter))))
+        : null;
 
     return {
       billType: 'TAX_INVOICE',
@@ -459,6 +537,8 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
       customIgstRate: resolvedInterState ? Number(igstRate || 0) : 0,
       customTotalGstRate: resolvedInterState ? Number(igstRate || 0) : Number(cgstRate || 0) + Number(sgstRate || 0),
       items: validItems,
+      waraiVehicles: normalizedWarai,
+      waraiInsertAfter: parsedInsertAfter,
       terms: terms.trim(),
       notes: notes.trim() || undefined,
     };
@@ -473,8 +553,9 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
       return;
     }
     const nonEmptyItems = items.filter((it) => it.description.trim().length > 0);
-    if (nonEmptyItems.length === 0) {
-      setError('Please enter at least one particular / charge description.');
+    const validWaraiVehicles = normalizeWaraiVehicles(waraiVehicles);
+    if (nonEmptyItems.length === 0 && validWaraiVehicles.length === 0) {
+      setError('Please enter at least one particular / charge description or WARAI vehicle entry.');
       return;
     }
 
@@ -544,6 +625,11 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
       grandTotal,
       amountInWords,
       terms,
+      waraiInsertAfter:
+        waraiInsertAfter !== '' && Number.isFinite(Number(waraiInsertAfter))
+          ? Math.max(0, Math.floor(Number(waraiInsertAfter)))
+          : null,
+      waraiVehicles: normalizeWaraiVehicles(waraiVehicles),
       items: items
         .filter((it) => it.description.trim())
         .map((it, idx) => ({
@@ -946,7 +1032,152 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
             </div>
           </div>
 
-          {/* SECTION 4: JURISDICTIONAL TAX CONFIGURATION & SUMMARY */}
+          {/* SECTION 4B: WARAI CHARGES (DYNAMIC VEHICLE-WISE ENTRIES) */}
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden" data-testid="tax-warai-section">
+            <div className="bg-[#EEF3F8] px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-black text-[#0F294A] uppercase tracking-wider flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-red-600" />
+                  WARAI CHARGES (Vehicle-Wise)
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white border border-slate-300 text-[#0F294A]">
+                  {waraiVehicles.filter((v) => v.vehicleNumber.trim()).length} vehicle(s) • ₹ {formatCurrency(waraiSubtotal, 'INR')}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+                  <span>Table Position:</span>
+                  <select
+                    aria-label="WARAI Table Position"
+                    value={waraiInsertAfter}
+                    onChange={(e) => setWaraiInsertAfter(e.target.value)}
+                    className="h-8 px-2 rounded-lg border border-slate-300 bg-white text-[#0F294A] font-semibold"
+                  >
+                    <option value="">After All Charges (Default)</option>
+                    <option value="0">At Start (Row 1)</option>
+                    {items
+                      .filter((it) => it.description.trim().length > 0)
+                      .map((it, idx) => (
+                        <option key={it.id} value={String(idx + 1)}>
+                          After Row {idx + 1} ({it.description.trim().slice(0, 22)})
+                        </option>
+                      ))}
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  data-testid="add-warai-vehicle-btn"
+                  onClick={handleAddWaraiVehicle}
+                  className="h-8 px-3 rounded-lg bg-[#0F294A] hover:bg-[#1a3f70] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Vehicle</span>
+                </button>
+              </div>
+            </div>
+
+            {hasDuplicateWaraiItem && (
+              <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-amber-800 text-[11px] font-medium">
+                Note: A row above already mentions &quot;WARAI&quot;. Structured vehicles below are automatically added to the invoice subtotal — avoid entering a duplicate WARAI total in Section 4.
+              </div>
+            )}
+
+            {waraiVehicles.length === 0 ? (
+              <div className="px-4 py-4 text-center text-slate-500 text-xs bg-slate-50/40">
+                No WARAI vehicle entries added. Click <strong className="text-[#0F294A]">+ Add Vehicle</strong> to record vehicle-wise WARAI charges.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-slate-100 text-slate-700 text-[10.5px] uppercase font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="p-2 w-12 text-center">Veh. #</th>
+                      <th className="p-2">Vehicle Number *</th>
+                      <th className="p-2 w-40">Capacity / Tonnage</th>
+                      <th className="p-2 w-28 text-center">HSN/SAC</th>
+                      <th className="p-2 w-20 text-center">Qty</th>
+                      <th className="p-2 w-28 text-right">Rate (₹)</th>
+                      <th className="p-2 w-32 text-right">Amount (₹)</th>
+                      <th className="p-2 w-12"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {waraiVehicles.map((veh, idx) => {
+                      const vehAmt = Math.round(Number(veh.quantity || 0) * Number(veh.rate || 0) * 100) / 100;
+                      return (
+                        <tr key={veh.id} className="hover:bg-slate-50/70">
+                          <td className="p-2 text-center font-mono font-bold text-slate-500">{idx + 1}</td>
+                          <td className="p-2">
+                            <input
+                              type="text"
+                              value={veh.vehicleNumber}
+                              onChange={(e) => updateWaraiVehicle(idx, 'vehicleNumber', e.target.value.toUpperCase())}
+                              placeholder="e.g. MH 48 CB 4985"
+                              className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white font-mono font-bold uppercase focus:outline-none focus:border-[#0F294A]"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="text"
+                              value={veh.capacity}
+                              onChange={(e) => updateWaraiVehicle(idx, 'capacity', e.target.value.toUpperCase())}
+                              placeholder="e.g. 3 TON, 10 TON, HAYDRA"
+                              className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white font-semibold uppercase focus:outline-none focus:border-[#0F294A]"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="text"
+                              value={veh.hsnSacCode}
+                              onChange={(e) => updateWaraiVehicle(idx, 'hsnSacCode', e.target.value)}
+                              className="w-full h-9 px-2 rounded-lg border border-slate-300 bg-white font-mono text-center"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={veh.quantity}
+                              onChange={(e) => updateWaraiVehicle(idx, 'quantity', parseFloat(e.target.value) || 0)}
+                              className="w-full h-9 px-2 rounded-lg border border-slate-300 bg-white text-center font-bold"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={veh.rate}
+                              onChange={(e) => updateWaraiVehicle(idx, 'rate', parseFloat(e.target.value) || 0)}
+                              className="w-full h-9 px-2 rounded-lg border border-slate-300 bg-white text-right font-mono font-bold"
+                            />
+                          </td>
+                          <td className="p-2 text-right font-mono font-black text-slate-900">
+                            ₹ {formatCurrency(vehAmt, 'INR')}
+                          </td>
+                          <td className="p-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() => removeWaraiVehicle(idx)}
+                              className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                              title="Remove Vehicle"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* SECTION 5: JURISDICTIONAL TAX CONFIGURATION & SUMMARY */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-6 bg-slate-50/70 p-4 rounded-xl border border-slate-200 space-y-3">
               <span className="font-black text-[#0F294A] uppercase tracking-wider flex items-center gap-1.5">
@@ -1039,6 +1270,18 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
                 <div className="font-black text-[#0F294A] uppercase tracking-wider border-b border-slate-300 pb-2">
                   Financial Summary
                 </div>
+                {waraiSubtotal > 0 && (
+                  <>
+                    <div className="flex justify-between py-0.5 text-[11px] text-slate-600">
+                      <span>Other Charges Subtotal</span>
+                      <span className="font-mono font-semibold">₹ {formatCurrency(regularSubtotal, 'INR')}</span>
+                    </div>
+                    <div className="flex justify-between py-0.5 text-[11px] text-slate-600">
+                      <span>WARAI Charges Total ({waraiVehicles.filter((v) => v.vehicleNumber.trim()).length} vehicles)</span>
+                      <span className="font-mono font-semibold">₹ {formatCurrency(waraiSubtotal, 'INR')}</span>
+                    </div>
+                  </>
+                )}
                 <div className="flex justify-between py-1">
                   <span className="font-semibold text-slate-700">SUB TOTAL</span>
                   <span className="font-mono font-bold">₹ {formatCurrency(subtotal, 'INR')}</span>

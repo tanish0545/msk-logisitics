@@ -9,6 +9,7 @@ import { EmailService } from '../services/emailService.js';
 import { SequenceService } from '../services/sequenceService.js';
 import { DocumentService } from '../services/documentService.js';
 import { invalidateDashboardCache } from './reportController.js';
+import { normalizeWaraiVehicles } from '../utils/warai.js';
 import {
   MSK_REGISTERED_OFFICE_ADDRESS,
   MSK_EMAIL,
@@ -310,6 +311,9 @@ export class InvoiceController {
             items: {
               orderBy: { srNo: 'asc' },
             },
+            waraiVehicles: {
+              orderBy: { srNo: 'asc' },
+            },
             _count: { select: { items: true, payments: true } },
           },
           orderBy,
@@ -346,6 +350,9 @@ export class InvoiceController {
           job: true,
           containers: true,
           items: {
+            orderBy: { srNo: 'asc' },
+          },
+          waraiVehicles: {
             orderBy: { srNo: 'asc' },
           },
           payments: {
@@ -390,6 +397,7 @@ export class InvoiceController {
       const {
         billType = 'STANDARD',
         items = [],
+        waraiVehicles = [],
         partyStateCode = '27',
         discountAmount = 0,
         currency = 'INR',
@@ -416,8 +424,10 @@ export class InvoiceController {
         );
         return res.json(clrCalc);
       }
+      const normalizedWaraiCalc = normalizeWaraiVehicles(waraiVehicles);
+      const combinedCalcItems = [...(Array.isArray(items) ? items : []), ...normalizedWaraiCalc];
       const calculation = await CalculationService.calculateInvoiceTaxes(
-        items,
+        combinedCalcItems,
         partyStateCode,
         Number(discountAmount || 0),
         currency,
@@ -550,6 +560,8 @@ export class InvoiceController {
         consigneeAddress,
         currency = 'INR',
         items = [],
+        waraiVehicles = [],
+        waraiInsertAfter,
         containers = [],
         discountAmount = 0,
         notes,
@@ -593,6 +605,7 @@ export class InvoiceController {
             job: { select: { id: true, jobNumber: true } },
             containers: true,
             items: { orderBy: { srNo: 'asc' } },
+            waraiVehicles: { orderBy: { srNo: 'asc' } },
             payments: { orderBy: { paymentDate: 'desc' } },
           },
         });
@@ -655,10 +668,18 @@ export class InvoiceController {
 
       // Calculate totals and taxes using Clearance engine or standard engine
       const isClearanceCreate = billType === 'CLEARANCE_BILL';
+      const waraiRecords = normalizeWaraiVehicles(waraiVehicles);
+      const parsedWaraiInsertAfter =
+        waraiInsertAfter !== undefined && waraiInsertAfter !== null && waraiInsertAfter !== ''
+          ? Math.max(0, Math.floor(Number(waraiInsertAfter)))
+          : null;
+      const calcInputItems = isClearanceCreate
+        ? items
+        : [...(Array.isArray(items) ? items : []), ...waraiRecords];
       const advanceReceivedVal = Number(clearanceMeta?.advanceReceived ?? req.body.advanceReceived ?? 0) || 0;
       const taxCalc: any = isClearanceCreate
         ? await CalculationService.calculateClearanceTaxes(
-            items,
+            calcInputItems,
             req.body.billToStateCode || party.stateCode || '27',
             advanceReceivedVal,
             {
@@ -671,7 +692,7 @@ export class InvoiceController {
             }
           )
         : await CalculationService.calculateInvoiceTaxes(
-            items,
+            calcInputItems,
             party.stateCode,
             discountAmount,
             currency,
@@ -831,6 +852,7 @@ export class InvoiceController {
                 portOfDischarge: portOfDischarge || null,
                 fromCfs: fromCfs || null,
                 toCfs: toCfs || null,
+                waraiInsertAfter: parsedWaraiInsertAfter,
                 invoiceDate: invDate,
                 dueDate: dueDate ? new Date(dueDate) : null,
                 partyId: effectivePartyId,
@@ -878,6 +900,16 @@ export class InvoiceController {
             if (itemRecords.length > 0) {
               await tx.invoiceItem.createMany({
                 data: itemRecords.map((it) => ({ ...it, invoiceId: newInv.id })),
+              });
+            }
+
+            if (waraiRecords.length > 0) {
+              await tx.invoiceWaraiVehicle.createMany({
+                data: waraiRecords.map((w) => ({
+                  id: crypto.randomUUID(),
+                  invoiceId: newInv.id,
+                  ...w,
+                })),
               });
             }
 
@@ -956,6 +988,7 @@ export class InvoiceController {
         job: jobRecord || null,
         containers: containerRecords.map((c) => ({ ...c, invoiceId: invoice.id })),
         items: itemRecords.map((it) => ({ ...it, invoiceId: invoice.id })),
+        waraiVehicles: waraiRecords.map((w) => ({ ...w, invoiceId: invoice.id })),
       };
 
       // Background document archiving with checksum in durable storage
@@ -1019,7 +1052,7 @@ export class InvoiceController {
       const { id } = req.params;
       const existing = await prisma.invoice.findUnique({
         where: { id },
-        include: { items: true, containers: true },
+        include: { items: true, containers: true, waraiVehicles: { orderBy: { srNo: 'asc' } } },
       });
 
       if (!existing) return res.status(404).json({ error: 'Invoice not found' });
@@ -1058,6 +1091,8 @@ export class InvoiceController {
         reasonForCredit,
         currency,
         items,
+        waraiVehicles,
+        waraiInsertAfter,
         containers,
         discountAmount,
         notes,
@@ -1215,14 +1250,25 @@ export class InvoiceController {
       if (currency !== undefined) {
         updateData.currency = currency;
       }
+      if (waraiInsertAfter !== undefined) {
+        updateData.waraiInsertAfter =
+          waraiInsertAfter === null || waraiInsertAfter === ''
+            ? null
+            : Math.max(0, Math.floor(Number(waraiInsertAfter)));
+      }
+
+      const normalizedWaraiUpdate = waraiVehicles !== undefined ? normalizeWaraiVehicles(waraiVehicles) : null;
+      const effectiveItemsForCalc = items && Array.isArray(items) ? items : (existing.items || []);
+      const effectiveWaraiForCalc = normalizedWaraiUpdate !== null ? normalizedWaraiUpdate : (existing.waraiVehicles || []);
 
       let taxCalc: any = null;
       const isClearanceUpd = existing.billType === 'CLEARANCE_BILL';
-      if (items && Array.isArray(items)) {
+      if ((items && Array.isArray(items)) || normalizedWaraiUpdate !== null) {
         const advVal = Number(clearanceMeta?.advanceReceived ?? req.body.advanceReceived ?? 0) || 0;
+        const calcInput = isClearanceUpd ? effectiveItemsForCalc : [...effectiveItemsForCalc, ...effectiveWaraiForCalc];
         taxCalc = isClearanceUpd
           ? await CalculationService.calculateClearanceTaxes(
-              items,
+              calcInput,
               billToStateCode || partyStateCode,
               advVal,
               {
@@ -1235,7 +1281,7 @@ export class InvoiceController {
               }
             )
           : await CalculationService.calculateInvoiceTaxes(
-              items,
+              calcInput,
               partyStateCode,
               discountAmount !== undefined ? discountAmount : existing.discountAmount,
               activeCurrency,
@@ -1338,6 +1384,19 @@ export class InvoiceController {
           }
         }
 
+        if (normalizedWaraiUpdate !== null) {
+          await tx.invoiceWaraiVehicle.deleteMany({ where: { invoiceId: id } });
+          if (normalizedWaraiUpdate.length > 0) {
+            await tx.invoiceWaraiVehicle.createMany({
+              data: normalizedWaraiUpdate.map((w) => ({
+                id: crypto.randomUUID(),
+                invoiceId: id,
+                ...w,
+              })),
+            });
+          }
+        }
+
         return tx.invoice.update({
           where: { id },
           data: updateData,
@@ -1351,6 +1410,9 @@ export class InvoiceController {
         ...updatedHeader,
         items: itemRecords ? itemRecords.map((it) => ({ ...it, invoiceId: id })) : existing.items,
         containers: containerRecords ? containerRecords.map((c) => ({ ...c, invoiceId: id })) : existing.containers,
+        waraiVehicles: normalizedWaraiUpdate !== null
+          ? normalizedWaraiUpdate.map((w) => ({ ...w, invoiceId: id }))
+          : existing.waraiVehicles,
       };
 
       // Background document re-archiving with checksum in durable storage
@@ -1612,6 +1674,9 @@ export class InvoiceController {
           items: {
             orderBy: { srNo: 'asc' },
           },
+          waraiVehicles: {
+            orderBy: { srNo: 'asc' },
+          },
         },
       });
 
@@ -1722,6 +1787,8 @@ export class InvoiceController {
           quantity: i.quantity,
           taxableValue: i.taxableValue,
         })),
+        waraiInsertAfter: (invoice as any).waraiInsertAfter ?? null,
+        waraiVehicles: Array.isArray((invoice as any).waraiVehicles) ? (invoice as any).waraiVehicles : [],
         company: {
           name: settings?.companyName || 'MSK LOGISTIC SOLUTION',
           gstin: settings?.gstin || '27AXWPK4562G1ZX',

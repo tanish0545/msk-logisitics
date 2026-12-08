@@ -4,6 +4,7 @@ import { Invoice, CompanySettings } from '../../types/index';
 import { Printer, Download, Mail, X, ShieldCheck, Copy, Check } from 'lucide-react';
 import { api } from '../../services/api';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
+import { buildTaxInvoiceDisplayRows } from '../../utils/warai';
 import { EmailSendModal } from '../email/EmailSendModal';
 import { CreditNotePrintView } from '../credit-note/CreditNotePrintView';
 import { HtBillPrintView } from '../ht-bill/HtBillPrintView';
@@ -163,13 +164,25 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
   });
 
   const sumAmount = itemsWithCalculations.reduce((acc, it) => acc + it.amount, 0);
-  const sumDiscount = itemsWithCalculations.reduce((acc, it) => acc + it.discount, 0);
-  const taxableAmount = invoice.taxableAmount || itemsWithCalculations.reduce((acc, it) => acc + it.taxableValue, 0);
+  const waraiFallbackSum = (invoice.waraiVehicles || []).reduce(
+    (acc, w) => acc + (w.amount !== undefined && w.amount !== null ? Number(w.amount) : Number(w.quantity || 0) * Number(w.rate || 0)),
+    0
+  );
+  const combinedSubtotal = Math.round((sumAmount + waraiFallbackSum) * 100) / 100;
+  const displayRows = buildTaxInvoiceDisplayRows(
+    itemsWithCalculations,
+    invoice.waraiVehicles,
+    invoice.waraiInsertAfter
+  );
+  const taxableAmount =
+    invoice.taxableAmount !== undefined && invoice.taxableAmount !== null
+      ? Number(invoice.taxableAmount)
+      : (invoice.subtotal !== undefined && invoice.subtotal !== null ? Number(invoice.subtotal) : combinedSubtotal);
   const cgstAmount = invoice.cgstAmount !== undefined ? invoice.cgstAmount : (isInterState ? 0 : Math.round(taxableAmount * (cgstRate / 100) * 100) / 100);
   const sgstAmount = invoice.sgstAmount !== undefined ? invoice.sgstAmount : (isInterState ? 0 : Math.round(taxableAmount * (sgstRate / 100) * 100) / 100);
   const igstAmount = invoice.igstAmount !== undefined ? invoice.igstAmount : (isInterState ? Math.round(taxableAmount * (igstRate / 100) * 100) / 100 : 0);
   const totalGst = isInterState ? igstAmount : (cgstAmount + sgstAmount);
-  const grandTotal = invoice.grandTotal || (taxableAmount + totalGst);
+  const grandTotal = invoice.grandTotal ?? (taxableAmount + totalGst);
 
   const rawWords = invoice.amountInWords || numberToIndianWords(grandTotal);
   let formattedWords = rawWords;
@@ -183,7 +196,7 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
   const minTaxRows = 8;
 
   const sheetInner = (
-    <div className="relative overflow-hidden w-full bg-white text-slate-900 font-sans border-2 border-[#0F294A] p-0 text-[10px] leading-tight min-h-[1040px] flex flex-col justify-between print:border-[#0F294A] print:p-0">
+    <div className="relative overflow-hidden print:overflow-visible w-full bg-white text-slate-900 font-sans border-2 border-[#0F294A] p-0 text-[10px] leading-tight min-h-[1040px] print:min-h-0 flex flex-col justify-between print:border-[#0F294A] print:p-0">
       {/* Subtle Centered Official MSK Logo Watermark (Behind all content) */}
       <InvoiceWatermark />
 
@@ -271,7 +284,7 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
         {/* ============================================================ */}
         {/* 4. MAIN ITEMISED PARTICULARS TABLE (6 COLUMNS + RESERVED BLANK ROWS) */}
         {/* ============================================================ */}
-        <div className="border-b-2 border-[#0F294A] overflow-hidden flex-1 bg-transparent">
+        <div className="border-b-2 border-[#0F294A] overflow-hidden print:overflow-visible flex-1 bg-transparent">
           <table className="w-full text-left border-collapse text-[9.5px] invoice-table-repeat">
             <thead>
               <tr className="bg-[#0F294A] text-white font-bold text-[8.5px] uppercase divide-x divide-[#1e3f6b] border-b-2 border-[#0F294A]">
@@ -284,21 +297,47 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-300">
-              {itemsWithCalculations.map((item, idx) => (
-                <tr key={idx} className={`divide-x divide-[#0F294A]/40 ${idx % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'}`}>
-                  <td className="py-2 px-1 text-center font-mono text-slate-800">{item.srNo}</td>
-                  <td className="py-2 px-2.5 font-bold text-slate-950 leading-snug whitespace-pre-wrap uppercase">
-                    {item.description}
-                  </td>
-                  <td className="py-2 px-1 text-center font-mono text-slate-800">{item.hsnSacCode}</td>
-                  <td className="py-2 px-1 text-center font-bold text-slate-900">{item.quantity}</td>
-                  <td className="py-2 px-2 text-right font-mono text-slate-900">{formatCurrency(item.rate)}</td>
-                  <td className="py-2 px-2 text-right font-mono font-bold text-slate-950">{formatCurrency(item.amount)}</td>
-                </tr>
-              ))}
-              {itemsWithCalculations.length < minTaxRows &&
-                Array.from({ length: minTaxRows - itemsWithCalculations.length }).map((_, padIdx) => {
-                  const rowIdx = itemsWithCalculations.length + padIdx;
+              {displayRows.map((row, idx) => {
+                const isWaraiHeader = row.kind === 'warai-header';
+                const isWaraiVehicle = row.kind === 'warai-vehicle';
+                const rowBg = isWaraiHeader
+                  ? 'bg-[#EEF3F8]/75'
+                  : !isWaraiVehicle && idx % 2 === 1
+                    ? 'bg-[#EEF3F8]/45'
+                    : 'bg-transparent';
+                const padY = isWaraiVehicle ? 'py-1' : 'py-2';
+                return (
+                  <tr key={idx} className={`divide-x divide-[#0F294A]/40 ${rowBg}`}>
+                    <td className={`${padY} px-1 text-center font-mono ${isWaraiHeader ? 'font-bold text-[#0F294A]' : 'text-slate-800'}`}>
+                      {row.srNoDisplay}
+                    </td>
+                    <td
+                      className={`${padY} px-2.5 leading-snug whitespace-pre-wrap ${
+                        isWaraiHeader
+                          ? 'font-black text-[#0F294A] uppercase'
+                          : isWaraiVehicle
+                            ? 'pl-5 font-semibold text-slate-900 text-[9px]'
+                            : 'font-bold text-slate-950 uppercase'
+                      }`}
+                    >
+                      {row.description}
+                    </td>
+                    <td className={`${padY} px-1 text-center font-mono text-slate-800`}>{row.hsnSacCode}</td>
+                    <td className={`${padY} px-1 text-center font-bold text-slate-900`}>
+                      {row.quantity !== null && row.quantity !== undefined ? row.quantity : ''}
+                    </td>
+                    <td className={`${padY} px-2 text-right font-mono text-slate-900`}>
+                      {row.rate !== null && row.rate !== undefined ? formatCurrency(row.rate) : ''}
+                    </td>
+                    <td className={`${padY} px-2 text-right font-mono font-bold text-slate-950`}>
+                      {row.amount !== null && row.amount !== undefined ? formatCurrency(row.amount) : ''}
+                    </td>
+                  </tr>
+                );
+              })}
+              {displayRows.length < minTaxRows &&
+                Array.from({ length: minTaxRows - displayRows.length }).map((_, padIdx) => {
+                  const rowIdx = displayRows.length + padIdx;
                   return (
                     <tr key={`pad-${padIdx}`} className={`divide-x divide-[#0F294A]/40 ${rowIdx % 2 === 1 ? 'bg-[#EEF3F8]/35' : 'bg-transparent'}`}>
                       <td className="py-2.5 px-1">&nbsp;</td>
@@ -330,7 +369,7 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
           <div className="col-span-5 divide-y divide-slate-300 text-[10px] bg-transparent">
             <div className="flex justify-between py-1.5 px-3">
               <span className="font-bold text-slate-900 uppercase">SUB TOTAL</span>
-              <span className="font-mono font-bold text-slate-950">{formatCurrency(sumAmount || taxableAmount)}</span>
+              <span className="font-mono font-bold text-slate-950">{formatCurrency(invoice.subtotal ?? taxableAmount ?? combinedSubtotal)}</span>
             </div>
             {isInterState ? (
               <div className="flex justify-between py-1.5 px-3">

@@ -16,6 +16,7 @@ import {
   MSK_TAN,
   normalizeCompanyWebsite,
 } from '../constants/company.js';
+import { buildTaxInvoiceDisplayRows } from '../utils/warai.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1304,12 +1305,19 @@ function renderCommonTaxInvoiceLayout(doc: any, invoice: any, settings: any, qrB
 
   const tableHeaderH = 22;
   const rawItems = Array.isArray(invoice.items) ? invoice.items : [];
-  const measuredItems = rawItems.map((it: any, idx: number) => {
-    const desc = String(it.description || '').toUpperCase();
-    doc.font('Helvetica-Bold').fontSize(7.5);
+  const displayRows = buildTaxInvoiceDisplayRows(
+    rawItems,
+    invoice.waraiVehicles,
+    invoice.waraiInsertAfter
+  );
+  const measuredItems = displayRows.map((row: any, idx: number) => {
+    const desc = row.description || '';
+    const isWaraiVehicle = row.kind === 'warai-vehicle';
+    doc.font('Helvetica-Bold').fontSize(isWaraiVehicle ? 7.2 : 7.5);
     const textH = doc.heightOfString(desc || ' ', { width: cols[1].width - 8, lineGap: 1 });
-    const rowH = Math.max(19, textH + 8);
-    return { it, idx, desc, rowH };
+    const minRowH = isWaraiVehicle ? 15 : 19;
+    const rowH = Math.max(minRowH, textH + (isWaraiVehicle ? 5 : 8));
+    return { row, idx, desc, rowH };
   });
 
   const drawTaxTableHeader = (startY: number) => {
@@ -1346,8 +1354,10 @@ function renderCommonTaxInvoiceLayout(doc: any, invoice: any, settings: any, qrB
       .text('No itemized particulars recorded.', leftX + cols[0].width + 8, curRowY + 12);
     curRowY += 32;
   } else {
-    measuredItems.forEach((m: any, i: number) => {
-      if (curRowY + m.rowH > pageBottomLimit) {
+    measuredRowsLoop: for (let i = 0; i < measuredItems.length; i++) {
+      const m = measuredItems[i];
+      const nextRowH = m.row.kind === 'warai-header' ? (measuredItems[i + 1]?.rowH || 0) : 0;
+      if (curRowY + m.rowH + nextRowH > pageBottomLimit) {
         closeTaxTableSection(tableStartY, curRowY);
         doc.addPage();
         tableStartY = 24;
@@ -1355,39 +1365,44 @@ function renderCommonTaxInvoiceLayout(doc: any, invoice: any, settings: any, qrB
         curRowY = tableStartY + tableHeaderH;
       }
 
-      const { it, desc, rowH } = m;
-      if (i % 2 === 1) {
+      const { row, desc, rowH } = m;
+      const isWaraiHeader = row.kind === 'warai-header';
+      const isWaraiVehicle = row.kind === 'warai-vehicle';
+      if (isWaraiHeader) {
+        drawTranslucentRect(doc, leftX, curRowY, contentWidth, rowH, tintBlueGrey, 0.75);
+      } else if (!isWaraiVehicle && i % 2 === 1) {
         drawTranslucentRect(doc, leftX, curRowY, contentWidth, rowH, tintBlueGrey, 0.45);
       }
 
+      const topPad = isWaraiVehicle ? 3.5 : 4.5;
       let cellX = leftX;
-      doc.font('Helvetica').fontSize(7.5).fillColor(textDark)
-        .text(String(it.srNo || i + 1), cellX, curRowY + 4.5, { width: cols[0].width, align: 'center' });
+      doc.font(isWaraiHeader ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.5).fillColor(textDark)
+        .text(row.srNoDisplay || '', cellX, curRowY + topPad, { width: cols[0].width, align: 'center' });
       cellX += cols[0].width;
 
-      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textDark)
-        .text(desc, cellX + 4, curRowY + 4.5, { width: cols[1].width - 8, lineGap: 1 });
+      doc.font(isWaraiVehicle ? 'Helvetica' : 'Helvetica-Bold').fontSize(isWaraiVehicle ? 7.2 : 7.5).fillColor(isWaraiHeader ? headerNavy : textDark)
+        .text(desc, cellX + (isWaraiVehicle ? 8 : 4), curRowY + topPad, { width: cols[1].width - (isWaraiVehicle ? 12 : 8), lineGap: 1 });
       cellX += cols[1].width;
 
-      doc.font('Helvetica').fontSize(7.5).fillColor(textDark)
-        .text(it.hsnSacCode || '', cellX, curRowY + 4.5, { width: cols[2].width, align: 'center' });
+      doc.font('Helvetica').fontSize(7.3).fillColor(textDark)
+        .text(row.hsnSacCode || '', cellX, curRowY + topPad, { width: cols[2].width, align: 'center' });
       cellX += cols[2].width;
 
-      doc.font('Helvetica').fontSize(7.5).fillColor(textDark)
-        .text(String(it.quantity ?? 1), cellX, curRowY + 4.5, { width: cols[3].width, align: 'center' });
+      doc.font('Helvetica').fontSize(7.3).fillColor(textDark)
+        .text(row.quantity !== null && row.quantity !== undefined ? String(row.quantity) : '', cellX, curRowY + topPad, { width: cols[3].width, align: 'center' });
       cellX += cols[3].width;
 
-      doc.font('Helvetica').fontSize(7.5).fillColor(textDark)
-        .text(formatCurrency(it.rate || 0, invoice.currency), cellX, curRowY + 4.5, { width: cols[4].width - 4, align: 'right' });
+      doc.font('Helvetica').fontSize(7.3).fillColor(textDark)
+        .text(row.rate !== null && row.rate !== undefined ? formatCurrency(row.rate, invoice.currency) : '', cellX, curRowY + topPad, { width: cols[4].width - 4, align: 'right' });
       cellX += cols[4].width;
 
-      const amt = it.amount ?? (Number(it.rate || 0) * Number(it.quantity ?? 1));
-      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textDark)
-        .text(formatCurrency(amt, invoice.currency), cellX, curRowY + 4.5, { width: cols[5].width - 4, align: 'right' });
+      doc.font('Helvetica-Bold').fontSize(7.3).fillColor(textDark)
+        .text(row.amount !== null && row.amount !== undefined ? formatCurrency(row.amount, invoice.currency) : '', cellX, curRowY + topPad, { width: cols[5].width - 4, align: 'right' });
 
       curRowY += rowH;
-      doc.moveTo(leftX, curRowY).lineTo(rightX, curRowY).stroke('#e2e8f0');
-    });
+      doc.moveTo(leftX, curRowY).lineTo(rightX, curRowY).stroke(isWaraiVehicle ? '#f1f5f9' : '#e2e8f0');
+      if (false) break measuredRowsLoop;
+    }
   }
 
   // Reserve structured horizontal filler rows down to bottom-anchored Totals/Terms/Signatory block (200pt)
@@ -1588,7 +1603,8 @@ export class PDFService {
           exporter: true,
           job: true,
           containers: true,
-          items: true,
+          items: { orderBy: { srNo: 'asc' } },
+          waraiVehicles: { orderBy: { srNo: 'asc' } },
         },
       });
 

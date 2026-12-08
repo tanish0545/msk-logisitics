@@ -248,7 +248,8 @@ export class EmailService {
         exporter: true,
         job: true,
         containers: true,
-        items: true,
+        items: { orderBy: { srNo: 'asc' } },
+        waraiVehicles: { orderBy: { srNo: 'asc' } },
       },
     });
 

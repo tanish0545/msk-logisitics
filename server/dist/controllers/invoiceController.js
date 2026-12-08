@@ -7,6 +7,7 @@ import { EmailService } from '../services/emailService.js';
 import { SequenceService } from '../services/sequenceService.js';
 import { DocumentService } from '../services/documentService.js';
 import { invalidateDashboardCache } from './reportController.js';
+import { normalizeWaraiVehicles } from '../utils/warai.js';
 import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_EMAIL, MSK_WEBSITE, MSK_PHONE, MSK_TAN, } from '../constants/company.js';
 const STANDARD_HT_OPTIONS_NORMALIZED = new Set([
     'EXPORT DOCKSTUFF H&T CHARGES',
@@ -289,6 +290,9 @@ export class InvoiceController {
                         items: {
                             orderBy: { srNo: 'asc' },
                         },
+                        waraiVehicles: {
+                            orderBy: { srNo: 'asc' },
+                        },
                         _count: { select: { items: true, payments: true } },
                     },
                     orderBy,
@@ -322,6 +326,9 @@ export class InvoiceController {
                     job: true,
                     containers: true,
                     items: {
+                        orderBy: { srNo: 'asc' },
+                    },
+                    waraiVehicles: {
                         orderBy: { srNo: 'asc' },
                     },
                     payments: {
@@ -358,7 +365,7 @@ export class InvoiceController {
     }
     static async calculate(req, res) {
         try {
-            const { billType = 'STANDARD', items = [], partyStateCode = '27', discountAmount = 0, currency = 'INR', advanceReceived = 0, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
+            const { billType = 'STANDARD', items = [], waraiVehicles = [], partyStateCode = '27', discountAmount = 0, currency = 'INR', advanceReceived = 0, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
             if (billType === 'CLEARANCE_BILL') {
                 const clrCalc = await CalculationService.calculateClearanceTaxes(items, partyStateCode, Number(advanceReceived || 0), {
                     customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
@@ -369,7 +376,9 @@ export class InvoiceController {
                 });
                 return res.json(clrCalc);
             }
-            const calculation = await CalculationService.calculateInvoiceTaxes(items, partyStateCode, Number(discountAmount || 0), currency, {
+            const normalizedWaraiCalc = normalizeWaraiVehicles(waraiVehicles);
+            const combinedCalcItems = [...(Array.isArray(items) ? items : []), ...normalizedWaraiCalc];
+            const calculation = await CalculationService.calculateInvoiceTaxes(combinedCalcItems, partyStateCode, Number(discountAmount || 0), currency, {
                 customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
                 customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
                 customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
@@ -456,7 +465,7 @@ export class InvoiceController {
     }
     static async create(req, res) {
         try {
-            const { billType = 'STANDARD', subtype, idempotencyKey: bodyIdempotencyKey, originalInvoiceId, originalInvoiceNumber, originalInvoiceDate, reasonForCredit, verificationToken, vesselVoyage, mblHbl, portOfLoading, portOfDischarge, fromCfs, toCfs, invoiceDate, dueDate, partyId, exporterId, exporterName, chaName, jobId, jobNumber, jobDate, shippingBills, sbNumbers, consigneeName, consigneeAddress, currency = 'INR', items = [], containers = [], discountAmount = 0, notes, terms, status = 'DRAFT', templateId = 'format-1', customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
+            const { billType = 'STANDARD', subtype, idempotencyKey: bodyIdempotencyKey, originalInvoiceId, originalInvoiceNumber, originalInvoiceDate, reasonForCredit, verificationToken, vesselVoyage, mblHbl, portOfLoading, portOfDischarge, fromCfs, toCfs, invoiceDate, dueDate, partyId, exporterId, exporterName, chaName, jobId, jobNumber, jobDate, shippingBills, sbNumbers, consigneeName, consigneeAddress, currency = 'INR', items = [], waraiVehicles = [], waraiInsertAfter, containers = [], discountAmount = 0, notes, terms, status = 'DRAFT', templateId = 'format-1', customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
             // 1. Concurrency & Retry Idempotency + Master Validation in parallel
             const rawKey = req.headers['idempotency-key'] || bodyIdempotencyKey;
             const idempotencyKey = typeof rawKey === 'string' && rawKey.trim().length > 0 ? rawKey.trim() : null;
@@ -484,6 +493,7 @@ export class InvoiceController {
                         job: { select: { id: true, jobNumber: true } },
                         containers: true,
                         items: { orderBy: { srNo: 'asc' } },
+                        waraiVehicles: { orderBy: { srNo: 'asc' } },
                         payments: { orderBy: { paymentDate: 'desc' } },
                     },
                 });
@@ -542,9 +552,16 @@ export class InvoiceController {
             const token = verificationToken || crypto.randomBytes(16).toString('hex');
             // Calculate totals and taxes using Clearance engine or standard engine
             const isClearanceCreate = billType === 'CLEARANCE_BILL';
+            const waraiRecords = normalizeWaraiVehicles(waraiVehicles);
+            const parsedWaraiInsertAfter = waraiInsertAfter !== undefined && waraiInsertAfter !== null && waraiInsertAfter !== ''
+                ? Math.max(0, Math.floor(Number(waraiInsertAfter)))
+                : null;
+            const calcInputItems = isClearanceCreate
+                ? items
+                : [...(Array.isArray(items) ? items : []), ...waraiRecords];
             const advanceReceivedVal = Number(clearanceMeta?.advanceReceived ?? req.body.advanceReceived ?? 0) || 0;
             const taxCalc = isClearanceCreate
-                ? await CalculationService.calculateClearanceTaxes(items, req.body.billToStateCode || party.stateCode || '27', advanceReceivedVal, {
+                ? await CalculationService.calculateClearanceTaxes(calcInputItems, req.body.billToStateCode || party.stateCode || '27', advanceReceivedVal, {
                     customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
                     customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
                     customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
@@ -552,7 +569,7 @@ export class InvoiceController {
                     forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
                     manualRoundOff: clearanceMeta?.manualRoundOff !== undefined ? Number(clearanceMeta.manualRoundOff) : undefined,
                 })
-                : await CalculationService.calculateInvoiceTaxes(items, party.stateCode, discountAmount, currency, {
+                : await CalculationService.calculateInvoiceTaxes(calcInputItems, party.stateCode, discountAmount, currency, {
                     customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
                     customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
                     customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
@@ -695,6 +712,7 @@ export class InvoiceController {
                                 portOfDischarge: portOfDischarge || null,
                                 fromCfs: fromCfs || null,
                                 toCfs: toCfs || null,
+                                waraiInsertAfter: parsedWaraiInsertAfter,
                                 invoiceDate: invDate,
                                 dueDate: dueDate ? new Date(dueDate) : null,
                                 partyId: effectivePartyId,
@@ -740,6 +758,15 @@ export class InvoiceController {
                         if (itemRecords.length > 0) {
                             await tx.invoiceItem.createMany({
                                 data: itemRecords.map((it) => ({ ...it, invoiceId: newInv.id })),
+                            });
+                        }
+                        if (waraiRecords.length > 0) {
+                            await tx.invoiceWaraiVehicle.createMany({
+                                data: waraiRecords.map((w) => ({
+                                    id: crypto.randomUUID(),
+                                    invoiceId: newInv.id,
+                                    ...w,
+                                })),
                             });
                         }
                         // Atomic credit note adjustment on original invoice
@@ -808,6 +835,7 @@ export class InvoiceController {
                 job: jobRecord || null,
                 containers: containerRecords.map((c) => ({ ...c, invoiceId: invoice.id })),
                 items: itemRecords.map((it) => ({ ...it, invoiceId: invoice.id })),
+                waraiVehicles: waraiRecords.map((w) => ({ ...w, invoiceId: invoice.id })),
             };
             // Background document archiving with checksum in durable storage
             setImmediate(async () => {
@@ -857,7 +885,7 @@ export class InvoiceController {
             const { id } = req.params;
             const existing = await prisma.invoice.findUnique({
                 where: { id },
-                include: { items: true, containers: true },
+                include: { items: true, containers: true, waraiVehicles: { orderBy: { srNo: 'asc' } } },
             });
             if (!existing)
                 return res.status(404).json({ error: 'Invoice not found' });
@@ -865,7 +893,7 @@ export class InvoiceController {
             if (existing.status === 'FINALIZED' && req.user?.role !== 'ADMIN') {
                 return res.status(403).json({ error: 'Finalized invoices cannot be modified without Admin authorization.' });
             }
-            const { invoiceDate, dueDate, partyId, exporterId, jobId, exporterName, jobNumber, jobDate, shippingBills, chaName, sbNumbers, subtype, billToName, billToAddress, billToGstin, billToState, billToStateCode, consigneeName, consigneeAddress, fromCfs, toCfs, vesselVoyage, mblHbl, portOfLoading, portOfDischarge, reasonForCredit, currency, items, containers, discountAmount, notes, terms, status, templateId, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
+            const { invoiceDate, dueDate, partyId, exporterId, jobId, exporterName, jobNumber, jobDate, shippingBills, chaName, sbNumbers, subtype, billToName, billToAddress, billToGstin, billToState, billToStateCode, consigneeName, consigneeAddress, fromCfs, toCfs, vesselVoyage, mblHbl, portOfLoading, portOfDischarge, reasonForCredit, currency, items, waraiVehicles, waraiInsertAfter, containers, discountAmount, notes, terms, status, templateId, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
             const targetParty = partyId !== undefined && partyId !== existing.partyId && partyId
                 ? await prisma.party.findUnique({ where: { id: partyId }, select: { id: true, stateCode: true } })
                 : null;
@@ -1007,12 +1035,22 @@ export class InvoiceController {
             if (currency !== undefined) {
                 updateData.currency = currency;
             }
+            if (waraiInsertAfter !== undefined) {
+                updateData.waraiInsertAfter =
+                    waraiInsertAfter === null || waraiInsertAfter === ''
+                        ? null
+                        : Math.max(0, Math.floor(Number(waraiInsertAfter)));
+            }
+            const normalizedWaraiUpdate = waraiVehicles !== undefined ? normalizeWaraiVehicles(waraiVehicles) : null;
+            const effectiveItemsForCalc = items && Array.isArray(items) ? items : (existing.items || []);
+            const effectiveWaraiForCalc = normalizedWaraiUpdate !== null ? normalizedWaraiUpdate : (existing.waraiVehicles || []);
             let taxCalc = null;
             const isClearanceUpd = existing.billType === 'CLEARANCE_BILL';
-            if (items && Array.isArray(items)) {
+            if ((items && Array.isArray(items)) || normalizedWaraiUpdate !== null) {
                 const advVal = Number(clearanceMeta?.advanceReceived ?? req.body.advanceReceived ?? 0) || 0;
+                const calcInput = isClearanceUpd ? effectiveItemsForCalc : [...effectiveItemsForCalc, ...effectiveWaraiForCalc];
                 taxCalc = isClearanceUpd
-                    ? await CalculationService.calculateClearanceTaxes(items, billToStateCode || partyStateCode, advVal, {
+                    ? await CalculationService.calculateClearanceTaxes(calcInput, billToStateCode || partyStateCode, advVal, {
                         customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
                         customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
                         customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
@@ -1020,7 +1058,7 @@ export class InvoiceController {
                         forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
                         manualRoundOff: clearanceMeta?.manualRoundOff !== undefined ? Number(clearanceMeta.manualRoundOff) : undefined,
                     })
-                    : await CalculationService.calculateInvoiceTaxes(items, partyStateCode, discountAmount !== undefined ? discountAmount : existing.discountAmount, activeCurrency, {
+                    : await CalculationService.calculateInvoiceTaxes(calcInput, partyStateCode, discountAmount !== undefined ? discountAmount : existing.discountAmount, activeCurrency, {
                         customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
                         customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
                         customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
@@ -1109,6 +1147,18 @@ export class InvoiceController {
                         });
                     }
                 }
+                if (normalizedWaraiUpdate !== null) {
+                    await tx.invoiceWaraiVehicle.deleteMany({ where: { invoiceId: id } });
+                    if (normalizedWaraiUpdate.length > 0) {
+                        await tx.invoiceWaraiVehicle.createMany({
+                            data: normalizedWaraiUpdate.map((w) => ({
+                                id: crypto.randomUUID(),
+                                invoiceId: id,
+                                ...w,
+                            })),
+                        });
+                    }
+                }
                 return tx.invoice.update({
                     where: { id },
                     data: updateData,
@@ -1121,6 +1171,9 @@ export class InvoiceController {
                 ...updatedHeader,
                 items: itemRecords ? itemRecords.map((it) => ({ ...it, invoiceId: id })) : existing.items,
                 containers: containerRecords ? containerRecords.map((c) => ({ ...c, invoiceId: id })) : existing.containers,
+                waraiVehicles: normalizedWaraiUpdate !== null
+                    ? normalizedWaraiUpdate.map((w) => ({ ...w, invoiceId: id }))
+                    : existing.waraiVehicles,
             };
             // Background document re-archiving with checksum in durable storage
             setImmediate(async () => {
@@ -1342,6 +1395,9 @@ export class InvoiceController {
                     items: {
                         orderBy: { srNo: 'asc' },
                     },
+                    waraiVehicles: {
+                        orderBy: { srNo: 'asc' },
+                    },
                 },
             });
             if (!invoice) {
@@ -1449,6 +1505,8 @@ export class InvoiceController {
                     quantity: i.quantity,
                     taxableValue: i.taxableValue,
                 })),
+                waraiInsertAfter: invoice.waraiInsertAfter ?? null,
+                waraiVehicles: Array.isArray(invoice.waraiVehicles) ? invoice.waraiVehicles : [],
                 company: {
                     name: settings?.companyName || 'MSK LOGISTIC SOLUTION',
                     gstin: settings?.gstin || '27AXWPK4562G1ZX',

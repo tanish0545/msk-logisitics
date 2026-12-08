@@ -511,6 +511,18 @@ export interface InvoiceItem {
   totalAmount: number;
 }
 
+export interface InvoiceWaraiVehicle {
+  id?: string;
+  invoiceId?: string;
+  srNo: number;
+  vehicleNumber: string;
+  capacity: string;
+  hsnSacCode: string;
+  quantity: number;
+  rate: number;
+  amount: number;
+}
+
 export interface InvoiceContainer {
   id?: string;
   invoiceId?: string;
@@ -596,6 +608,8 @@ export interface Invoice {
   finalizedBy?: string;
   createdAt: string;
   updatedAt?: string;
+  waraiInsertAfter?: number | null;
+  waraiVehicles?: InvoiceWaraiVehicle[];
   items?: InvoiceItem[];
   containers?: InvoiceContainer[];
   payments?: Payment[];
