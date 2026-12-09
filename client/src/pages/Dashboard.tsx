@@ -64,8 +64,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
       }
     };
     fetchDashboard();
+    const onInvUpdated = () => {
+      fetchDashboard();
+    };
+    window.addEventListener('msk:invoices-updated', onInvUpdated);
     return () => {
       isMounted = false;
+      window.removeEventListener('msk:invoices-updated', onInvUpdated);
     };
   }, []);
 

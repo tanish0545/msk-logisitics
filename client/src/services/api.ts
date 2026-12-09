@@ -22,7 +22,16 @@ import {
 } from '../types/index';
 
 const isFile = typeof window !== 'undefined' && window.location.protocol === 'file:';
-const API_BASE = isFile ? 'http://localhost:5000/api' : '/api';
+export const API_BASE = (() => {
+  const envUrl = (import.meta as any)?.env?.VITE_API_URL;
+  if (typeof envUrl === 'string' && envUrl.trim()) {
+    return envUrl.trim().replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined' && window.electronAPI?.apiBaseUrl) {
+    return window.electronAPI.apiBaseUrl.replace(/\/+$/, '');
+  }
+  return isFile ? 'http://localhost:5000/api' : '/api';
+})();
 
 function getHeaders(): HeadersInit {
   const token = localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token');
@@ -97,19 +106,43 @@ async function request<T>(
       }
     }
     let errMsg = `Request failed (${res.status})`;
+    let errData: any = null;
     try {
-      const errData = await res.json();
-      errMsg = errData.error || errData.message || errMsg;
+      errData = await res.json();
+      errMsg = errData?.error || errData?.message || errMsg;
     } catch {
       // not json
     }
-    throw new Error(errMsg);
+    const apiErr = new Error(errMsg) as Error & { status?: number; data?: any };
+    apiErr.status = res.status;
+    apiErr.data = errData;
+    throw apiErr;
   }
 
   return res.json();
 }
 
 export const api = {
+  getSystemVersion: () =>
+    request<{
+      name: string;
+      version: string;
+      buildId?: string;
+      releaseChannelUrl?: string;
+      releaseOwner?: string;
+      releaseRepo?: string;
+    }>('/system/version'),
+  getHealth: () =>
+    request<{
+      status: string;
+      version?: string;
+      database?: string;
+      databaseMode?: string;
+      databaseHost?: string;
+      databaseHealthy?: boolean;
+      releaseChannelUrl?: string;
+    }>('/health'),
+
   // Auth
   login: (email: string, password: string) =>
     request<{ token: string; user: User }>('/auth/login', {
@@ -141,8 +174,14 @@ export const api = {
     }),
 
   // Parties
-  getParties: (search?: string) =>
-    request<Party[]>(`/parties${search ? `?search=${encodeURIComponent(search)}` : ''}`),
+  getParties: (search?: string, options?: { status?: 'ACTIVE' | 'ARCHIVED' | 'ALL'; includeArchived?: boolean }) => {
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (options?.status) params.set('status', options.status);
+    if (options?.includeArchived) params.set('includeArchived', 'true');
+    const qs = params.toString();
+    return request<Party[]>(`/parties${qs ? `?${qs}` : ''}`);
+  },
   getParty: (id: string) => request<Party>(`/parties/${id}`),
   createParty: (data: Partial<Party>) =>
     request<Party>('/parties', {
@@ -154,8 +193,17 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
+  archiveParty: (id: string, reason?: string) =>
+    request<{ success: boolean; message: string; party: Party }>(`/parties/${id}/archive`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  restoreParty: (id: string) =>
+    request<{ success: boolean; message: string; party: Party }>(`/parties/${id}/restore`, {
+      method: 'POST',
+    }),
   deleteParty: (id: string) =>
-    request<{ message: string }>(`/parties/${id}`, { method: 'DELETE' }),
+    request<{ success?: boolean; message: string }>(`/parties/${id}`, { method: 'DELETE' }),
   getPartyRates: (id: string) =>
     request<{ partyId: string; partyName: string; hasCustomRates: boolean; rates: any[] }>(`/parties/${id}/rates`),
   updatePartyRates: (id: string, rates: any[]) =>
@@ -365,8 +413,13 @@ export const api = {
       method: 'POST',
       timeoutMs: 70000,
     }),
-  cancelInvoice: (id: string, reason?: string) =>
+  cancelInvoice: (id: string, reason: string) =>
     request<Invoice>(`/invoices/${id}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  restoreInvoice: (id: string, reason: string) =>
+    request<Invoice>(`/invoices/${id}/restore`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
@@ -381,7 +434,7 @@ export const api = {
     if (download) params.set('download', '1');
     if (token) params.set('token', token);
     const qs = params.toString();
-    return `/api/invoices/${id}/pdf${qs ? `?${qs}` : ''}`;
+    return `${API_BASE}/invoices/${id}/pdf${qs ? `?${qs}` : ''}`;
   },
   downloadInvoicePdf: async (id: string, invoiceNumber: string, templateId?: string): Promise<void> => {
     const token = localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token');
@@ -395,7 +448,7 @@ export const api = {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const res = await fetch(`/api/invoices/${id}/pdf?${params.toString()}`, {
+    const res = await fetch(`${API_BASE}/invoices/${id}/pdf?${params.toString()}`, {
       headers,
     });
 
@@ -424,7 +477,7 @@ export const api = {
   // Unified Bill Verification API (Scannable QR Verification)
   verifyBill: (token: string) => request<any>(`/verify-bill/${token}`),
   downloadVerifiedBillPdf: async (token: string, invoiceNumber?: string) => {
-    const res = await fetch(`/api/verify-bill/${token}/pdf`);
+    const res = await fetch(`${API_BASE}/verify-bill/${token}/pdf`);
     if (!res.ok) {
       let errMessage = 'Failed to download verified bill PDF.';
       try {

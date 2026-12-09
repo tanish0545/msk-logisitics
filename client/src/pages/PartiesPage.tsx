@@ -20,8 +20,12 @@ import {
   MapPin,
   Building2,
   Tag,
+  Archive,
+  RotateCcw,
+  AlertCircle,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Party } from '../types/index';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
@@ -35,15 +39,28 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
   onSelectParty,
   onCreateInvoiceForParty,
 }) => {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
+  const canArchive = user?.role === 'ADMIN' || user?.role === 'ACCOUNT_MANAGER';
+
   const [parties, setParties] = useState<Party[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'ARCHIVED' | 'ALL'>('ACTIVE');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingParty, setEditingParty] = useState<any>(null);
   const [editSection, setEditSection] = useState<string>('all');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Archive / Permanent Delete Modal State
+  const [partyActionTarget, setPartyActionTarget] = useState<Party | null>(null);
+  const [archiveReason, setArchiveReason] = useState('');
+  const [partyActionBusy, setPartyActionBusy] = useState(false);
+  const [partyActionError, setPartyActionError] = useState<string | null>(null);
+  const [forceArchiveOnly, setForceArchiveOnly] = useState(false);
 
   // New Party Form
   const [newParty, setNewParty] = useState({
@@ -66,7 +83,7 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
   const fetchParties = async () => {
     setLoading(true);
     try {
-      const data = await api.getParties(search);
+      const data = await api.getParties(search, { status: statusFilter });
       setParties(data);
     } catch (e) {
       console.error(e);
@@ -77,7 +94,7 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
 
   useEffect(() => {
     fetchParties();
-  }, [search]);
+  }, [search, statusFilter]);
 
   const handleCreateParty = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,13 +165,60 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
     }
   };
 
-  const handleDeleteParty = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to delete ${name}?`)) return;
+  const openRemoveModal = (party: Party) => {
+    setPartyActionTarget(party);
+    setArchiveReason('');
+    setPartyActionError(null);
+    const hasDeps =
+      (party.invoicesCount || 0) > 0 ||
+      (party.jobsCount || 0) > 0 ||
+      (party.containersCount || 0) > 0 ||
+      (party.paymentsCount || 0) > 0;
+    setForceArchiveOnly(hasDeps);
+  };
+
+  const handleArchiveParty = async () => {
+    if (!partyActionTarget) return;
+    setPartyActionBusy(true);
+    setPartyActionError(null);
     try {
-      await api.deleteParty(id);
-      fetchParties();
+      const res = await api.archiveParty(partyActionTarget.id, archiveReason.trim() || undefined);
+      setPartyActionTarget(null);
+      await fetchParties();
+      setBanner({ type: 'success', text: res.message || `${partyActionTarget.legalName} archived.` });
     } catch (err: any) {
-      alert(err.message);
+      setPartyActionError(err?.message || 'Failed to archive company.');
+    } finally {
+      setPartyActionBusy(false);
+    }
+  };
+
+  const handlePermanentDeleteParty = async () => {
+    if (!partyActionTarget || !isAdmin) return;
+    setPartyActionBusy(true);
+    setPartyActionError(null);
+    try {
+      const res = await api.deleteParty(partyActionTarget.id);
+      setPartyActionTarget(null);
+      await fetchParties();
+      setBanner({ type: 'success', text: res.message || `${partyActionTarget.legalName} deleted.` });
+    } catch (err: any) {
+      setPartyActionError(err?.message || 'Failed to delete company.');
+      if (err?.data?.canArchive) {
+        setForceArchiveOnly(true);
+      }
+    } finally {
+      setPartyActionBusy(false);
+    }
+  };
+
+  const handleRestoreParty = async (party: Party) => {
+    try {
+      const res = await api.restoreParty(party.id);
+      await fetchParties();
+      setBanner({ type: 'success', text: res.message || `${party.legalName} restored to active list.` });
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err?.message || 'Failed to restore party.' });
     }
   };
 
@@ -188,7 +252,35 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
         </div>
       </div>
 
-      {/* Search and Filters */}
+      {/* Search and Archive Filters */}
+      {banner && (
+        <div
+          data-testid="parties-feedback-banner"
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs font-semibold ${
+            banner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {banner.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span>{banner.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            className="p-1 rounded hover:bg-black/5 cursor-pointer"
+            aria-label="Dismiss banner"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md w-full">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -200,8 +292,25 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
             className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-1.5 text-xs text-slate-900 focus:outline-blue-500"
           />
         </div>
-        <div className="text-xs text-slate-500 shrink-0">
-          Showing <span className="font-bold text-slate-900">{parties.length}</span> Parties
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+            {(['ACTIVE', 'ARCHIVED', 'ALL'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                data-testid={`parties-filter-${st.toLowerCase()}`}
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  statusFilter === st ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {st === 'ACTIVE' ? 'Active' : st === 'ARCHIVED' ? 'Archived' : 'All'}
+              </button>
+            ))}
+          </div>
+          <div className="text-xs text-slate-500 shrink-0">
+            Showing <span className="font-bold text-slate-900">{parties.length}</span> Parties
+          </div>
         </div>
       </div>
 
@@ -253,10 +362,15 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-1 mt-0.5">
+                      <div className="flex flex-wrap items-center gap-1 mt-0.5">
                         <Badge variant={p.gstStatus === 'Active' ? 'green' : 'amber'} size="sm">
                           {p.gstStatus}
                         </Badge>
+                        {p.isActive === false && (
+                          <Badge variant="red" size="sm">
+                            ARCHIVED
+                          </Badge>
+                        )}
                         {p.hasManualOverride && (
                           <Badge variant="amber" size="sm">
                             Manually Updated
@@ -315,24 +429,43 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                         <button
                           onClick={() => openSectionEditor(p, 'all')}
                           title="Edit Party"
-                          className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-blue-600"
+                          className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-blue-600 cursor-pointer"
                         >
                           <Edit className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          onClick={() => onCreateInvoiceForParty(p)}
-                          title="Create Invoice"
-                          className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-emerald-600"
-                        >
-                          <FileText className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteParty(p.id, p.legalName)}
-                          title="Delete Party"
-                          className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-rose-600"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {p.isActive !== false && (
+                          <button
+                            onClick={() => onCreateInvoiceForParty(p)}
+                            title="Create Invoice"
+                            className="p-1 rounded text-slate-500 hover:bg-slate-100 hover:text-emerald-600 cursor-pointer"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {p.isActive === false && canArchive && (
+                          <button
+                            onClick={() => handleRestoreParty(p)}
+                            title="Restore Archived Company"
+                            data-testid={`restore-party-btn-${p.id}`}
+                            className="p-1 rounded text-emerald-600 hover:bg-emerald-50 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {(isAdmin || (canArchive && p.isActive !== false)) && (
+                          <button
+                            onClick={() => openRemoveModal(p)}
+                            title={isAdmin ? 'Archive or Delete Company' : 'Archive Company'}
+                            data-testid={`delete-party-btn-${p.id}`}
+                            className="p-1 rounded text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                          >
+                            {(p.invoicesCount || 0) + (p.jobsCount || 0) + (p.containersCount || 0) + (p.paymentsCount || 0) > 0 || !isAdmin ? (
+                              <Archive className="w-3.5 h-3.5" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -643,6 +776,99 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {/* Archive / Permanent Delete Company Confirmation Modal */}
+      {partyActionTarget && (
+        <Modal
+          isOpen={Boolean(partyActionTarget)}
+          onClose={() => !partyActionBusy && setPartyActionTarget(null)}
+          title={forceArchiveOnly || !isAdmin ? `Archive ${partyActionTarget.legalName}` : `Manage / Delete ${partyActionTarget.legalName}`}
+          subtitle="Historical invoices, payments, jobs, and audit logs are always preserved."
+          maxWidth="md"
+        >
+          <div className="space-y-4 text-xs">
+            {partyActionError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{partyActionError}</span>
+              </div>
+            )}
+
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">GSTIN:</span>
+                <span className="font-mono font-bold text-slate-900">{partyActionTarget.gstin}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Linked Records:</span>
+                <span className="font-semibold text-slate-800">
+                  {partyActionTarget.invoicesCount || 0} Invoices · {partyActionTarget.jobsCount || 0} Jobs ·{' '}
+                  {partyActionTarget.containersCount || 0} Containers · {partyActionTarget.paymentsCount || 0} Payments
+                </span>
+              </div>
+            </div>
+
+            {forceArchiveOnly ? (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+                Permanent deletion is blocked because historical business records reference this company. You can{' '}
+                <strong>Archive / Deactivate</strong> it to hide it from active selection lists while keeping all past invoices and ledgers intact.
+              </div>
+            ) : (
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+                No linked invoices, jobs, containers, or payments exist. {isAdmin ? 'You may Archive it or Permanently Delete it.' : 'You may Archive this company.'}
+              </div>
+            )}
+
+            {partyActionTarget.isActive !== false && canArchive && (
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Archive Reason (Optional)</label>
+                <input
+                  type="text"
+                  value={archiveReason}
+                  onChange={(e) => setArchiveReason(e.target.value)}
+                  placeholder="e.g. Inactive client, duplicate company profile..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={partyActionBusy}
+                onClick={() => setPartyActionTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              {partyActionTarget.isActive !== false && canArchive && (
+                <button
+                  type="button"
+                  disabled={partyActionBusy}
+                  onClick={handleArchiveParty}
+                  data-testid="confirm-archive-party-btn"
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {partyActionBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Archive className="w-3.5 h-3.5" />}
+                  <span>Archive Company</span>
+                </button>
+              )}
+              {isAdmin && !forceArchiveOnly && (
+                <button
+                  type="button"
+                  disabled={partyActionBusy}
+                  onClick={handlePermanentDeleteParty}
+                  data-testid="confirm-delete-party-btn"
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {partyActionBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                  <span>Delete Permanently</span>
+                </button>
+              )}
+            </div>
+          </div>
         </Modal>
       )}
     </div>

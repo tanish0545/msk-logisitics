@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../services/api';
 
 interface HeaderProps {
   onOpenSearch: () => void;
@@ -42,8 +43,7 @@ export const Header: React.FC<HeaderProps> = ({
     if (window.electronAPI?.isDesktop) {
       window.electronAPI.getVersion().then((v) => { if (v) setAppVersion(v); }).catch(() => {});
     } else {
-      fetch('/api/system/version')
-        .then((r) => (r.ok ? r.json() : null))
+      api.getSystemVersion()
         .then((d) => { if (d?.version) setAppVersion(d.version); })
         .catch(() => {});
     }

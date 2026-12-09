@@ -9,7 +9,7 @@ const publishCfg = Array.isArray(packageJson?.build?.publish)
   : packageJson?.build?.publish;
 const defaultReleaseChannel = publishCfg?.owner && publishCfg?.repo
   ? `https://github.com/${publishCfg.owner}/${publishCfg.repo}/releases`
-  : 'https://github.com/manasmhatre-2005/msk-logisitics/releases';
+  : 'https://github.com/tanish0545/msk-logisitics/releases';
 
 function setupUpdater(getMainWindow, getServerProcess, logToFile) {
   if (isInitialized) return;
@@ -101,7 +101,7 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
   const formatUpdaterError = (err) => {
     const raw = err?.message || String(err);
     const lower = raw.toLowerCase();
-    // No GitHub release published yet (HTTP 404 on /releases/latest or latest.yml / atom)
+    // Missing GitHub release / latest.yml MUST NEVER be reported as "Up to Date"
     if (
       lower.includes('no published versions on github') ||
       lower.includes('cannot find latest.yml') ||
@@ -109,7 +109,7 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     ) {
       return {
         isNoReleasePublished: true,
-        message: 'No newer release is published on the HTTPS update channel yet. You are running the latest installed version.',
+        message: `No published desktop release package (latest.yml) was found on ${releaseChannel}. Please ensure a release is published before updating.`,
       };
     }
     if (
@@ -230,29 +230,15 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     const formatted = formatUpdaterError(err);
     logToFile(`[Updater Error] ${formatted.message}`);
 
-    if (formatted.isNoReleasePublished) {
-      updateAndBroadcast({
-        status: 'not-available',
-        latestVersion: app.getVersion(),
-        lastCheckedAt: new Date().toISOString(),
-        noReleasePublished: true,
-        info: {
-          version: app.getVersion(),
-          releaseName: 'Up to Date (No newer release published yet)',
-          releaseNotes: formatted.message,
-        },
-        error: null,
-      });
-      return;
-    }
-
     if (wasQuiet) {
       return;
     }
 
     updateAndBroadcast({
       status: 'error',
+      latestVersion: null,
       lastCheckedAt: new Date().toISOString(),
+      noReleasePublished: formatted.isNoReleasePublished,
       error: formatted.message,
     });
   });
@@ -279,33 +265,33 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     const canCheckDev = Boolean(process.env.UPDATE_SERVER_URL?.startsWith('https://'));
     if (!app.isPackaged && !canCheckDev) {
       logToFile('[Updater] Unpackaged development mode without UPDATE_SERVER_URL override.');
-      const msg = 'Running in development mode. Packaged Windows releases check GitHub Releases over HTTPS.';
+      const msg = 'Unpackaged development session cannot apply desktop updates directly. Run a packaged Windows EXE build to verify GitHub Releases updates.';
       updateAndBroadcast({
-        status: 'not-available',
-        latestVersion: app.getVersion(),
+        status: 'error',
+        latestVersion: null,
         lastCheckedAt: new Date().toISOString(),
-        noReleasePublished: true,
-        info: {
-          version: app.getVersion(),
-          releaseNotes: msg,
-        },
-        error: null,
+        noReleasePublished: false,
+        info: null,
+        error: msg,
       });
       return {
-        success: true,
+        success: false,
         updateAvailable: false,
         devMode: true,
         version: app.getVersion(),
-        latestVersion: app.getVersion(),
+        latestVersion: null,
         releaseChannel,
-        message: msg,
+        error: msg,
       };
     }
 
     try {
       const result = await autoUpdater.checkForUpdates();
-      const remoteVersion = result?.updateInfo?.version || app.getVersion();
-      const updateAvailable = Boolean(result?.updateInfo && result.updateInfo.version !== app.getVersion());
+      const remoteVersion = result?.updateInfo?.version || null;
+      const updateAvailable = Boolean(
+        result?.isUpdateAvailable ??
+          (remoteVersion && remoteVersion !== app.getVersion())
+      );
       return {
         success: true,
         updateAvailable,
@@ -317,37 +303,18 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     } catch (err) {
       const formatted = formatUpdaterError(err);
       logToFile(`[Updater IPC Error] Check failed: ${formatted.message}`);
-      if (formatted.isNoReleasePublished) {
-        updateAndBroadcast({
-          status: 'not-available',
-          latestVersion: app.getVersion(),
-          lastCheckedAt: new Date().toISOString(),
-          noReleasePublished: true,
-          info: {
-            version: app.getVersion(),
-            releaseName: 'Up to Date (No newer release published yet)',
-            releaseNotes: formatted.message,
-          },
-          error: null,
-        });
-        return {
-          success: true,
-          updateAvailable: false,
-          noReleasePublished: true,
-          version: app.getVersion(),
-          latestVersion: app.getVersion(),
-          releaseChannel,
-          message: formatted.message,
-        };
-      }
       updateAndBroadcast({
         status: 'error',
+        latestVersion: null,
         lastCheckedAt: new Date().toISOString(),
+        noReleasePublished: formatted.isNoReleasePublished,
         error: formatted.message,
       });
       return {
         success: false,
+        noReleasePublished: formatted.isNoReleasePublished,
         version: app.getVersion(),
+        latestVersion: null,
         releaseChannel,
         error: formatted.message,
       };

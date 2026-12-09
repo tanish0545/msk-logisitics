@@ -22,9 +22,20 @@ import {
   AlertCircle,
   ExternalLink,
 } from 'lucide-react';
-import { api } from '../services/api';
+import { api, API_BASE } from '../services/api';
 import { CompanySettings, UpdaterStatus, UpdateInfo, DownloadProgress } from '../types/index';
 import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_GOOGLE_MAPS_URL } from '../constants/company';
+
+const compareSemver = (a: string, b: string): number => {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+};
 
 export const SettingsPage: React.FC = () => {
   const [settings, setSettings] = useState<CompanySettings | null>(null);
@@ -35,7 +46,8 @@ export const SettingsPage: React.FC = () => {
   const isDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI?.isDesktop);
   const [currentVersion, setCurrentVersion] = useState<string>('1.0.2');
   const [buildId, setBuildId] = useState<string>('1.0.2');
-  const [releaseChannel, setReleaseChannel] = useState<string>('https://github.com/manasmhatre-2005/msk-logisitics/releases');
+  const [releaseChannel, setReleaseChannel] = useState<string>('https://github.com/tanish0545/msk-logisitics/releases');
+  const [cloudConnectionInfo, setCloudConnectionInfo] = useState<{ mode: string; host: string; api: string } | null>(null);
   const [updateStatus, setUpdateStatus] = useState<UpdaterStatus>('idle');
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
@@ -47,9 +59,11 @@ export const SettingsPage: React.FC = () => {
   useEffect(() => {
     const fetchSettings = async () => {
       try {
-        const [data, verRes] = await Promise.all([
+        const [data, verRes, healthRes, runtimeInfo] = await Promise.all([
           api.getSettings(),
-          fetch('/api/system/version').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          api.getSystemVersion().catch(() => null),
+          api.getHealth().catch(() => null),
+          window.electronAPI?.getRuntimeInfo?.().catch(() => null) ?? Promise.resolve(null),
         ]);
         setSettings(data);
         if (verRes?.version) {
@@ -60,6 +74,13 @@ export const SettingsPage: React.FC = () => {
         }
         if (verRes?.releaseChannelUrl) {
           setReleaseChannel(verRes.releaseChannelUrl);
+        }
+        if (healthRes) {
+          setCloudConnectionInfo({
+            mode: healthRes.databaseMode || (healthRes.databaseHealthy ? 'CLOUD_POSTGRESQL' : 'DISCONNECTED'),
+            host: healthRes.databaseHost || 'configured-database',
+            api: runtimeInfo?.cloudOrigin || (API_BASE.startsWith('http') ? API_BASE : window.location.origin + API_BASE),
+          });
         }
       } catch (e) {
         console.error(e);
@@ -126,8 +147,9 @@ export const SettingsPage: React.FC = () => {
         if (res.version) setCurrentVersion(res.version);
         if (res.latestVersion) setLatestVersion(res.latestVersion);
         if (res.releaseChannel) setReleaseChannel(res.releaseChannel);
-        if (!res.success && res.error) {
-          setUpdateError(res.error);
+        if (!res.success || res.error) {
+          setLatestVersion(null);
+          setUpdateError(res.error || 'Failed to check GitHub Releases for updates.');
           setUpdateStatus('error');
         } else if (res.updateAvailable) {
           setUpdateStatus('available');
@@ -135,9 +157,10 @@ export const SettingsPage: React.FC = () => {
         } else {
           setUpdateStatus('not-available');
           setLatestVersion(res.latestVersion || res.version || currentVersion);
-          setUpdateNote(res.message || 'You are running the latest available release.');
+          setUpdateNote(res.message || 'You are running the latest published release.');
         }
       } catch (err: any) {
+        setLatestVersion(null);
         setUpdateError(err?.message || 'Failed to check for updates.');
         setUpdateStatus('error');
       }
@@ -147,28 +170,37 @@ export const SettingsPage: React.FC = () => {
     // Web / Localhost mode: verify backend version & GitHub Releases HTTPS API live
     setUpdateStatus('checking');
     try {
-      const verRes = await fetch('/api/system/version').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const verRes = await api.getSystemVersion().catch(() => null);
       if (verRes?.version) setCurrentVersion(verRes.version);
       if (verRes?.releaseChannelUrl) setReleaseChannel(verRes.releaseChannelUrl);
-      const owner = verRes?.releaseOwner || 'manasmhatre-2005';
+      const owner = verRes?.releaseOwner || 'tanish0545';
       const repo = verRes?.releaseRepo || 'msk-logisitics';
       const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
         headers: { Accept: 'application/vnd.github+json' },
       });
       if (ghRes.status === 404) {
-        setLatestVersion(verRes?.version || currentVersion);
-        setUpdateStatus('not-available');
-        setUpdateNote('No published desktop release exists on GitHub Releases yet. You are running the latest version.');
+        setLatestVersion(null);
+        setUpdateStatus('error');
+        setUpdateError(`No published desktop release exists at https://github.com/${owner}/${repo}/releases yet.`);
         return;
       }
       if (!ghRes.ok) {
-        throw new Error(`Release check returned HTTP ${ghRes.status}`);
+        throw new Error(`GitHub Releases check returned HTTP ${ghRes.status}`);
       }
       const release = await ghRes.json();
+      const assets = Array.isArray(release?.assets) ? release.assets : [];
+      const hasUpdaterManifest = assets.some((a: any) => String(a?.name || '').toLowerCase() === 'latest.yml');
+      const hasInstaller = assets.some((a: any) => String(a?.name || '').toLowerCase().endsWith('.exe'));
+      if (!hasUpdaterManifest || !hasInstaller) {
+        setLatestVersion(String(release?.tag_name || '').replace(/^v/i, '') || null);
+        setUpdateStatus('error');
+        setUpdateError(`GitHub Release ${release?.tag_name || ''} is missing desktop updater artifacts (latest.yml / Setup .exe).`);
+        return;
+      }
       const tag = String(release?.tag_name || '').replace(/^v/i, '');
       const cur = verRes?.version || currentVersion;
       setLatestVersion(tag || cur);
-      if (tag && tag !== cur) {
+      if (tag && compareSemver(tag, cur) > 0) {
         setUpdateStatus('available');
         setUpdateInfo({
           version: tag,
@@ -178,9 +210,10 @@ export const SettingsPage: React.FC = () => {
         });
       } else {
         setUpdateStatus('not-available');
-        setUpdateNote('Local web runtime matches the latest available release.');
+        setUpdateNote(`Published desktop release v${tag || cur} matches or precedes current runtime v${cur}.`);
       }
     } catch (err: any) {
+      setLatestVersion(null);
       setUpdateError(err?.message || 'Unable to reach GitHub Releases HTTPS endpoint.');
       setUpdateStatus('error');
     }
@@ -398,7 +431,7 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* HTTPS Release Feed Info */}
+        {/* HTTPS Release Feed & Cloud Database Connection Info */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600">
           <div className="flex items-center gap-2 min-w-0">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -416,6 +449,16 @@ export const SettingsPage: React.FC = () => {
             <ExternalLink className="w-3 h-3" />
           </a>
         </div>
+        {cloudConnectionInfo && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#F4F8FC] border border-[#DCE6F1] rounded-lg text-[11px] text-[#0F294A]" data-testid="cloud-connection-info">
+            <span>
+              <strong>Shared Data Sync:</strong> {cloudConnectionInfo.mode} ({cloudConnectionInfo.host})
+            </span>
+            <span className="font-mono text-[10px] text-slate-500 truncate max-w-[320px]">
+              API: {cloudConnectionInfo.api}
+            </span>
+          </div>
+        )}
 
         {/* Dynamic Update Result / Download / Install Controls */}
         {updateStatus === 'not-available' && (

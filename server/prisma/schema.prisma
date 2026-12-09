@@ -88,6 +88,8 @@ model Party {
   isGstVerified      Boolean        @default(false)
   gstVerifiedAt      DateTime?
   hasManualOverride  Boolean        @default(false)
+  isActive           Boolean        @default(true)
+  archivedAt         DateTime?
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
 
@@ -102,6 +104,7 @@ model Party {
   @@index([legalName])
   @@index([createdAt])
   @@index([gstStatus])
+  @@index([isActive])
 }
 
 model PartyAddress {

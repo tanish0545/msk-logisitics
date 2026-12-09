@@ -7,8 +7,11 @@ import {
   CheckCircle2,
   CreditCard,
   Loader2,
+  XCircle,
+  RotateCcw,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Invoice } from '../types/index';
 import { Modal } from '../components/common/Modal';
 import { EmailSendModal } from '../components/email/EmailSendModal';
@@ -26,6 +29,9 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
   onBack,
   onPrint,
 }) => {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
+  const canVoid = user?.role === 'ADMIN' || user?.role === 'ACCOUNT_MANAGER';
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [loading, setLoading] = useState(true);
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
@@ -37,6 +43,10 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
 
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [voidModalOpen, setVoidModalOpen] = useState(false);
+  const [voidReason, setVoidReason] = useState('');
+  const [voiding, setVoiding] = useState(false);
+  const [voidError, setVoidError] = useState<string | null>(null);
 
   const handleDownloadPdf = async () => {
     if (!invoice || downloadingPdf) return;
@@ -123,23 +133,65 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
     );
   }
 
+  const handleVoidSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!invoice || voidReason.trim().length < 3) {
+      setVoidError('Please enter a valid cancellation reason (at least 3 characters).');
+      return;
+    }
+    setVoiding(true);
+    setVoidError(null);
+    try {
+      await api.cancelInvoice(invoice.id, voidReason.trim());
+      setVoidModalOpen(false);
+      setVoidReason('');
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
+      await fetchInvoice();
+    } catch (err: any) {
+      setVoidError(err?.message || 'Failed to void invoice.');
+    } finally {
+      setVoiding(false);
+    }
+  };
+
+  const handleRestoreVoid = async () => {
+    if (!invoice || !isAdmin) return;
+    setVoiding(true);
+    try {
+      await api.restoreInvoice(invoice.id, 'Restored by Admin from Invoice Detail');
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
+      await fetchInvoice();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to restore invoice.');
+    } finally {
+      setVoiding(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       {/* Top Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-        <button
-          onClick={onBack}
-          className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4 text-red-600" />
-          <span>Back to Invoices</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={onBack}
+            className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4 text-red-600" />
+            <span>Back to Invoices</span>
+          </button>
+          {invoice.status === 'CANCELLED' && (
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+              VOID / CANCELLED
+            </span>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {invoice.status === 'DRAFT' && (
             <button
               onClick={handleFinalize}
-              className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 shadow-2xs transition-colors"
+              className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 shadow-2xs transition-colors cursor-pointer"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Finalize Invoice</span>
@@ -149,7 +201,7 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
           {invoice.balanceAmount > 0 && invoice.status !== 'CANCELLED' && (
             <button
               onClick={() => setIsPayModalOpen(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700 shadow-2xs transition-colors"
+              className="flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700 shadow-2xs transition-colors cursor-pointer"
             >
               <CreditCard className="w-3.5 h-3.5" />
               <span>Record Payment ({currSymbol}{formatCurr(invoice.balanceAmount)})</span>
@@ -167,7 +219,7 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
 
           <button
             onClick={() => onPrint(invoice)}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition-colors"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5 text-slate-600" />
             <span>Print A4</span>
@@ -175,16 +227,86 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
 
           <button
             onClick={() => setEmailModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-red-50 border border-red-200 text-red-800 px-3.5 py-2 text-xs font-bold hover:bg-red-100 transition-colors"
+            className="flex items-center gap-1.5 rounded-lg bg-red-50 border border-red-200 text-red-800 px-3.5 py-2 text-xs font-bold hover:bg-red-100 transition-colors cursor-pointer"
           >
             <Mail className="w-3.5 h-3.5 text-red-600" />
             <span>Email PDF</span>
           </button>
+
+          {canVoid && invoice.status !== 'CANCELLED' && (invoice.paidAmount || 0) <= 0 && (
+            <button
+              onClick={() => {
+                setVoidReason('');
+                setVoidError(null);
+                setVoidModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition-colors cursor-pointer"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>Void Invoice</span>
+            </button>
+          )}
+
+          {isAdmin && invoice.status === 'CANCELLED' && (
+            <button
+              onClick={handleRestoreVoid}
+              disabled={voiding}
+              className="flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restore Void</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Unified Master Invoice Renderer across ALL 6 Invoice Types */}
-      <InvoicePrintView invoice={invoice} onClose={() => {}} displayMode="inline" />
+      {/* Unified Master Invoice Renderer (Responsive horizontal container for mobile screens) */}
+      <div className="w-full overflow-x-auto pb-2">
+        <div className="min-w-[740px] lg:min-w-0">
+          <InvoicePrintView invoice={invoice} onClose={() => {}} displayMode="inline" />
+        </div>
+      </div>
+
+      <Modal
+        isOpen={voidModalOpen}
+        onClose={() => !voiding && setVoidModalOpen(false)}
+        title={`Void Invoice ${invoice.invoiceNumber}`}
+        subtitle="Provide a mandatory reason to cancel this invoice."
+        maxWidth="md"
+      >
+        <form onSubmit={handleVoidSubmit} className="space-y-4 text-xs">
+          {voidError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800">{voidError}</div>
+          )}
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">Cancellation Reason *</label>
+            <textarea
+              rows={3}
+              required
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs"
+              placeholder="Enter reason for voiding this invoice..."
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setVoidModalOpen(false)}
+              className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={voiding || voidReason.trim().length < 3}
+              className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50"
+            >
+              {voiding ? 'Voiding...' : 'Confirm Void'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Payment Modal */}
       <Modal

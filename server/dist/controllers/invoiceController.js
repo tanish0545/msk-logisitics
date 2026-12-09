@@ -542,6 +542,11 @@ export class InvoiceController {
                     error: partyId ? 'Party not found' : 'Party is required to create an invoice',
                 });
             }
+            if (party.isActive === false) {
+                return res.status(400).json({
+                    error: `Company "${party.legalName}" is archived and cannot be used for new invoices. Restore it first or select an active party.`,
+                });
+            }
             if (exporterId && !exporterExists) {
                 return res.status(400).json({ error: 'Selected exporter record was not found. Please reselect an exporter.' });
             }
@@ -889,6 +894,11 @@ export class InvoiceController {
             });
             if (!existing)
                 return res.status(404).json({ error: 'Invoice not found' });
+            if (existing.status === 'CANCELLED') {
+                return res.status(400).json({
+                    error: `Invoice ${existing.invoiceNumber} has been cancelled/voided and cannot be edited.`,
+                });
+            }
             // If finalized and user is not admin, prevent modifying financial lines
             if (existing.status === 'FINALIZED' && req.user?.role !== 'ADMIN') {
                 return res.status(403).json({ error: 'Finalized invoices cannot be modified without Admin authorization.' });
@@ -1218,6 +1228,11 @@ export class InvoiceController {
             const invoice = await prisma.invoice.findUnique({ where: { id } });
             if (!invoice)
                 return res.status(404).json({ error: 'Invoice not found' });
+            if (invoice.status === 'CANCELLED') {
+                return res.status(400).json({
+                    error: `Invoice ${invoice.invoiceNumber} is cancelled/voided and cannot be finalized.`,
+                });
+            }
             if (invoice.status === 'FINALIZED') {
                 return res.status(400).json({ error: 'Invoice is already finalized' });
             }
@@ -1247,23 +1262,107 @@ export class InvoiceController {
     static async cancel(req, res) {
         try {
             const { id } = req.params;
-            const { reason = 'Cancelled by user' } = req.body;
-            const invoice = await prisma.invoice.findUnique({ where: { id } });
+            const reason = String(req.body?.reason || '').trim();
+            if (!reason || reason.length < 3) {
+                return res.status(400).json({
+                    error: 'A valid cancellation reason (at least 3 characters) is required to void an invoice.',
+                });
+            }
+            const invoice = await prisma.invoice.findUnique({
+                where: { id },
+                include: { payments: { select: { id: true, amount: true } } },
+            });
             if (!invoice)
                 return res.status(404).json({ error: 'Invoice not found' });
+            if (invoice.status === 'CANCELLED') {
+                return res.status(400).json({
+                    error: `Invoice ${invoice.invoiceNumber} is already voided / cancelled.`,
+                });
+            }
+            const paid = Number(invoice.paidAmount || 0);
+            if (paid > 0 || (invoice.payments && invoice.payments.length > 0)) {
+                return res.status(400).json({
+                    error: `Cannot void invoice ${invoice.invoiceNumber} because payments (₹${paid.toLocaleString('en-IN')}) are already recorded against it. Reverse or adjust recorded payments first.`,
+                });
+            }
+            const cleanExistingNotes = (invoice.notes || '')
+                .replace(/\n?\[CANCELLED[^\]]*\]:[^\n]*/g, '')
+                .trim();
+            const cancelTag = `[CANCELLED ${new Date().toISOString().slice(0, 10)} by ${req.user?.name || 'Authorized User'}]: ${reason}`;
             const updated = await prisma.invoice.update({
                 where: { id },
                 data: {
                     status: 'CANCELLED',
                     balanceAmount: 0,
-                    notes: `${invoice.notes ? invoice.notes + '\n' : ''}[CANCELLED]: ${reason}`,
+                    notes: cleanExistingNotes ? `${cleanExistingNotes}\n${cancelTag}` : cancelTag,
+                },
+                include: {
+                    party: true,
+                    exporter: true,
+                    job: true,
+                    containers: true,
+                    items: { orderBy: { srNo: 'asc' } },
+                    waraiVehicles: { orderBy: { srNo: 'asc' } },
                 },
             });
             await logAudit({
                 action: 'CANCEL',
                 entityType: 'INVOICE',
                 entityId: id,
-                details: `Cancelled invoice ${updated.invoiceNumber}. Reason: ${reason}`,
+                details: `Voided/Cancelled invoice ${updated.invoiceNumber} (Grand Total: ₹${updated.grandTotal}). Reason: ${reason}`,
+                oldValues: { status: invoice.status, balanceAmount: invoice.balanceAmount },
+                newValues: { status: 'CANCELLED', balanceAmount: 0, reason },
+                req,
+            });
+            invalidateDashboardCache();
+            return res.json(enrichInvoiceWithMetadata(updated));
+        }
+        catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    static async restore(req, res) {
+        try {
+            const { id } = req.params;
+            const reason = String(req.body?.reason || '').trim();
+            if (!reason || reason.length < 3) {
+                return res.status(400).json({
+                    error: 'An Admin authorization reason (at least 3 characters) is required to restore a voided invoice.',
+                });
+            }
+            const invoice = await prisma.invoice.findUnique({ where: { id } });
+            if (!invoice)
+                return res.status(404).json({ error: 'Invoice not found' });
+            if (invoice.status !== 'CANCELLED') {
+                return res.status(400).json({ error: `Invoice ${invoice.invoiceNumber} is not cancelled/voided.` });
+            }
+            const restoredStatus = invoice.finalizedAt ? 'FINALIZED' : 'DRAFT';
+            const restoredBalance = Math.max(0, Number(invoice.grandTotal || 0) - Number(invoice.paidAmount || 0) - Number(invoice.tdsAmount || 0));
+            const restoreTag = `[RESTORED ${new Date().toISOString().slice(0, 10)} by ${req.user?.name || 'Admin'}]: ${reason}`;
+            const nextNotes = invoice.notes ? `${invoice.notes}\n${restoreTag}` : restoreTag;
+            const updated = await prisma.invoice.update({
+                where: { id },
+                data: {
+                    status: restoredStatus,
+                    balanceAmount: restoredBalance,
+                    notes: nextNotes,
+                },
+                include: {
+                    party: true,
+                    exporter: true,
+                    job: true,
+                    containers: true,
+                    items: { orderBy: { srNo: 'asc' } },
+                    waraiVehicles: { orderBy: { srNo: 'asc' } },
+                },
+            });
+            await logAudit({
+                action: 'RESTORE',
+                entityType: 'INVOICE',
+                entityId: id,
+                details: `Restored voided invoice ${updated.invoiceNumber} to ${restoredStatus}. Reason: ${reason}`,
+                oldValues: { status: 'CANCELLED', balanceAmount: 0 },
+                newValues: { status: restoredStatus, balanceAmount: restoredBalance, reason },
                 req,
             });
             invalidateDashboardCache();
@@ -1289,6 +1388,7 @@ export class InvoiceController {
                 });
             }
             await prisma.$transaction([
+                prisma.invoiceWaraiVehicle.deleteMany({ where: { invoiceId: id } }),
                 prisma.invoiceItem.deleteMany({ where: { invoiceId: id } }),
                 prisma.invoiceContainer.deleteMany({ where: { invoiceId: id } }),
                 prisma.document.deleteMany({ where: { entityType: 'INVOICE', entityId: id } }),

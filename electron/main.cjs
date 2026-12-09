@@ -19,6 +19,7 @@ if (!app) {
 
 const { spawn } = require('child_process');
 const http = require('http');
+const https = require('https');
 const net = require('net');
 const { URL } = require('url');
 const { setupUpdater } = require('./updater.cjs');
@@ -26,12 +27,18 @@ const { setupUpdater } = require('./updater.cjs');
 // Consistently set Application Name so data resolves to "MSK Logistics ERP"
 app.name = 'MSK Logistics ERP';
 try {
+  const customUserData = process.env.MSK_USER_DATA_DIR && process.env.MSK_USER_DATA_DIR.trim();
   const appData = app.getPath('appData');
-  app.setPath('userData', path.join(appData, 'MSK Logistics ERP'));
+  app.setPath('userData', customUserData || path.join(appData, 'MSK Logistics ERP'));
 } catch { }
 
 let mainWindow = null;
 let serverProcess = null;
+let staticServer = null;
+let activeCloudOrigin = '';
+let activeApiBaseUrl = '/api';
+
+const DEFAULT_CLOUD_API_ORIGIN = 'https://logistics-rouge-omega.vercel.app';
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -89,15 +96,46 @@ process.on('unhandledRejection', (reason) => {
   logToFile(`[UNHANDLED REJECTION] ${reason}`);
 });
 
-// Load environment variables from the bundled .env file
+// Load environment variables & optional cloud configuration cleanly
 function loadEnvVariables() {
+  const jsonCandidates = [
+    path.join(app.getPath('userData'), 'config.json'),
+    path.join(process.resourcesPath || '', 'config.json'),
+    path.join(path.dirname(process.execPath || ''), 'config.json'),
+  ];
+  for (const cfgPath of jsonCandidates) {
+    try {
+      if (fs.existsSync(cfgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+        if (parsed.CLOUD_API_URL || parsed.cloudApiUrl) {
+          const u = String(parsed.CLOUD_API_URL || parsed.cloudApiUrl).trim();
+          if (u.startsWith('https://') || u.startsWith('http://')) {
+            activeCloudOrigin = u.replace(/\/api\/?$/, '').replace(/\/+$/, '');
+          }
+        }
+        if (parsed.DATABASE_URL && !process.env.DATABASE_URL) process.env.DATABASE_URL = parsed.DATABASE_URL;
+        if (parsed.JWT_SECRET && !process.env.JWT_SECRET) process.env.JWT_SECRET = parsed.JWT_SECRET;
+        if (parsed.PORT && !process.env.PORT && (!app.isPackaged || EXPLICIT_PROCESS_PORT)) {
+          process.env.PORT = String(parsed.PORT);
+        }
+      }
+    } catch (e) {
+      logToFile(`Error reading config ${cfgPath}: ${e.message}`);
+    }
+  }
+
+  const explicitCloud = (process.env.MSK_CLOUD_API_URL || process.env.CLOUD_API_URL || '').trim();
+  if (explicitCloud.startsWith('https://') || explicitCloud.startsWith('http://')) {
+    activeCloudOrigin = explicitCloud.replace(/\/api\/?$/, '').replace(/\/+$/, '');
+  }
+
   const candidates = [
-    // 1. Packaged resources path: <InstallDir>\resources\.env
-    path.join(process.resourcesPath || '', '.env'),
-    // 2. Program directory: <InstallDir>\.env
-    path.join(path.dirname(process.execPath || ''), '.env'),
-    // 3. UserData directory: %APPDATA%\MSK Logistics ERP\.env
+    // 1. UserData directory: %APPDATA%\MSK Logistics ERP\.env
     path.join(app.getPath('userData'), '.env'),
+    // 2. Packaged resources path: <InstallDir>\resources\.env
+    path.join(process.resourcesPath || '', '.env'),
+    // 3. Program directory: <InstallDir>\.env
+    path.join(path.dirname(process.execPath || ''), '.env'),
     // 4. ASAR root or workspace root: __dirname/../.env
     path.join(__dirname, '..', '.env'),
     path.join(__dirname, '..', '..', '.env'),
@@ -123,8 +161,10 @@ function loadEnvVariables() {
                 val = val.slice(1, -1);
               }
               if (key === 'PORT' && app.isPackaged && !EXPLICIT_PROCESS_PORT) {
-                // Packaged desktop app defaults to isolated desktop port 5150+ so it never collides with dev port 5000
                 continue;
+              }
+              if ((key === 'MSK_CLOUD_API_URL' || key === 'CLOUD_API_URL') && !activeCloudOrigin && val.startsWith('http')) {
+                activeCloudOrigin = val.replace(/\/api\/?$/, '').replace(/\/+$/, '');
               }
               if (!process.env[key]) {
                 process.env[key] = val;
@@ -141,7 +181,101 @@ function loadEnvVariables() {
     }
   }
 
-  logToFile(`Database status: ${process.env.DATABASE_URL ? sanitizeUrl(process.env.DATABASE_URL) : 'NOT CONFIGURED'}`);
+  logToFile(`Runtime connection: ${activeCloudOrigin ? `Cloud HTTPS API (${activeCloudOrigin})` : `Embedded Server -> ${process.env.DATABASE_URL ? sanitizeUrl(process.env.DATABASE_URL) : 'NOT CONFIGURED'}`}`);
+}
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+};
+
+async function startStaticRendererServer(preferredPort) {
+  const resolved = await resolveServerPort(preferredPort);
+  serverPort = resolved.port;
+  const distDir = path.join(__dirname, '..', 'client', 'dist');
+  const indexHtml = path.join(distDir, 'index.html');
+
+  return new Promise((resolve) => {
+    staticServer = http.createServer((req, res) => {
+      const rawUrl = req.url || '/';
+      const reqPath = decodeURIComponent(rawUrl.split('?')[0]);
+
+      // Proxy all /api requests transparently to the configured Central Cloud API origin
+      // so the packaged renderer stays same-origin (zero CORS preflight failures).
+      if (activeCloudOrigin && (reqPath === '/api' || reqPath.startsWith('/api/'))) {
+        try {
+          const targetUrl = new URL(rawUrl, activeCloudOrigin);
+          const client = targetUrl.protocol === 'https:' ? https : http;
+          const forwardHeaders = { ...req.headers };
+          delete forwardHeaders.host;
+          delete forwardHeaders.origin;
+          delete forwardHeaders.referer;
+          forwardHeaders.host = targetUrl.host;
+
+          const proxyReq = client.request(
+            {
+              protocol: targetUrl.protocol,
+              hostname: targetUrl.hostname,
+              port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
+              path: `${targetUrl.pathname}${targetUrl.search}`,
+              method: req.method,
+              headers: forwardHeaders,
+            },
+            (proxyRes) => {
+              const outHeaders = { ...proxyRes.headers };
+              delete outHeaders['transfer-encoding'];
+              res.writeHead(proxyRes.statusCode || 502, outHeaders);
+              proxyRes.pipe(res);
+            }
+          );
+
+          proxyReq.setTimeout(30000, () => {
+            proxyReq.destroy(new Error('Upstream cloud API request timed out'));
+          });
+
+          proxyReq.on('error', (err) => {
+            logToFile(`[Cloud Proxy Error] ${req.method} ${rawUrl} -> ${err.message}`);
+            if (!res.headersSent) {
+              res.writeHead(502, { 'Content-Type': 'application/json' });
+            }
+            res.end(JSON.stringify({ error: `Cloud API unreachable (${err.message})` }));
+          });
+
+          req.pipe(proxyReq);
+        } catch (err) {
+          if (!res.headersSent) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+          }
+          res.end(JSON.stringify({ error: `Invalid cloud API proxy target: ${err.message}` }));
+        }
+        return;
+      }
+
+      const safeRel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
+      const candidate = path.resolve(distDir, safeRel);
+      const isInsideDist = candidate.startsWith(path.resolve(distDir));
+      const target = isInsideDist && fs.existsSync(candidate) && fs.statSync(candidate).isFile() ? candidate : indexHtml;
+      const ext = path.extname(target).toLowerCase();
+      res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
+      if (target === indexHtml) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      }
+      fs.createReadStream(target).pipe(res);
+    });
+    staticServer.listen(serverPort, '127.0.0.1', () => {
+      logToFile(`Static desktop renderer server ready on http://localhost:${serverPort} -> proxying /api to ${activeCloudOrigin}`);
+      resolve(true);
+    });
+  });
 }
 
 // Pre-flight non-destructive check to verify the database server is reachable over internet
@@ -440,7 +574,10 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       preload: path.join(__dirname, 'preload.cjs'),
-      additionalArguments: [`--app-version=${app.getVersion()}`],
+      additionalArguments: [
+        `--app-version=${app.getVersion()}`,
+        `--api-base=${activeApiBaseUrl}`,
+      ],
     },
     show: false,
   });
@@ -505,35 +642,45 @@ async function loadMainApp() {
 }
 
 // Application Lifecycle
+ipcMain.handle('app:get-runtime-info', () => ({
+  version: app.getVersion(),
+  apiBaseUrl: activeApiBaseUrl,
+  cloudMode: Boolean(activeCloudOrigin),
+  cloudOrigin: activeCloudOrigin || null,
+  serverPort,
+  databaseConfigured: Boolean(process.env.DATABASE_URL || activeCloudOrigin),
+}));
+
 app.whenReady().then(async () => {
   loadEnvVariables();
   createMenu();
 
-  if (!process.env.DATABASE_URL) {
-    logToFile('FATAL: DATABASE_URL could not be found in bundled environment or system.');
-    dialog.showErrorBox(
-      'MSK Logistics ERP — Configuration Error',
-      'The application configuration (.env) is missing from the installation resources. Please reinstall the software.'
-    );
-    app.quit();
-    return;
+  // If no explicit local DATABASE_URL exists on client PC, automatically connect via central HTTPS Cloud API
+  if (!activeCloudOrigin && !process.env.DATABASE_URL) {
+    activeCloudOrigin = DEFAULT_CLOUD_API_ORIGIN;
+    logToFile(`No local DATABASE_URL present; switching desktop app to Central HTTPS Cloud API (${activeCloudOrigin}).`);
   }
 
-  // Pre-flight check network reachability to cloud database
-  const reachability = await testDatabaseReachability(process.env.DATABASE_URL);
-  if (!reachability.ok) {
-    logToFile(`Database unreachable: ${reachability.error}`);
-    // Non-fatal warning if offline; user will be able to retry when internet is restored
-    console.warn('Database host is currently unreachable. Launching application in offline/recovery mode.');
-  }
+  if (activeCloudOrigin) {
+    activeApiBaseUrl = '/api';
+    await startStaticRendererServer(EXPLICIT_PROCESS_PORT || (app.isPackaged ? 5150 : 5000));
+  } else {
+    activeApiBaseUrl = '/api';
+    // Pre-flight check network reachability to cloud database
+    const reachability = await testDatabaseReachability(process.env.DATABASE_URL);
+    if (!reachability.ok) {
+      logToFile(`Database unreachable: ${reachability.error}`);
+      console.warn('Database host is currently unreachable. Launching application in offline/recovery mode.');
+    }
 
-  logToFile('Starting embedded backend server...');
-  await startServerIfNeeded();
+    logToFile('Starting embedded backend server...');
+    await startServerIfNeeded();
 
-  if (!isDev) {
-    const ready = await waitForServer(serverPort, 25000);
-    if (!ready) {
-      logToFile('Backend server took longer than expected to report healthy, opening window anyway.');
+    if (!isDev) {
+      const ready = await waitForServer(serverPort, 25000);
+      if (!ready) {
+        logToFile('Backend server took longer than expected to report healthy, opening window anyway.');
+      }
     }
   }
 

@@ -35,8 +35,10 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Invoice, BillType } from '../types/index';
 import { Badge } from '../components/common/Badge';
+import { Modal } from '../components/common/Modal';
 import { EmailSendModal } from '../components/email/EmailSendModal';
 import { formatCurrencyWithSymbol } from '../utils/currency';
 
@@ -58,11 +60,32 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
   onPrintInvoice,
   refreshTrigger = 0,
 }) => {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
+  const canVoidInvoice = user?.role === 'ADMIN' || user?.role === 'ACCOUNT_MANAGER';
+  const canFinalizeOrCreate = user?.role === 'ADMIN' || user?.role === 'ACCOUNT_MANAGER' || user?.role === 'BILLING';
+
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Void / Restore / Delete Modal State (Replaces unsupported Electron window.prompt/confirm)
+  const [voidTarget, setVoidTarget] = useState<Invoice | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidSubmitting, setVoidSubmitting] = useState(false);
+  const [voidError, setVoidError] = useState<string | null>(null);
+
+  const [restoreTarget, setRestoreTarget] = useState<Invoice | null>(null);
+  const [restoreReason, setRestoreReason] = useState('');
+  const [restoreSubmitting, setRestoreSubmitting] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Filters State
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
@@ -182,7 +205,17 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
 
   const handleOpenEdit = async (inv: Invoice) => {
     if (inv.status === 'CANCELLED') {
-      alert('Cancelled invoices cannot be edited.');
+      setFeedbackBanner({
+        type: 'error',
+        text: `Invoice ${inv.invoiceNumber} is voided/cancelled and cannot be edited.`,
+      });
+      return;
+    }
+    if (inv.status === 'FINALIZED' && !isAdmin) {
+      setFeedbackBanner({
+        type: 'error',
+        text: `Invoice ${inv.invoiceNumber} is finalized and requires Admin authorization to modify.`,
+      });
       return;
     }
     if (
@@ -266,30 +299,123 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     }
   };
 
-  const handleCancelInvoice = async (id: string, num: string) => {
-    const reason = window.prompt(`Enter mandatory reason to cancel invoice ${num}:`);
-    if (!reason || !reason.trim()) return;
+  const openCancelModal = (inv: Invoice) => {
+    if (!canVoidInvoice) {
+      setFeedbackBanner({
+        type: 'error',
+        text: 'Only Admin or Account Manager roles are permitted to void/cancel invoices.',
+      });
+      return;
+    }
+    if (inv.status === 'CANCELLED') {
+      setFeedbackBanner({ type: 'error', text: `Invoice ${inv.invoiceNumber} is already voided.` });
+      return;
+    }
+    if ((inv.paidAmount || 0) > 0) {
+      setFeedbackBanner({
+        type: 'error',
+        text: `Cannot void ${inv.invoiceNumber} because payments are already recorded against it.`,
+      });
+      return;
+    }
+    setVoidTarget(inv);
+    setVoidReason('');
+    setVoidError(null);
+  };
+
+  const submitCancelInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voidTarget) return;
+    const trimmed = voidReason.trim();
+    if (trimmed.length < 3) {
+      setVoidError('Please enter a clear cancellation reason (minimum 3 characters).');
+      return;
+    }
+    setVoidSubmitting(true);
+    setVoidError(null);
     try {
-      await api.cancelInvoice(id, reason.trim());
+      await api.cancelInvoice(voidTarget.id, trimmed);
+      const invNo = voidTarget.invoiceNumber;
+      setVoidTarget(null);
+      setVoidReason('');
       await fetchInvoices(true);
-      alert(`Invoice ${num} cancelled successfully.`);
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
+      setFeedbackBanner({
+        type: 'success',
+        text: `Invoice ${invNo} voided / cancelled cleanly and recorded in audit logs.`,
+      });
     } catch (err: any) {
-      alert(err.message || 'Failed to cancel invoice');
+      setVoidError(err?.message || 'Failed to void invoice.');
+    } finally {
+      setVoidSubmitting(false);
     }
   };
 
-  const handleDeleteInvoice = async (id: string, num: string) => {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete invoice ${num}? Invoices with recorded payments cannot be deleted.`
-    );
-    if (!confirmDelete) return;
+  const openRestoreModal = (inv: Invoice) => {
+    if (!isAdmin) return;
+    setRestoreTarget(inv);
+    setRestoreReason('');
+    setRestoreError(null);
+  };
 
+  const submitRestoreInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!restoreTarget) return;
+    const trimmed = restoreReason.trim();
+    if (trimmed.length < 3) {
+      setRestoreError('Please provide an Admin reason (minimum 3 characters) to restore this voided invoice.');
+      return;
+    }
+    setRestoreSubmitting(true);
+    setRestoreError(null);
     try {
-      await api.deleteInvoice(id);
+      await api.restoreInvoice(restoreTarget.id, trimmed);
+      const invNo = restoreTarget.invoiceNumber;
+      setRestoreTarget(null);
+      setRestoreReason('');
       await fetchInvoices(true);
-      alert(`Invoice ${num} was successfully deleted.`);
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
+      setFeedbackBanner({
+        type: 'success',
+        text: `Voided invoice ${invNo} restored cleanly and logged in audit trail.`,
+      });
     } catch (err: any) {
-      alert(err.message || 'Failed to delete invoice');
+      setRestoreError(err?.message || 'Failed to restore invoice.');
+    } finally {
+      setRestoreSubmitting(false);
+    }
+  };
+
+  const openDeleteModal = (inv: Invoice) => {
+    if (!isAdmin) {
+      setFeedbackBanner({
+        type: 'error',
+        text: 'Permanent invoice deletion requires Admin authorization.',
+      });
+      return;
+    }
+    setDeleteTarget(inv);
+    setDeleteError(null);
+  };
+
+  const submitDeleteInvoice = async () => {
+    if (!deleteTarget) return;
+    setDeleteSubmitting(true);
+    setDeleteError(null);
+    try {
+      await api.deleteInvoice(deleteTarget.id);
+      const invNo = deleteTarget.invoiceNumber;
+      setDeleteTarget(null);
+      await fetchInvoices(true);
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
+      setFeedbackBanner({
+        type: 'success',
+        text: `Invoice ${invNo} deleted successfully.`,
+      });
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Failed to delete invoice.');
+    } finally {
+      setDeleteSubmitting(false);
     }
   };
 
@@ -299,7 +425,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     try {
       await api.downloadInvoicePdf(inv.id, inv.invoiceNumber);
     } catch (err: any) {
-      alert(err.message || 'Failed to download invoice PDF.');
+      setFeedbackBanner({ type: 'error', text: err.message || 'Failed to download invoice PDF.' });
     } finally {
       setDownloadingId(null);
     }
@@ -331,14 +457,25 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
           emptyGroundDays: c.emptyGroundDays,
           loadedGroundDays: c.loadedGroundDays,
         })),
+        waraiInsertAfter: full.waraiInsertAfter,
+        waraiVehicles: full.waraiVehicles?.map((w) => ({
+          srNo: w.srNo,
+          vehicleNumber: w.vehicleNumber,
+          capacity: w.capacity,
+          hsnSacCode: w.hsnSacCode,
+          quantity: w.quantity,
+          rate: w.rate,
+          amount: w.amount,
+        })),
         currency: full.currency || 'INR',
         status: 'DRAFT',
       };
       await api.createInvoice(payload);
       await fetchInvoices(true);
-      alert('Invoice duplicated successfully as a new DRAFT!');
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
+      setFeedbackBanner({ type: 'success', text: `Invoice ${inv.invoiceNumber} duplicated as a new DRAFT.` });
     } catch (e: any) {
-      alert(e.message || 'Failed to duplicate invoice');
+      setFeedbackBanner({ type: 'error', text: e.message || 'Failed to duplicate invoice.' });
     }
   };
 
@@ -356,16 +493,19 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     setCurrentPage(1);
   };
 
-  // Summary Metrics of Currently Loaded Invoices
+  // Summary Metrics of Active (non-cancelled) Invoices on current page
   const totalBilled = useMemo(
-    () => invoices.reduce((sum, inv) => sum + (inv.grandTotal || 0), 0),
+    () => invoices.filter((inv) => inv.status !== 'CANCELLED').reduce((sum, inv) => sum + (inv.grandTotal || 0), 0),
     [invoices]
   );
   const totalOutstanding = useMemo(
-    () => invoices.reduce((sum, inv) => sum + (inv.balanceAmount || 0), 0),
+    () => invoices.filter((inv) => inv.status !== 'CANCELLED').reduce((sum, inv) => sum + (inv.balanceAmount || 0), 0),
     [invoices]
   );
-  const totalPaid = Math.max(0, totalBilled - totalOutstanding);
+  const totalPaid = useMemo(
+    () => invoices.filter((inv) => inv.status !== 'CANCELLED').reduce((sum, inv) => sum + (inv.paidAmount || 0), 0),
+    [invoices]
+  );
 
   const billFormats = [
     {
@@ -558,6 +698,34 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
           </button>
         </div>
       </div>
+
+      {feedbackBanner && (
+        <div
+          data-testid="invoices-feedback-banner"
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs font-semibold ${
+            feedbackBanner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {feedbackBanner.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span>{feedbackBanner.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedbackBanner(null)}
+            className="p-1 rounded hover:bg-black/5 shrink-0 cursor-pointer"
+            aria-label="Dismiss notification"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* ========================================================
           2. BILL FORMAT SELECTION CARDS
@@ -800,290 +968,470 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
       </div>
 
       {/* ========================================================
-          5. COMPREHENSIVE INVOICE LISTING TABLE
+          5. RESPONSIVE INVOICE REGISTER (ZERO HORIZONTAL OVERFLOW)
           ======================================================== */}
       <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200/80">
-              <tr>
-                <th className="p-3 whitespace-nowrap">Invoice/Bill No</th>
-                <th className="p-3 whitespace-nowrap">Bill Type</th>
-                <th className="p-3 whitespace-nowrap">Date</th>
-                <th className="p-3 whitespace-nowrap">Party (Bill To)</th>
-                <th className="p-3 whitespace-nowrap">Exporter</th>
-                <th className="p-3 whitespace-nowrap">Job #</th>
-                <th className="p-3 whitespace-nowrap">Containers</th>
-                <th className="p-3 text-right whitespace-nowrap">Taxable Amt</th>
-                <th className="p-3 text-right whitespace-nowrap">GST Amt</th>
-                <th className="p-3 text-right whitespace-nowrap">Total Amount</th>
-                <th className="p-3 text-right whitespace-nowrap">Paid</th>
-                <th className="p-3 text-right whitespace-nowrap">Outstanding</th>
-                <th className="p-3 text-center whitespace-nowrap">Payment</th>
-                <th className="p-3 text-center whitespace-nowrap">Status</th>
-                <th className="p-3 text-center whitespace-nowrap">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={15} className="text-center py-16 text-slate-400">
-                    <Loader2 className="w-7 h-7 animate-spin mx-auto mb-2 text-red-600" />
-                    <span className="font-medium text-xs">Loading official invoices from database...</span>
-                  </td>
-                </tr>
-              ) : invoices.length === 0 ? (
-                <tr>
-                  <td colSpan={15} className="text-center py-16 text-slate-400">
-                    <AlertCircle className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-                    <p className="font-bold text-slate-700 text-sm">No Invoices Found</p>
-                    <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
-                      No invoices matched your current search and filter criteria. You can create a new invoice or reset filters.
-                    </p>
-                    <button
-                      onClick={handleResetFilters}
-                      className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 transition-colors cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" /> Reset Filters
-                    </button>
-                  </td>
-                </tr>
-              ) : (
-                invoices.map((inv) => {
-                  const paid = inv.paidAmount || 0;
-                  const balance = inv.balanceAmount || 0;
-                  const isDownloading = downloadingId === inv.id;
-                  const partyName = inv.party?.legalName || inv.billToName || 'Direct Customer';
-                  const gstin = inv.party?.gstin || inv.billToGstin || 'URP';
-                  const exporterName = inv.exporter?.name || '—';
-                  const jobNumber = inv.job?.jobNumber || '—';
-                  const containersList = inv.containers || [];
+        {loading ? (
+          <div className="text-center py-16 text-slate-400">
+            <Loader2 className="w-7 h-7 animate-spin mx-auto mb-2 text-red-600" />
+            <span className="font-medium text-xs">Loading official invoices from database...</span>
+          </div>
+        ) : invoices.length === 0 ? (
+          <div className="text-center py-16 text-slate-400 px-4">
+            <AlertCircle className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+            <p className="font-bold text-slate-700 text-sm">No Invoices Found</p>
+            <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
+              No invoices matched your current search and filter criteria. You can create a new invoice or reset filters.
+            </p>
+            <button
+              onClick={handleResetFilters}
+              className="mt-4 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Reset Filters
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Mobile & Tablet Cards (< 1280px: 360px, 390px, 768px, 1024px) */}
+            <div className="xl:hidden divide-y divide-slate-200/80" data-testid="invoice-register-cards">
+              {invoices.map((inv) => {
+                const paid = inv.paidAmount || 0;
+                const balance = inv.balanceAmount || 0;
+                const isDownloading = downloadingId === inv.id;
+                const partyName = inv.party?.legalName || inv.billToName || 'Direct Customer';
+                const gstin = inv.party?.gstin || inv.billToGstin || 'URP';
+                const exporterName = inv.exporter?.name || '';
+                const jobNumber = inv.job?.jobNumber || '';
+                const containersList = inv.containers || [];
+                const isCancelled = inv.status === 'CANCELLED';
+                const canEdit = !isCancelled && (inv.status !== 'FINALIZED' || isAdmin);
+                const canVoid = canVoidInvoice && !isCancelled && paid <= 0;
 
-                  return (
-                    <tr key={inv.id} className="hover:bg-slate-50/80 transition-colors">
-                      {/* 1. Invoice Number */}
-                      <td className="p-3 font-medium whitespace-nowrap">
+                return (
+                  <div key={inv.id} className="p-3.5 sm:p-4 space-y-3 hover:bg-slate-50/70 transition-colors">
+                    {/* Header: Number, Type & Status */}
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
                         <button
+                          type="button"
                           onClick={() => onViewInvoice(inv.id)}
-                          className="font-mono font-bold text-red-700 hover:text-red-800 hover:underline text-left block cursor-pointer"
-                          title="Open Invoice Details"
+                          className="font-mono font-bold text-sm text-red-700 hover:underline text-left cursor-pointer"
                         >
                           {inv.invoiceNumber}
                         </button>
-                        {inv.originalInvoiceNumber && (
-                          <p className="text-[10px] text-purple-700 font-normal mt-0.5">
-                            Adj: <span className="font-mono font-bold">{inv.originalInvoiceNumber}</span>
-                          </p>
-                        )}
-                      </td>
-
-                      {/* 2. Bill Type */}
-                      <td className="p-3 whitespace-nowrap">
-                        {getFormatBadge(inv.billType)}
-                      </td>
-
-                      {/* 3. Date & Due */}
-                      <td className="p-3 whitespace-nowrap text-slate-600">
-                        <p className="font-medium text-slate-900">{new Date(inv.invoiceDate).toLocaleDateString('en-IN')}</p>
-                        {inv.dueDate && (
-                          <p className="text-[10px] text-slate-400 mt-0.5">
-                            Due: {new Date(inv.dueDate).toLocaleDateString('en-IN')}
-                          </p>
-                        )}
-                      </td>
-
-                      {/* 4. Party (Bill To) */}
-                      <td className="p-3 max-w-[190px]">
-                        <p className="font-bold text-slate-900 truncate" title={partyName}>
-                          {partyName}
-                        </p>
-                        <p className="text-[10.5px] font-mono text-slate-500 mt-0.5">
-                          {gstin}
-                        </p>
-                      </td>
-
-                      {/* 5. Exporter */}
-                      <td className="p-3 max-w-[140px] whitespace-nowrap">
-                        <span className="font-medium text-slate-700 truncate block" title={exporterName}>
-                          {exporterName}
-                        </span>
-                      </td>
-
-                      {/* 6. Job Number */}
-                      <td className="p-3 whitespace-nowrap font-mono text-slate-700">
-                        {jobNumber !== '—' ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded">
-                            <Ship className="w-2.5 h-2.5 text-slate-500" />
-                            {jobNumber}
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          {getFormatBadge(inv.billType)}
+                          <span className="text-[11px] text-slate-500 font-medium">
+                            {new Date(inv.invoiceDate).toLocaleDateString('en-IN')}
                           </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
+                          {inv.dueDate && (
+                            <span className="text-[10.5px] text-slate-400">
+                              (Due {new Date(inv.dueDate).toLocaleDateString('en-IN')})
+                            </span>
+                          )}
+                        </div>
+                      </div>
 
-                      {/* 7. Containers */}
-                      <td className="p-3 max-w-[160px]">
-                        {containersList.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {containersList.slice(0, 2).map((c, i) => (
-                              <span
-                                key={i}
-                                className="inline-flex items-center gap-0.5 font-mono text-[10px] bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded border border-slate-200"
-                                title={`${c.containerNumber} (${c.size || '20 FT'})`}
-                              >
-                                {c.containerNumber}
-                              </span>
-                            ))}
-                            {containersList.length > 2 && (
-                              <span className="text-[10px] font-bold text-slate-500 self-center">
-                                +{containersList.length - 2} more
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-
-                      {/* 8. Taxable Amount */}
-                      <td className="p-3 text-right font-medium text-slate-700 whitespace-nowrap">
-                        {formatCurrencyWithSymbol(inv.taxableAmount || 0, inv.currency)}
-                      </td>
-
-                      {/* 9. GST Amount */}
-                      <td className="p-3 text-right font-medium text-slate-700 whitespace-nowrap">
-                        {formatCurrencyWithSymbol(inv.totalGst || 0, inv.currency)}
-                      </td>
-
-                      {/* 10. Total Invoice Amount */}
-                      <td className="p-3 text-right font-black text-slate-900 whitespace-nowrap">
-                        {formatCurrencyWithSymbol(inv.grandTotal, inv.currency)}
-                      </td>
-
-                      {/* 11. Paid Amount */}
-                      <td className="p-3 text-right font-bold text-emerald-600 whitespace-nowrap">
-                        {formatCurrencyWithSymbol(paid, inv.currency)}
-                      </td>
-
-                      {/* 12. Outstanding Balance */}
-                      <td className="p-3 text-right font-black whitespace-nowrap">
-                        <span className={balance > 0.01 ? 'text-rose-600' : 'text-slate-400'}>
-                          {formatCurrencyWithSymbol(balance, inv.currency)}
-                        </span>
-                      </td>
-
-                      {/* 13. Payment Status */}
-                      <td className="p-3 text-center whitespace-nowrap">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                         {getPaymentStatusBadge(inv)}
-                      </td>
-
-                      {/* 14. Document Status */}
-                      <td className="p-3 text-center whitespace-nowrap">
                         <Badge
                           variant={
                             inv.status === 'FINALIZED'
                               ? 'blue'
                               : inv.status === 'DRAFT'
                               ? 'slate'
-                              : inv.status === 'CANCELLED'
+                              : isCancelled
                               ? 'red'
                               : 'slate'
                           }
                         >
                           {inv.status}
                         </Badge>
-                      </td>
+                      </div>
+                    </div>
 
-                      {/* 15. Actions */}
-                      <td className="p-3 whitespace-nowrap">
-                        <div className="flex items-center justify-center gap-1">
-                          {/* View */}
+                    {/* Customer, GSTIN & Shipment Context */}
+                    <div className="bg-slate-50/90 rounded-lg p-2.5 border border-slate-200/70 space-y-1 text-xs">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                        <span className="font-bold text-slate-900 break-words">{partyName}</span>
+                        <span className="font-mono text-[10.5px] text-slate-600">{gstin}</span>
+                      </div>
+                      {(exporterName || jobNumber || containersList.length > 0) && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10.5px] text-slate-600">
+                          {exporterName && (
+                            <span className="truncate max-w-full">
+                              <strong>Exp:</strong> {exporterName}
+                            </span>
+                          )}
+                          {jobNumber && (
+                            <span className="inline-flex items-center gap-1 font-mono font-semibold bg-white border border-slate-200 px-1.5 py-0.5 rounded">
+                              <Ship className="w-2.5 h-2.5 text-slate-500" />
+                              {jobNumber}
+                            </span>
+                          )}
+                          {containersList.slice(0, 2).map((c, idx) => (
+                            <span
+                              key={idx}
+                              className="font-mono bg-white border border-slate-200 px-1.5 py-0.5 rounded text-slate-700"
+                            >
+                              {c.containerNumber}
+                            </span>
+                          ))}
+                          {containersList.length > 2 && (
+                            <span className="font-bold text-slate-500">+{containersList.length - 2} more</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Financial Summary Tiles (No Clipped Amounts) */}
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+                      <div className="bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200/70">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Taxable</span>
+                        <span className="font-semibold text-slate-800">{formatCurrencyWithSymbol(inv.taxableAmount || 0, inv.currency)}</span>
+                      </div>
+                      <div className="bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200/70">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block">GST</span>
+                        <span className="font-semibold text-slate-800">{formatCurrencyWithSymbol(inv.totalGst || 0, inv.currency)}</span>
+                      </div>
+                      <div className="bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-200/70">
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Total</span>
+                        <span className="font-black text-slate-900">{formatCurrencyWithSymbol(inv.grandTotal, inv.currency)}</span>
+                      </div>
+                      <div className="bg-emerald-50/60 px-2.5 py-1.5 rounded-lg border border-emerald-200/70">
+                        <span className="text-[10px] text-emerald-700 font-bold uppercase block">Paid</span>
+                        <span className="font-bold text-emerald-700">{formatCurrencyWithSymbol(paid, inv.currency)}</span>
+                      </div>
+                      <div className="col-span-2 sm:col-span-1 bg-rose-50/50 px-2.5 py-1.5 rounded-lg border border-rose-200/70">
+                        <span className="text-[10px] text-rose-700 font-bold uppercase block">Outstanding</span>
+                        <span className={`font-black ${balance > 0.01 ? 'text-rose-600' : 'text-slate-400'}`}>
+                          {formatCurrencyWithSymbol(balance, inv.currency)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Accessible Wrapped Actions */}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onViewInvoice(inv.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onPrintInvoice(inv)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" /> Print
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadPdf(inv)}
+                        disabled={isDownloading}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {isDownloading ? <Loader2 className="w-3.5 h-3.5 animate-spin text-red-600" /> : <Download className="w-3.5 h-3.5" />} PDF
+                      </button>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(inv)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Edit className="w-3.5 h-3.5" /> Edit
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEmail(inv)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                      >
+                        <Mail className="w-3.5 h-3.5" /> Email
+                      </button>
+                      {canFinalizeOrCreate && (
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicateInvoice(inv)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" /> Copy
+                        </button>
+                      )}
+                      {canVoidInvoice && !isCancelled && (
+                        <button
+                          type="button"
+                          onClick={() => openCancelModal(inv)}
+                          disabled={!canVoid}
+                          title={canVoid ? 'Void / Cancel Invoice' : 'Cannot void invoice with recorded payments'}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <XCircle className="w-3.5 h-3.5" /> Void
+                        </button>
+                      )}
+                      {isAdmin && isCancelled && (
+                        <button
+                          type="button"
+                          onClick={() => openRestoreModal(inv)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Restore
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => openDeleteModal(inv)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Compact Structured Table (>= 1280px, fits cleanly within viewport width) */}
+            <div className="hidden xl:block overflow-x-auto" data-testid="invoice-register-table-wrap">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200/80">
+                  <tr>
+                    <th className="py-3 px-3">Invoice / Bill No &amp; Format</th>
+                    <th className="py-3 px-2.5 whitespace-nowrap">Date</th>
+                    <th className="py-3 px-2.5">Party (Bill To), Exporter &amp; Job</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">Taxable &amp; GST</th>
+                    <th className="py-3 px-2.5 text-right whitespace-nowrap">Total / Paid / Bal</th>
+                    <th className="py-3 px-2.5 text-center whitespace-nowrap">Status</th>
+                    <th className="py-3 px-3 text-center whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {invoices.map((inv) => {
+                    const paid = inv.paidAmount || 0;
+                    const balance = inv.balanceAmount || 0;
+                    const isDownloading = downloadingId === inv.id;
+                    const partyName = inv.party?.legalName || inv.billToName || 'Direct Customer';
+                    const gstin = inv.party?.gstin || inv.billToGstin || 'URP';
+                    const exporterName = inv.exporter?.name || '';
+                    const jobNumber = inv.job?.jobNumber || '';
+                    const containersList = inv.containers || [];
+                    const isCancelled = inv.status === 'CANCELLED';
+                    const canEdit = !isCancelled && (inv.status !== 'FINALIZED' || isAdmin);
+                    const canVoid = canVoidInvoice && !isCancelled && paid <= 0;
+
+                    return (
+                      <tr key={inv.id} className={`hover:bg-slate-50/80 transition-colors ${isCancelled ? 'bg-slate-50/40' : ''}`}>
+                        {/* 1. Invoice Number + Format */}
+                        <td className="py-3 px-3 align-top">
                           <button
                             onClick={() => onViewInvoice(inv.id)}
-                            title="View Exact Saved Invoice"
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-colors cursor-pointer"
+                            className="font-mono font-bold text-red-700 hover:text-red-800 hover:underline text-left block cursor-pointer"
+                            title="Open Invoice Details"
                           >
-                            <Eye className="w-3.5 h-3.5" />
+                            {inv.invoiceNumber}
                           </button>
-
-                          {/* Print */}
-                          <button
-                            onClick={() => onPrintInvoice(inv)}
-                            title="Print Official A4 Invoice"
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-colors cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Download PDF */}
-                          <button
-                            onClick={() => handleDownloadPdf(inv)}
-                            disabled={isDownloading}
-                            title="Download Official PDF"
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-colors cursor-pointer disabled:opacity-50"
-                          >
-                            {isDownloading ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin text-red-600" />
-                            ) : (
-                              <Download className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-
-                          {/* Edit */}
-                          <button
-                            onClick={() => handleOpenEdit(inv)}
-                            title="Edit Invoice Details"
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600 transition-colors cursor-pointer"
-                          >
-                            <Edit className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Email PDF */}
-                          <button
-                            onClick={() => handleOpenEmail(inv)}
-                            title="Email Invoice PDF"
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-colors cursor-pointer"
-                          >
-                            <Mail className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Duplicate */}
-                          <button
-                            onClick={() => handleDuplicateInvoice(inv)}
-                            title="Duplicate as new Draft"
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-purple-600 transition-colors cursor-pointer"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Cancel Invoice */}
-                          {inv.status !== 'CANCELLED' && (
-                            <button
-                              onClick={() => handleCancelInvoice(inv.id, inv.invoiceNumber)}
-                              title="Cancel / Void Invoice"
-                              className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
-                            >
-                              <XCircle className="w-3.5 h-3.5" />
-                            </button>
+                          <div className="mt-1">{getFormatBadge(inv.billType)}</div>
+                          {inv.originalInvoiceNumber && (
+                            <p className="text-[10px] text-purple-700 font-normal mt-0.5">
+                              Adj: <span className="font-mono font-bold">{inv.originalInvoiceNumber}</span>
+                            </p>
                           )}
+                        </td>
 
-                          {/* Delete Invoice */}
-                          <button
-                            onClick={() => handleDeleteInvoice(inv.id, inv.invoiceNumber)}
-                            title="Delete Invoice"
-                            className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                        {/* 2. Date & Due */}
+                        <td className="py-3 px-2.5 align-top whitespace-nowrap text-slate-600">
+                          <p className="font-semibold text-slate-900">{new Date(inv.invoiceDate).toLocaleDateString('en-IN')}</p>
+                          {inv.dueDate && (
+                            <p className="text-[10px] text-slate-400 mt-0.5">
+                              Due: {new Date(inv.dueDate).toLocaleDateString('en-IN')}
+                            </p>
+                          )}
+                        </td>
+
+                        {/* 3. Party, GSTIN, Exporter, Job & Containers */}
+                        <td className="py-3 px-2.5 align-top max-w-[260px]">
+                          <p className="font-bold text-slate-900 truncate" title={partyName}>
+                            {partyName}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[10.5px]">
+                            <span className="font-mono text-slate-500">{gstin}</span>
+                            {jobNumber && (
+                              <span className="inline-flex items-center gap-0.5 font-mono font-semibold bg-slate-100 text-slate-700 px-1.5 py-0.2 rounded">
+                                <Ship className="w-2.5 h-2.5 text-slate-500" />
+                                {jobNumber}
+                              </span>
+                            )}
+                          </div>
+                          {exporterName && (
+                            <p className="text-[10.5px] text-slate-600 truncate mt-0.5" title={exporterName}>
+                              Exp: {exporterName}
+                            </p>
+                          )}
+                          {containersList.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {containersList.slice(0, 2).map((c, i) => (
+                                <span
+                                  key={i}
+                                  className="font-mono text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200"
+                                >
+                                  {c.containerNumber}
+                                </span>
+                              ))}
+                              {containersList.length > 2 && (
+                                <span className="text-[10px] font-bold text-slate-500 self-center">
+                                  +{containersList.length - 2} more
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </td>
+
+                        {/* 4. Taxable & GST */}
+                        <td className="py-3 px-2.5 align-top text-right whitespace-nowrap">
+                          <p className="font-semibold text-slate-800">
+                            {formatCurrencyWithSymbol(inv.taxableAmount || 0, inv.currency)}
+                          </p>
+                          <p className="text-[10.5px] text-slate-500 mt-0.5">
+                            GST: {formatCurrencyWithSymbol(inv.totalGst || 0, inv.currency)}
+                          </p>
+                        </td>
+
+                        {/* 5. Total / Paid / Outstanding */}
+                        <td className="py-3 px-2.5 align-top text-right whitespace-nowrap">
+                          <p className="font-black text-slate-900">
+                            {formatCurrencyWithSymbol(inv.grandTotal, inv.currency)}
+                          </p>
+                          <p className="text-[10.5px] font-semibold text-emerald-600 mt-0.5">
+                            Paid: {formatCurrencyWithSymbol(paid, inv.currency)}
+                          </p>
+                          <p className={`text-[10.5px] font-bold ${balance > 0.01 ? 'text-rose-600' : 'text-slate-400'}`}>
+                            Bal: {formatCurrencyWithSymbol(balance, inv.currency)}
+                          </p>
+                        </td>
+
+                        {/* 6. Document & Payment Status */}
+                        <td className="py-3 px-2.5 align-top text-center whitespace-nowrap space-y-1">
+                          <div>
+                            <Badge
+                              variant={
+                                inv.status === 'FINALIZED'
+                                  ? 'blue'
+                                  : inv.status === 'DRAFT'
+                                  ? 'slate'
+                                  : isCancelled
+                                  ? 'red'
+                                  : 'slate'
+                              }
+                            >
+                              {inv.status}
+                            </Badge>
+                          </div>
+                          <div>{getPaymentStatusBadge(inv)}</div>
+                        </td>
+
+                        {/* 7. Actions (Compact 2-row grid — never clipped) */}
+                        <td className="py-3 px-3 align-top">
+                          <div className="flex flex-wrap items-center justify-center gap-1 max-w-[144px] mx-auto">
+                            <button
+                              onClick={() => onViewInvoice(inv.id)}
+                              title="View Exact Saved Invoice"
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => onPrintInvoice(inv)}
+                              title="Print Official A4 Invoice"
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-colors cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDownloadPdf(inv)}
+                              disabled={isDownloading}
+                              title="Download Official PDF"
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {isDownloading ? <Loader2 className="w-3.5 h-3.5 animate-spin text-red-600" /> : <Download className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              onClick={() => handleOpenEmail(inv)}
+                              title="Email Invoice PDF"
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-colors cursor-pointer"
+                            >
+                              <Mail className="w-3.5 h-3.5" />
+                            </button>
+                            {canEdit ? (
+                              <button
+                                onClick={() => handleOpenEdit(inv)}
+                                title="Edit Invoice Details"
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-blue-600 transition-colors cursor-pointer"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled
+                                title={isCancelled ? 'Voided invoices cannot be edited' : 'Finalized invoices require Admin role to edit'}
+                                className="p-1.5 rounded-lg text-slate-300 cursor-not-allowed"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canFinalizeOrCreate && (
+                              <button
+                                onClick={() => handleDuplicateInvoice(inv)}
+                                title="Duplicate as new Draft"
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-purple-600 transition-colors cursor-pointer"
+                              >
+                                <Copy className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canVoidInvoice && !isCancelled && (
+                              <button
+                                onClick={() => openCancelModal(inv)}
+                                disabled={!canVoid}
+                                title={canVoid ? 'Cancel / Void Invoice' : 'Cannot void invoice with recorded payments'}
+                                data-testid={`void-invoice-btn-${inv.id}`}
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {isAdmin && isCancelled && (
+                              <button
+                                onClick={() => openRestoreModal(inv)}
+                                title="Restore Voided Invoice (Admin)"
+                                data-testid={`restore-invoice-btn-${inv.id}`}
+                                className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <button
+                                onClick={() => openDeleteModal(inv)}
+                                title="Delete Invoice (Admin Only)"
+                                data-testid={`delete-invoice-btn-${inv.id}`}
+                                className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
 
         {/* Server-Side Pagination Footer */}
         <div className="flex flex-col sm:flex-row items-center justify-between px-4 py-3 bg-slate-50/80 border-t border-slate-200 text-xs gap-3">
@@ -1133,6 +1481,166 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
           </div>
         </div>
       </div>
+
+      {/* VOID / CANCEL INVOICE CONFIRMATION MODAL */}
+      {voidTarget && (
+        <Modal
+          isOpen={Boolean(voidTarget)}
+          onClose={() => !voidSubmitting && setVoidTarget(null)}
+          title={`Void / Cancel Invoice ${voidTarget.invoiceNumber}`}
+          subtitle="This sets outstanding balance to ₹0, marks the invoice CANCELLED, and logs the reason in audit history."
+          maxWidth="md"
+        >
+          <form onSubmit={submitCancelInvoice} className="space-y-4 text-xs">
+            {voidError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{voidError}</span>
+              </div>
+            )}
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Party:</span>
+                <span className="font-bold text-slate-900">{voidTarget.party?.legalName || voidTarget.billToName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Grand Total:</span>
+                <span className="font-bold text-slate-900">{formatCurrencyWithSymbol(voidTarget.grandTotal, voidTarget.currency)}</span>
+              </div>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Mandatory Cancellation Reason <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                placeholder="e.g. Duplicate billing entry, customer revised shipment details..."
+                data-testid="void-reason-input"
+                className="w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={voidSubmitting}
+                onClick={() => setVoidTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
+              >
+                Keep Invoice
+              </button>
+              <button
+                type="submit"
+                disabled={voidSubmitting || voidReason.trim().length < 3}
+                data-testid="confirm-void-invoice-btn"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {voidSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <XCircle className="w-3.5 h-3.5" />}
+                <span>Confirm Void Invoice</span>
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* ADMIN RESTORE VOIDED INVOICE MODAL */}
+      {restoreTarget && (
+        <Modal
+          isOpen={Boolean(restoreTarget)}
+          onClose={() => !restoreSubmitting && setRestoreTarget(null)}
+          title={`Restore Voided Invoice ${restoreTarget.invoiceNumber}`}
+          subtitle="Admin authorization required to reinstate this voided invoice and restore its balance."
+          maxWidth="md"
+        >
+          <form onSubmit={submitRestoreInvoice} className="space-y-4 text-xs">
+            {restoreError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{restoreError}</span>
+              </div>
+            )}
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Mandatory Admin Restoration Reason <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={restoreReason}
+                onChange={(e) => setRestoreReason(e.target.value)}
+                placeholder="e.g. Voided in error; approved by Admin..."
+                data-testid="restore-reason-input"
+                className="w-full rounded-lg border border-slate-300 p-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={restoreSubmitting}
+                onClick={() => setRestoreTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={restoreSubmitting || restoreReason.trim().length < 3}
+                data-testid="confirm-restore-invoice-btn"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {restoreSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                <span>Restore Invoice</span>
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* ADMIN DELETE INVOICE MODAL */}
+      {deleteTarget && (
+        <Modal
+          isOpen={Boolean(deleteTarget)}
+          onClose={() => !deleteSubmitting && setDeleteTarget(null)}
+          title={`Delete Invoice ${deleteTarget.invoiceNumber}`}
+          subtitle="Permanent deletion is only allowed when no payments are recorded."
+          maxWidth="md"
+        >
+          <div className="space-y-4 text-xs">
+            {deleteError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+            <p className="text-slate-700">
+              Are you sure you want to permanently delete invoice <strong className="font-mono">{deleteTarget.invoiceNumber}</strong> for{' '}
+              <strong>{deleteTarget.party?.legalName || deleteTarget.billToName}</strong>? For issued bills, prefer <strong>Void / Cancel</strong> so the audit trail stays intact.
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={deleteSubmitting}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteSubmitting}
+                onClick={submitDeleteInvoice}
+                data-testid="confirm-delete-invoice-btn"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {deleteSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>Delete Permanently</span>
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* ========================================================
           6. EDIT INVOICE MODAL

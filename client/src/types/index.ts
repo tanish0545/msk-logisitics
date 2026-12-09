@@ -330,12 +330,16 @@ export interface Party {
   isGstVerified: boolean;
   gstVerifiedAt?: string;
   hasManualOverride: boolean;
+  isActive?: boolean;
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   invoicesCount?: number;
   partyCharges?: PartyCharge[];
   jobsCount?: number;
   containersCount?: number;
+  paymentsCount?: number;
+  cartingRecordsCount?: number;
   totalBilled?: number;
   outstanding?: number;
   contacts?: PartyContact[];
@@ -800,7 +804,9 @@ export interface ElectronAPI {
   isDesktop: boolean;
   platform: string;
   version: string;
+  apiBaseUrl?: string;
   getVersion: () => Promise<string>;
+  getRuntimeInfo?: () => Promise<{ version: string; apiBaseUrl: string; cloudMode: boolean; cloudOrigin?: string | null; serverPort?: number; databaseConfigured?: boolean }>;
   getUpdaterState?: () => Promise<UpdaterStatusPayload>;
   checkForUpdates: () => Promise<CheckUpdateResult>;
   downloadUpdate: () => Promise<{ success: boolean; error?: string }>;

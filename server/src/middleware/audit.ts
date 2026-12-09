@@ -12,7 +12,7 @@ export async function logAudit({
   userId,
   userName,
 }: {
-  action: 'CREATE' | 'UPDATE' | 'DELETE' | 'OVERRIDE' | 'FINALIZE' | 'SEND_WHATSAPP' | 'SEND_EMAIL' | 'PAYMENT_RECORDED' | 'CANCEL';
+  action: 'CREATE' | 'UPDATE' | 'DELETE' | 'OVERRIDE' | 'FINALIZE' | 'SEND_WHATSAPP' | 'SEND_EMAIL' | 'PAYMENT_RECORDED' | 'CANCEL' | 'ARCHIVE' | 'RESTORE';
   entityType: 'PARTY' | 'INVOICE' | 'CONTAINER' | 'JOB' | 'CHARGE' | 'PAYMENT' | 'SETTINGS' | 'EXPORTER' | 'DATA_ENTRY_RECORD' | 'CARTING_RECORD';
   entityId: string;
   details: string;

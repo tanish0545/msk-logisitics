@@ -3,8 +3,8 @@
 This project distributes its Windows desktop application (`MSK Logistics ERP Setup.exe`) and automatic updates over **GitHub Releases (HTTPS)** using `electron-builder` and `electron-updater`.
 
 - **Configured Provider:** `github`
-- **Owner / Repository:** `manasmhatre-2005/msk-logisitics`
-- **Official HTTPS Release URL:** `https://github.com/manasmhatre-2005/msk-logisitics/releases`
+- **Owner / Repository:** `tanish0545/msk-logisitics`
+- **Official HTTPS Release URL:** `https://github.com/tanish0545/msk-logisitics/releases`
 - **Artifacts:** `MSK-Logistics-ERP-Setup.exe`, `MSK-Logistics-ERP-Setup.exe.blockmap`, `latest.yml`
 
 ---

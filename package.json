@@ -47,13 +47,12 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "manasmhatre-2005",
+        "owner": "tanish0545",
         "repo": "msk-logisitics",
         "releaseType": "release"
       }
     ],
     "files": [
-      ".env",
       "electron/**/*",
       "client/dist/**/*",
       "server/dist/**/*",
@@ -63,10 +62,6 @@
       "package.json"
     ],
     "extraResources": [
-      {
-        "from": ".env",
-        "to": ".env"
-      },
       {
         "from": "node_modules/.prisma",
         "to": "node_modules/.prisma",

@@ -11,6 +11,7 @@ export declare class InvoiceController {
     static update(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
     static finalize(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static cancel(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static restore(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static delete(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static getPdf(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static sendEmail(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;

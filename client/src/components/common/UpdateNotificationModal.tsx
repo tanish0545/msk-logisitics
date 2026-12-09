@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Sparkles,
   Download,
@@ -21,11 +21,13 @@ export const UpdateNotificationModal: React.FC = () => {
   const [status, setStatus] = useState<UpdaterStatus>('idle');
   const [currentVersion, setCurrentVersion] = useState<string>('1.0.2');
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
-  const [releaseChannel, setReleaseChannel] = useState<string>('https://github.com/manasmhatre-2005/msk-logisitics/releases');
+  const [releaseChannel, setReleaseChannel] = useState<string>('https://github.com/tanish0545/msk-logisitics/releases');
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const statusRef = useRef<UpdaterStatus>('idle');
+  statusRef.current = status;
 
   useEffect(() => {
     if (!isDesktop || !window.electronAPI) return;
@@ -41,16 +43,20 @@ export const UpdateNotificationModal: React.FC = () => {
       if (state.latestVersion !== undefined) setLatestVersion(state.latestVersion || null);
       if (state.releaseChannel) setReleaseChannel(state.releaseChannel);
       if (state.info) setUpdateInfo(state.info);
-      if (state.progress) setProgress(state.progress);
+      if (state.progress) setDownloadProgressIfPresent(state.progress);
       if (state.error) setErrorMessage(state.error);
       if (state.status && state.status !== 'idle') setStatus(state.status);
     }).catch(() => {});
+
+    function setDownloadProgressIfPresent(p: DownloadProgress) {
+      setProgress(p);
+    }
 
     // Global event listener to open modal from Header, Sidebar, or Settings
     const handleOpenModal = () => {
       setIsOpen(true);
       setErrorMessage(null);
-      if (status === 'idle') {
+      if (statusRef.current === 'idle') {
         handleCheckForUpdates();
       }
     };
@@ -89,6 +95,7 @@ export const UpdateNotificationModal: React.FC = () => {
         }
       } else if (payload.status === 'error') {
         setIsDownloading(false);
+        setLatestVersion(null);
         setErrorMessage(payload.error || 'Failed to check or apply update.');
       }
     });
@@ -103,7 +110,7 @@ export const UpdateNotificationModal: React.FC = () => {
       unsubscribeStatus();
       unsubscribeProgress();
     };
-  }, [isDesktop, status]);
+  }, [isDesktop]);
 
   if (!isDesktop || !isOpen) {
     return null;
@@ -236,7 +243,7 @@ export const UpdateNotificationModal: React.FC = () => {
                 <p className="text-slate-500 text-[10px] truncate max-w-[120px]" title={releaseChannel}>GitHub HTTPS</p>
               </div>
               <span className="font-mono font-bold text-xs px-2 py-0.5 bg-white border border-slate-200 rounded-md text-slate-800">
-                {latestVersion ? `v${latestVersion}` : `v${currentVersion}`}
+                {latestVersion ? `v${latestVersion}` : '—'}
               </span>
             </div>
           </div>

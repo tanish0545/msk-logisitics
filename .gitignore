@@ -41,6 +41,7 @@ build/
 # Local Databases, Backups & Generated Customer Documents
 backups/
 *.sql
+!server/prisma/migrations/**/*.sql
 *.dump
 *.bak
 *.db
@@ -79,6 +80,7 @@ test_output*/
 
 # Electron Desktop Installers & Source Archives (distributed via Releases, not Git objects)
 dist-electron/
+dist-electron-test*/
 MSK_ERP_SOURCE.zip
 
 # Generated Dev / Test Output Logs

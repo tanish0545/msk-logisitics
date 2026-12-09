@@ -23,7 +23,7 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, API_BASE } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { CartingRecord, CartingReferenceData } from '../../types/index';
 
@@ -329,7 +329,7 @@ export const CartingDetailsSection: React.FC<CartingDetailsSectionProps> = ({
     if (filterStartDate) params.append('dateFrom', filterStartDate);
     if (filterEndDate) params.append('dateTo', filterEndDate);
 
-    fetch(`/api/carting-details/export/csv?${params.toString()}`, {
+    fetch(`${API_BASE}/carting-details/export/csv?${params.toString()}`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((res) => {

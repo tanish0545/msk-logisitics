@@ -14,7 +14,7 @@ This document records verified environmental constraints, identity notes, unconf
 ## 2. Public Download Channel, Large-File Warning & Clean Physical PC Check (`NOT TESTED`)
 - **Installer Size:** `MSK Logistics ERP Setup.exe` is `183,975,977` bytes (~`175.45 MB`).
 - **Google Drive Notice:** Hosting files over Google Drive's automated scan limit causes Google Drive to display *"Unable to scan the file for viruses."*
-- **GitHub Releases Status:** `https://api.github.com/repos/manasmhatre-2005/msk-logisitics/releases` currently returns `0` published releases (`assets: []`). Until `MSK-Logistics-ERP-Setup.exe`, `MSK-Logistics-ERP-Setup.exe.blockmap`, and `latest.yml` are published as GitHub Release `v1.0.2`, direct release downloads and remote auto-updates cannot pull from GitHub publicly.
+- **GitHub Releases Status:** `https://api.github.com/repos/tanish0545/msk-logisitics/releases` currently returns `0` published releases (`assets: []`). Until `MSK-Logistics-ERP-Setup.exe`, `MSK-Logistics-ERP-Setup.exe.blockmap`, and `latest.yml` are published as GitHub Release `v1.0.2`, direct release downloads and remote auto-updates cannot pull from GitHub publicly.
 - **Physical 2nd Clean PC:** Only local clean-profile EXE testing (`--user-data-dir`) was performed; testing on a separate physical Windows machine remains `NOT TESTED`.
 
 ---

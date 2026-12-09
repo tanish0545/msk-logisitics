@@ -30,7 +30,7 @@ function resolveAppPackageMetadata() {
                         version: parsed.version,
                         publish: {
                             provider: pub?.provider || 'github',
-                            owner: pub?.owner || 'manasmhatre-2005',
+                            owner: pub?.owner || 'tanish0545',
                             repo: pub?.repo || 'msk-logisitics',
                         },
                     };
@@ -41,7 +41,7 @@ function resolveAppPackageMetadata() {
     }
     return {
         version: '1.0.2',
-        publish: { provider: 'github', owner: 'manasmhatre-2005', repo: 'msk-logisitics' },
+        publish: { provider: 'github', owner: 'tanish0545', repo: 'msk-logisitics' },
     };
 }
 const APP_META = resolveAppPackageMetadata();
@@ -77,8 +77,11 @@ app.use(cors({
             `http://localhost:${config.port}`,
             `http://127.0.0.1:${config.port}`,
         ];
+        // Allow loopback desktop renderer origins (Electron serves packaged UI on 127.0.0.1 / localhost dynamic port)
+        const isLoopbackOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
         if (config.allowedOrigins.includes(origin) ||
             activeLocalOrigins.includes(origin) ||
+            isLoopbackOrigin ||
             origin.endsWith('.vercel.app') ||
             (!config.isProduction && (origin.includes('localhost') || origin.includes('127.0.0.1')))) {
             callback(null, true);
@@ -152,6 +155,19 @@ const healthHandler = async (_req, res) => {
         });
     }
     const dbCheck = await verifyDatabaseConnection({ timeoutMs: 4000, maxCacheAgeMs: 15000 });
+    const rawDb = process.env.DATABASE_URL || '';
+    const databaseMode = rawDb.startsWith('file:') ? 'SQLITE_LOCAL' : 'CLOUD_POSTGRESQL';
+    let maskedHost = 'cloud-postgres';
+    try {
+        if (!rawDb.startsWith('file:')) {
+            const h = new URL(rawDb).hostname;
+            maskedHost = h.length > 16 ? `${h.slice(0, 8)}...${h.slice(-10)}` : h;
+        }
+        else {
+            maskedHost = 'local-sqlite';
+        }
+    }
+    catch { }
     return res.json({
         status: dbCheck.ok ? 'ONLINE' : 'DEGRADED',
         app: 'MSK Logistic Solution ERP',
@@ -163,6 +179,8 @@ const healthHandler = async (_req, res) => {
         gstMode: config.gst.isMock ? 'MOCK_SANDBOX' : 'LIVE_GSP',
         whatsappMode: config.whatsapp.isMock ? 'MOCK_SANDBOX' : 'LIVE_META_CLOUD_API',
         database: dbCheck.ok ? 'CONNECTED' : 'DISCONNECTED',
+        databaseMode,
+        databaseHost: maskedHost,
         databaseConfigured: true,
         databaseHealthy: dbCheck.ok,
         environment: config.environment,

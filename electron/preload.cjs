@@ -1,15 +1,22 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-const versionArg = process.argv.find((arg) => arg.startsWith('--app-version='));
-const appVersion = versionArg ? versionArg.slice('--app-version='.length) : '';
+const getArgValue = (prefix) => {
+  const found = process.argv.find((arg) => arg.startsWith(prefix));
+  return found ? found.slice(prefix.length) : '';
+};
+
+const appVersion = getArgValue('--app-version=');
+const apiBaseUrl = getArgValue('--api-base=');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isDesktop: true,
   platform: process.platform,
   version: appVersion,
+  apiBaseUrl: apiBaseUrl || '/api',
 
-  // Version & Updater methods
+  // Runtime & Version / Updater methods
   getVersion: () => ipcRenderer.invoke('updater:get-version'),
+  getRuntimeInfo: () => ipcRenderer.invoke('app:get-runtime-info'),
   getUpdaterState: () => ipcRenderer.invoke('updater:get-state'),
   checkForUpdates: () => ipcRenderer.invoke('updater:check-for-updates'),
   downloadUpdate: () => ipcRenderer.invoke('updater:download-update'),

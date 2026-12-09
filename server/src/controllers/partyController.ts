@@ -9,7 +9,15 @@ export class PartyController {
   static async getAll(req: AuthRequest, res: Response) {
     try {
       const search = (req.query.search as string || '').trim();
+      const statusParam = String(req.query.status || '').trim().toUpperCase();
+      const includeArchived = req.query.includeArchived === 'true' || statusParam === 'ALL';
       const where: any = {};
+
+      if (statusParam === 'ARCHIVED') {
+        where.isActive = false;
+      } else if (!includeArchived) {
+        where.isActive = true;
+      }
 
       if (search) {
         where.OR = [
@@ -31,9 +39,10 @@ export class PartyController {
         ...(skip !== undefined ? { skip } : {}),
         include: {
           _count: {
-            select: { invoices: true, jobs: true, containers: true },
+            select: { invoices: true, jobs: true, containers: true, payments: true, cartingRecords: true },
           },
           invoices: {
+            where: { status: { not: 'CANCELLED' } },
             select: { balanceAmount: true, grandTotal: true },
           },
         },
@@ -58,6 +67,8 @@ export class PartyController {
           invoicesCount: p._count.invoices,
           jobsCount: p._count.jobs,
           containersCount: p._count.containers,
+          paymentsCount: p._count.payments,
+          cartingRecordsCount: p._count.cartingRecords,
           partyCharges: Array.isArray(parsedRates) ? parsedRates : [],
         };
       });
@@ -275,28 +286,145 @@ export class PartyController {
     }
   }
 
-  static async delete(req: AuthRequest, res: Response) {
+  static async archive(req: AuthRequest, res: Response) {
     try {
       const { id } = req.params;
-      const invoiceCount = await prisma.invoice.count({ where: { partyId: id } });
-      if (invoiceCount > 0) {
-        return res.status(400).json({
-          error: `Cannot delete party with ${invoiceCount} existing invoices. Deactivate or archive instead.`,
-        });
+      const reason = String(req.body?.reason || '').trim() || 'Archived by authorized user';
+      const party = await prisma.party.findUnique({ where: { id } });
+      if (!party) {
+        return res.status(404).json({ error: 'Company / party record not found.' });
+      }
+      if (!party.isActive) {
+        return res.status(400).json({ error: `${party.legalName} is already archived.` });
       }
 
-      const deleted = await prisma.party.delete({ where: { id } });
+      const updated = await prisma.party.update({
+        where: { id },
+        data: {
+          isActive: false,
+          archivedAt: new Date(),
+        },
+      });
+
       await logAudit({
-        action: 'DELETE',
+        action: 'ARCHIVE',
         entityType: 'PARTY',
         entityId: id,
-        details: `Deleted party ${deleted.legalName}`,
+        details: `Archived party ${party.legalName} (${party.gstin}). Reason: ${reason}`,
+        oldValues: { isActive: party.isActive, archivedAt: party.archivedAt },
+        newValues: { isActive: updated.isActive, archivedAt: updated.archivedAt, reason },
         req,
       });
 
       invalidateDashboardCache();
-      return res.json({ message: 'Party deleted successfully' });
+      return res.json({
+        success: true,
+        message: `${updated.legalName} archived successfully. Historical invoices and audit records remain intact.`,
+        party: updated,
+      });
     } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  static async restore(req: AuthRequest, res: Response) {
+    try {
+      const { id } = req.params;
+      const party = await prisma.party.findUnique({ where: { id } });
+      if (!party) {
+        return res.status(404).json({ error: 'Company / party record not found.' });
+      }
+      if (party.isActive) {
+        return res.status(400).json({ error: `${party.legalName} is already active.` });
+      }
+
+      const updated = await prisma.party.update({
+        where: { id },
+        data: {
+          isActive: true,
+          archivedAt: null,
+        },
+      });
+
+      await logAudit({
+        action: 'RESTORE',
+        entityType: 'PARTY',
+        entityId: id,
+        details: `Restored archived party ${party.legalName} (${party.gstin}) to active master list.`,
+        oldValues: { isActive: party.isActive, archivedAt: party.archivedAt },
+        newValues: { isActive: updated.isActive, archivedAt: null },
+        req,
+      });
+
+      invalidateDashboardCache();
+      return res.json({
+        success: true,
+        message: `${updated.legalName} restored to active Party Master.`,
+        party: updated,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
+    }
+  }
+
+  static async delete(req: AuthRequest, res: Response) {
+    try {
+      const { id } = req.params;
+      const party = await prisma.party.findUnique({ where: { id } });
+      if (!party) {
+        return res.status(404).json({ error: 'Company / party record not found.' });
+      }
+
+      const [invoices, jobs, containers, payments, cartingRecords] = await Promise.all([
+        prisma.invoice.count({ where: { partyId: id } }),
+        prisma.job.count({ where: { partyId: id } }),
+        prisma.container.count({ where: { partyId: id } }),
+        prisma.payment.count({ where: { partyId: id } }),
+        prisma.cartingRecord.count({ where: { partyId: id } }),
+      ]);
+
+      const blockingParts: string[] = [];
+      if (invoices > 0) blockingParts.push(`${invoices} invoice(s)`);
+      if (payments > 0) blockingParts.push(`${payments} payment(s)`);
+      if (jobs > 0) blockingParts.push(`${jobs} job(s)`);
+      if (containers > 0) blockingParts.push(`${containers} container(s)`);
+
+      if (blockingParts.length > 0) {
+        return res.status(409).json({
+          error: `Cannot permanently delete ${party.legalName} because it is linked to ${blockingParts.join(', ')}. Archive / Deactivate this company instead to preserve historical financial and operational records.`,
+          canArchive: true,
+          dependencies: { invoices, jobs, containers, payments, cartingRecords },
+        });
+      }
+
+      await prisma.$transaction(async (tx) => {
+        if (cartingRecords > 0) {
+          await tx.cartingRecord.updateMany({
+            where: { partyId: id },
+            data: { partyId: null },
+          });
+        }
+        await tx.party.delete({ where: { id } });
+      });
+
+      await logAudit({
+        action: 'DELETE',
+        entityType: 'PARTY',
+        entityId: id,
+        details: `Permanently deleted party ${party.legalName} (${party.gstin}) — zero linked invoices/jobs/containers/payments.`,
+        oldValues: party,
+        req,
+      });
+
+      invalidateDashboardCache();
+      return res.json({ success: true, message: `${party.legalName} permanently deleted.` });
+    } catch (err: any) {
+      if (err?.code === 'P2003') {
+        return res.status(409).json({
+          error: 'Cannot permanently delete this company because historical records still reference it. Archive / Deactivate it instead.',
+          canArchive: true,
+        });
+      }
       return res.status(500).json({ error: err.message });
     }
   }

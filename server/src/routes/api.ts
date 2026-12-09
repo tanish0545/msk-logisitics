@@ -98,6 +98,8 @@ router.get('/parties', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'B
 router.get('/parties/:id', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING', 'OPERATIONS', 'DATA_ENTRY']), PartyController.getById);
 router.post('/parties', requireRole(['ADMIN', 'BILLING', 'OPERATIONS', 'ACCOUNT_MANAGER']), PartyController.create);
 router.put('/parties/:id', requireRole(['ADMIN', 'BILLING', 'OPERATIONS', 'ACCOUNT_MANAGER']), PartyController.update);
+router.post('/parties/:id/archive', requireRole(['ADMIN', 'ACCOUNT_MANAGER']), PartyController.archive);
+router.post('/parties/:id/restore', requireRole(['ADMIN', 'ACCOUNT_MANAGER']), PartyController.restore);
 router.delete('/parties/:id', requireRole(['ADMIN']), PartyController.delete);
 router.get('/parties/:id/rates', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING', 'OPERATIONS']), PartyController.getPartyRates);
 router.put('/parties/:id/rates', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), PartyController.updatePartyRates);
@@ -144,6 +146,7 @@ router.post('/invoices', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), I
 router.put('/invoices/:id', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.update);
 router.post('/invoices/:id/finalize', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.finalize);
 router.post('/invoices/:id/cancel', requireRole(['ADMIN', 'ACCOUNT_MANAGER']), InvoiceController.cancel);
+router.post('/invoices/:id/restore', requireRole(['ADMIN']), InvoiceController.restore);
 router.delete('/invoices/:id', requireRole(['ADMIN']), InvoiceController.delete);
 router.get('/invoices/:id/pdf', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING']), InvoiceController.getPdf);
 router.post('/invoices/:id/email', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING', 'OPERATIONS']), InvoiceController.sendEmail);
