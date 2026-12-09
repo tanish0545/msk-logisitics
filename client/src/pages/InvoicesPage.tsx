@@ -220,9 +220,9 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     }
     if (
       inv.billType === 'HT_BILL' ||
-      (inv as any).subtype === 'PROFORMO' ||
+      (inv as any).subtype === 'Proforma' ||
       (inv as any).subtype === 'PERFORMO' ||
-      (inv as any).billType === 'PROFORMO' ||
+      (inv as any).billType === 'Proforma' ||
       (inv as any).billType === 'PERFORMO'
     ) {
       try {
@@ -587,7 +587,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
       case 'PROFORMA':
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 text-indigo-800 border border-indigo-200">
-            <FileText className="w-2.5 h-2.5" /> Proformo H&amp;T Bill
+            <FileText className="w-2.5 h-2.5" /> Proforma H&amp;T Bill
           </span>
         );
       case 'FORWARDING':
@@ -602,11 +602,11 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
             <FileText className="w-2.5 h-2.5" /> Clearance Bill
           </span>
         );
-      case 'PROFORMO':
+      case 'Proforma':
       case 'PERFORMO':
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800 border border-amber-200">
-            <Truck className="w-2.5 h-2.5" /> Proformo Invoice
+            <Truck className="w-2.5 h-2.5" /> Proforma Invoice
           </span>
         );
       default:
@@ -702,11 +702,10 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
       {feedbackBanner && (
         <div
           data-testid="invoices-feedback-banner"
-          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs font-semibold ${
-            feedbackBanner.type === 'success'
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs font-semibold ${feedbackBanner.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
               : 'bg-rose-50 border-rose-200 text-rose-900'
-          }`}
+            }`}
         >
           <div className="flex items-center gap-2 min-w-0">
             {feedbackBanner.type === 'success' ? (
@@ -737,9 +736,8 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
           return (
             <div
               key={fmt.id}
-              className={`bg-white rounded-xl border p-3.5 shadow-2xs transition-all flex flex-col justify-between border-l-4 ${fmt.accent} ${
-                isCurrentFilter ? 'ring-2 ring-red-500/20 bg-slate-50/60' : 'hover:shadow-xs'
-              }`}
+              className={`bg-white rounded-xl border p-3.5 shadow-2xs transition-all flex flex-col justify-between border-l-4 ${fmt.accent} ${isCurrentFilter ? 'ring-2 ring-red-500/20 bg-slate-50/60' : 'hover:shadow-xs'
+                }`}
             >
               <div>
                 <div className="flex items-center justify-between mb-1.5">
@@ -809,7 +807,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
             { id: 'EMPTY_CONTAINER', label: 'Empty Container' },
             { id: 'CREDIT_NOTE', label: 'Credit Notes' },
             { id: 'HT_BILL', label: 'H & T Bills' },
-            { id: 'PROFORMA', label: 'Proformo Bills' },
+            { id: 'PROFORMA', label: 'Proforma Bills' },
             { id: 'FORWARDING', label: 'Forwarding' },
             { id: 'CLEARANCE_BILL', label: 'Clearance Bills' },
           ].map((tab) => (
@@ -819,11 +817,10 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                 setTypeFilter(tab.id);
                 setCurrentPage(1);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                typeFilter === tab.id
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${typeFilter === tab.id
                   ? 'bg-red-600 text-white shadow-2xs'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
+                }`}
             >
               {tab.label}
             </button>
@@ -957,13 +954,13 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
             search !== '' ||
             dateFrom !== '' ||
             dateTo !== '') && (
-            <button
-              onClick={handleResetFilters}
-              className="flex items-center gap-1 text-[11px] font-bold text-red-600 hover:text-red-700 hover:underline transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-3 h-3" /> Reset All Filters
-            </button>
-          )}
+              <button
+                onClick={handleResetFilters}
+                className="flex items-center gap-1 text-[11px] font-bold text-red-600 hover:text-red-700 hover:underline transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" /> Reset All Filters
+              </button>
+            )}
         </div>
       </div>
 
@@ -1039,10 +1036,10 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                             inv.status === 'FINALIZED'
                               ? 'blue'
                               : inv.status === 'DRAFT'
-                              ? 'slate'
-                              : isCancelled
-                              ? 'red'
-                              : 'slate'
+                                ? 'slate'
+                                : isCancelled
+                                  ? 'red'
+                                  : 'slate'
                           }
                         >
                           {inv.status}
@@ -1320,10 +1317,10 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                                 inv.status === 'FINALIZED'
                                   ? 'blue'
                                   : inv.status === 'DRAFT'
-                                  ? 'slate'
-                                  : isCancelled
-                                  ? 'red'
-                                  : 'slate'
+                                    ? 'slate'
+                                    : isCancelled
+                                      ? 'red'
+                                      : 'slate'
                               }
                             >
                               {inv.status}

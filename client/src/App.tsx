@@ -358,8 +358,8 @@ const MainApp: React.FC = () => {
             role === 'ADMIN'
               ? '/admin/dashboard'
               : role === 'DATA_ENTRY'
-              ? '/operator/dashboard'
-              : '/account/dashboard';
+                ? '/operator/dashboard'
+                : '/account/dashboard';
           navigate(target);
         }}
         logoutMessage={logoutNotice}
@@ -417,9 +417,9 @@ const MainApp: React.FC = () => {
       setPrintableCreditNote(inv);
     } else if (
       inv.billType === 'HT_BILL' ||
-      (inv as any).subtype === 'PROFORMO' ||
+      (inv as any).subtype === 'Proforma' ||
       (inv as any).subtype === 'PERFORMO' ||
-      (inv as any).billType === 'PROFORMO' ||
+      (inv as any).billType === 'Proforma' ||
       (inv as any).billType === 'PERFORMO' ||
       inv.billType === 'PROFORMA'
     ) {
@@ -476,135 +476,135 @@ const MainApp: React.FC = () => {
         <main className="flex-1 overflow-y-auto p-3.5 sm:p-5 md:p-6 lg:p-7 bg-[#F3F7FC]">
           <Suspense fallback={<ViewLoadingFallback />}>
             {/* Dashboard: Dedicated view per verified role */}
-          {currentTab === 'dashboard' && (
-            user.role === 'ADMIN' ? (
-              <Dashboard
-                onOpenSearch={() => setIsSearchModalOpen(true)}
-                onOpenInvoiceWizard={() => handleOpenCreateInvoice()}
-                onOpenAddPartyModal={() => {
-                  setCurrentTab('parties');
-                  setSelectedPartyId(null);
-                }}
-                onOpenAddJobModal={() => setCurrentTab('jobs')}
-                onOpenAddContainerModal={() => setCurrentTab('containers')}
+            {currentTab === 'dashboard' && (
+              user.role === 'ADMIN' ? (
+                <Dashboard
+                  onOpenSearch={() => setIsSearchModalOpen(true)}
+                  onOpenInvoiceWizard={() => handleOpenCreateInvoice()}
+                  onOpenAddPartyModal={() => {
+                    setCurrentTab('parties');
+                    setSelectedPartyId(null);
+                  }}
+                  onOpenAddJobModal={() => setCurrentTab('jobs')}
+                  onOpenAddContainerModal={() => setCurrentTab('containers')}
+                  onViewInvoice={(id) => {
+                    setSelectedInvoiceId(id);
+                    setCurrentTab('invoices');
+                  }}
+                  onPrintInvoice={(inv) => handlePrintInvoice(inv)}
+                  onNavigateTab={(tab) => {
+                    setCurrentTab(tab);
+                    setSelectedPartyId(null);
+                    setSelectedInvoiceId(null);
+                  }}
+                />
+              ) : user.role === 'DATA_ENTRY' ? (
+                <OperatorDashboard
+                  onNavigateTab={(tab) => {
+                    setCurrentTab(tab);
+                    setSelectedPartyId(null);
+                    setSelectedInvoiceId(null);
+                  }}
+                />
+              ) : (
+                <AccountDashboard
+                  onOpenInvoiceWizard={() => handleOpenCreateInvoice()}
+                  onViewInvoice={(id) => {
+                    setSelectedInvoiceId(id);
+                    setCurrentTab('invoices');
+                  }}
+                  onPrintInvoice={(inv) => handlePrintInvoice(inv)}
+                  onNavigateTab={(tab) => {
+                    setCurrentTab(tab);
+                    setSelectedPartyId(null);
+                    setSelectedInvoiceId(null);
+                  }}
+                />
+              )
+            )}
+
+            {/* Parties Master */}
+            {currentTab === 'parties' && (
+              selectedPartyId ? (
+                <PartyDetailPage
+                  partyId={selectedPartyId}
+                  onBack={() => setSelectedPartyId(null)}
+                  onCreateInvoice={(party) => handleOpenCreateInvoice(party)}
+                  onViewInvoice={(invId) => {
+                    setSelectedInvoiceId(invId);
+                    setCurrentTab('invoices');
+                  }}
+                />
+              ) : (
+                <PartiesPage
+                  onSelectParty={(id) => setSelectedPartyId(id)}
+                  onCreateInvoiceForParty={(party) => handleOpenCreateInvoice(party)}
+                />
+              )
+            )}
+
+            {/* Exporters */}
+            {currentTab === 'exporters' && <ExportersPage />}
+
+            {/* Jobs & Shipments (Admin & Ops) */}
+            {currentTab === 'jobs' && <JobsPage />}
+
+            {/* Containers (Admin & Ops) */}
+            {currentTab === 'containers' && <ContainersPage />}
+
+            {/* Carting Details (Admin & Account Manager) */}
+            {currentTab === 'carting' && <CartingDetailsPage />}
+
+            {/* Charges & Rates Master */}
+            {currentTab === 'charges' && <ChargesPage />}
+
+            {/* Invoices */}
+            {currentTab === 'invoices' && (
+              selectedInvoiceId ? (
+                <InvoiceDetailPage
+                  invoiceId={selectedInvoiceId}
+                  onBack={() => {
+                    setSelectedInvoiceId(null);
+                    navigate(user.role === 'ADMIN' ? '/admin/invoices' : '/account/invoices');
+                  }}
+                  onPrint={(inv) => handlePrintInvoice(inv)}
+                />
+              ) : (
+                <InvoicesPage
+                  onCreateInvoice={(type) => handleOpenCreateInvoice(null, type)}
+                  onViewInvoice={(id) => {
+                    setSelectedInvoiceId(id);
+                    navigate(user.role === 'ADMIN' ? `/admin/invoices/${id}` : `/account/invoices/${id}`);
+                  }}
+                  onPrintInvoice={(inv) => handlePrintInvoice(inv)}
+                  refreshTrigger={invoiceRefreshCounter}
+                />
+              )
+            )}
+
+            {/* Payments */}
+            {currentTab === 'payments' && (
+              <PaymentsPage
                 onViewInvoice={(id) => {
                   setSelectedInvoiceId(id);
                   setCurrentTab('invoices');
-                }}
-                onPrintInvoice={(inv) => handlePrintInvoice(inv)}
-                onNavigateTab={(tab) => {
-                  setCurrentTab(tab);
-                  setSelectedPartyId(null);
-                  setSelectedInvoiceId(null);
-                }}
-              />
-            ) : user.role === 'DATA_ENTRY' ? (
-              <OperatorDashboard
-                onNavigateTab={(tab) => {
-                  setCurrentTab(tab);
-                  setSelectedPartyId(null);
-                  setSelectedInvoiceId(null);
-                }}
-              />
-            ) : (
-              <AccountDashboard
-                onOpenInvoiceWizard={() => handleOpenCreateInvoice()}
-                onViewInvoice={(id) => {
-                  setSelectedInvoiceId(id);
-                  setCurrentTab('invoices');
-                }}
-                onPrintInvoice={(inv) => handlePrintInvoice(inv)}
-                onNavigateTab={(tab) => {
-                  setCurrentTab(tab);
-                  setSelectedPartyId(null);
-                  setSelectedInvoiceId(null);
-                }}
-              />
-            )
-          )}
-
-          {/* Parties Master */}
-          {currentTab === 'parties' && (
-            selectedPartyId ? (
-              <PartyDetailPage
-                partyId={selectedPartyId}
-                onBack={() => setSelectedPartyId(null)}
-                onCreateInvoice={(party) => handleOpenCreateInvoice(party)}
-                onViewInvoice={(invId) => {
-                  setSelectedInvoiceId(invId);
-                  setCurrentTab('invoices');
-                }}
-              />
-            ) : (
-              <PartiesPage
-                onSelectParty={(id) => setSelectedPartyId(id)}
-                onCreateInvoiceForParty={(party) => handleOpenCreateInvoice(party)}
-              />
-            )
-          )}
-
-          {/* Exporters */}
-          {currentTab === 'exporters' && <ExportersPage />}
-
-          {/* Jobs & Shipments (Admin & Ops) */}
-          {currentTab === 'jobs' && <JobsPage />}
-
-          {/* Containers (Admin & Ops) */}
-          {currentTab === 'containers' && <ContainersPage />}
-
-          {/* Carting Details (Admin & Account Manager) */}
-          {currentTab === 'carting' && <CartingDetailsPage />}
-
-          {/* Charges & Rates Master */}
-          {currentTab === 'charges' && <ChargesPage />}
-
-          {/* Invoices */}
-          {currentTab === 'invoices' && (
-            selectedInvoiceId ? (
-              <InvoiceDetailPage
-                invoiceId={selectedInvoiceId}
-                onBack={() => {
-                  setSelectedInvoiceId(null);
-                  navigate(user.role === 'ADMIN' ? '/admin/invoices' : '/account/invoices');
-                }}
-                onPrint={(inv) => handlePrintInvoice(inv)}
-              />
-            ) : (
-              <InvoicesPage
-                onCreateInvoice={(type) => handleOpenCreateInvoice(null, type)}
-                onViewInvoice={(id) => {
-                  setSelectedInvoiceId(id);
                   navigate(user.role === 'ADMIN' ? `/admin/invoices/${id}` : `/account/invoices/${id}`);
                 }}
                 onPrintInvoice={(inv) => handlePrintInvoice(inv)}
-                refreshTrigger={invoiceRefreshCounter}
               />
-            )
-          )}
+            )}
 
-          {/* Payments */}
-          {currentTab === 'payments' && (
-            <PaymentsPage
-              onViewInvoice={(id) => {
-                setSelectedInvoiceId(id);
-                setCurrentTab('invoices');
-                navigate(user.role === 'ADMIN' ? `/admin/invoices/${id}` : `/account/invoices/${id}`);
-              }}
-              onPrintInvoice={(inv) => handlePrintInvoice(inv)}
-            />
-          )}
+            {/* Reports */}
+            {currentTab === 'reports' && <ReportsPage />}
 
-          {/* Reports */}
-          {currentTab === 'reports' && <ReportsPage />}
+            {/* User Management (ADMIN ONLY) */}
+            {currentTab === 'users' && user.role === 'ADMIN' && <UsersPage />}
 
-          {/* User Management (ADMIN ONLY) */}
-          {currentTab === 'users' && user.role === 'ADMIN' && <UsersPage />}
+            {/* Settings (ADMIN ONLY) */}
+            {currentTab === 'settings' && user.role === 'ADMIN' && <SettingsPage />}
 
-          {/* Settings (ADMIN ONLY) */}
-          {currentTab === 'settings' && user.role === 'ADMIN' && <SettingsPage />}
-
-          {/* Audit Log (ADMIN ONLY) */}
-          {currentTab === 'audit' && user.role === 'ADMIN' && <AuditLogPage />}
+            {/* Audit Log (ADMIN ONLY) */}
+            {currentTab === 'audit' && user.role === 'ADMIN' && <AuditLogPage />}
           </Suspense>
         </main>
       </div>
@@ -619,171 +619,171 @@ const MainApp: React.FC = () => {
           />
         )}
 
-      {/* Bill Type Selection Modal */}
-      <BillTypeSelectionModal
-        isOpen={isBillTypeModalOpen}
-        onClose={() => setIsBillTypeModalOpen(false)}
-        onSelectBillType={handleSelectBillType}
-      />
-
-      {/* Dedicated Tax Invoice Creation Form */}
-      {isTaxInvoiceFormOpen && (
-        <TaxInvoiceForm
-          isOpen={isTaxInvoiceFormOpen}
-          onClose={() => setIsTaxInvoiceFormOpen(false)}
-          initialParty={prefilledPartyForWizard}
-          onSuccess={(savedTaxInv) => {
-            setIsTaxInvoiceFormOpen(false);
-            setInvoiceRefreshCounter((c) => c + 1);
-            setPrintableInvoice(savedTaxInv);
-            setSelectedInvoiceId(savedTaxInv.id);
-            setCurrentTab('invoices');
-          }}
+        {/* Bill Type Selection Modal */}
+        <BillTypeSelectionModal
+          isOpen={isBillTypeModalOpen}
+          onClose={() => setIsBillTypeModalOpen(false)}
+          onSelectBillType={handleSelectBillType}
         />
-      )}
 
-      {/* Invoice Creation Wizard Modal (Fallback Only) */}
-      {isInvoiceWizardOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-xs p-2 sm:p-5">
-          <div className="max-w-6xl mx-auto">
-            <InvoiceWizard
-              initialParty={prefilledPartyForWizard}
-              initialBillType={selectedBillType}
-              onSuccess={(createdInv) => {
-                setIsInvoiceWizardOpen(false);
-                setInvoiceRefreshCounter((c) => c + 1);
-                setSelectedInvoiceId(createdInv.id);
-                setCurrentTab('invoices');
-              }}
-              onCancel={() => setIsInvoiceWizardOpen(false)}
-            />
+        {/* Dedicated Tax Invoice Creation Form */}
+        {isTaxInvoiceFormOpen && (
+          <TaxInvoiceForm
+            isOpen={isTaxInvoiceFormOpen}
+            onClose={() => setIsTaxInvoiceFormOpen(false)}
+            initialParty={prefilledPartyForWizard}
+            onSuccess={(savedTaxInv) => {
+              setIsTaxInvoiceFormOpen(false);
+              setInvoiceRefreshCounter((c) => c + 1);
+              setPrintableInvoice(savedTaxInv);
+              setSelectedInvoiceId(savedTaxInv.id);
+              setCurrentTab('invoices');
+            }}
+          />
+        )}
+
+        {/* Invoice Creation Wizard Modal (Fallback Only) */}
+        {isInvoiceWizardOpen && (
+          <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-xs p-2 sm:p-5">
+            <div className="max-w-6xl mx-auto">
+              <InvoiceWizard
+                initialParty={prefilledPartyForWizard}
+                initialBillType={selectedBillType}
+                onSuccess={(createdInv) => {
+                  setIsInvoiceWizardOpen(false);
+                  setInvoiceRefreshCounter((c) => c + 1);
+                  setSelectedInvoiceId(createdInv.id);
+                  setCurrentTab('invoices');
+                }}
+                onCancel={() => setIsInvoiceWizardOpen(false)}
+              />
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Dedicated Credit Note Creation Form */}
-      {isCreditNoteFormOpen && (
-        <CreditNoteForm
-          isOpen={isCreditNoteFormOpen}
-          onClose={() => setIsCreditNoteFormOpen(false)}
-          onSuccess={(savedCn) => {
-            setIsCreditNoteFormOpen(false);
-            setInvoiceRefreshCounter((c) => c + 1);
-            setPrintableCreditNote(savedCn);
-            setSelectedInvoiceId(savedCn.id);
-            setCurrentTab('invoices');
-          }}
-        />
-      )}
+        {/* Dedicated Credit Note Creation Form */}
+        {isCreditNoteFormOpen && (
+          <CreditNoteForm
+            isOpen={isCreditNoteFormOpen}
+            onClose={() => setIsCreditNoteFormOpen(false)}
+            onSuccess={(savedCn) => {
+              setIsCreditNoteFormOpen(false);
+              setInvoiceRefreshCounter((c) => c + 1);
+              setPrintableCreditNote(savedCn);
+              setSelectedInvoiceId(savedCn.id);
+              setCurrentTab('invoices');
+            }}
+          />
+        )}
 
-      {/* Dedicated H & T Bill Creation Form */}
-      {isHtBillFormOpen && (
-        <HtBillForm
-          isOpen={isHtBillFormOpen}
-          onClose={() => setIsHtBillFormOpen(false)}
-          initialParty={prefilledPartyForWizard}
-          onSuccess={(savedHt) => {
-            setIsHtBillFormOpen(false);
-            setInvoiceRefreshCounter((c) => c + 1);
-            setPrintableHtInvoice(savedHt);
-            setSelectedInvoiceId(savedHt.id);
-            setCurrentTab('invoices');
-          }}
-        />
-      )}
+        {/* Dedicated H & T Bill Creation Form */}
+        {isHtBillFormOpen && (
+          <HtBillForm
+            isOpen={isHtBillFormOpen}
+            onClose={() => setIsHtBillFormOpen(false)}
+            initialParty={prefilledPartyForWizard}
+            onSuccess={(savedHt) => {
+              setIsHtBillFormOpen(false);
+              setInvoiceRefreshCounter((c) => c + 1);
+              setPrintableHtInvoice(savedHt);
+              setSelectedInvoiceId(savedHt.id);
+              setCurrentTab('invoices');
+            }}
+          />
+        )}
 
-      {/* Dedicated Forwarding Bill Creation Form (Excel Container Format) */}
-      {isForwardingBillFormOpen && (
-        <ForwardingBillForm
-          isOpen={isForwardingBillFormOpen}
-          onClose={() => setIsForwardingBillFormOpen(false)}
-          initialParty={prefilledPartyForWizard}
-          onSuccess={(savedFwd) => {
-            setIsForwardingBillFormOpen(false);
-            setInvoiceRefreshCounter((c) => c + 1);
-            setPrintableForwardingInvoice(savedFwd);
-            setSelectedInvoiceId(savedFwd.id);
-            setCurrentTab('invoices');
-          }}
-        />
-      )}
+        {/* Dedicated Forwarding Bill Creation Form (Excel Container Format) */}
+        {isForwardingBillFormOpen && (
+          <ForwardingBillForm
+            isOpen={isForwardingBillFormOpen}
+            onClose={() => setIsForwardingBillFormOpen(false)}
+            initialParty={prefilledPartyForWizard}
+            onSuccess={(savedFwd) => {
+              setIsForwardingBillFormOpen(false);
+              setInvoiceRefreshCounter((c) => c + 1);
+              setPrintableForwardingInvoice(savedFwd);
+              setSelectedInvoiceId(savedFwd.id);
+              setCurrentTab('invoices');
+            }}
+          />
+        )}
 
-      {/* Dedicated Clearance Bill Creation Form */}
-      {isClearanceBillFormOpen && (
-        <ClearanceBillForm
-          isOpen={isClearanceBillFormOpen}
-          onClose={() => setIsClearanceBillFormOpen(false)}
-          initialParty={prefilledPartyForWizard}
-          onSuccess={(savedClr) => {
-            setIsClearanceBillFormOpen(false);
-            setInvoiceRefreshCounter((c) => c + 1);
-            setPrintableClearanceBill(savedClr);
-            setSelectedInvoiceId(savedClr.id);
-            setCurrentTab('invoices');
-          }}
-        />
-      )}
+        {/* Dedicated Clearance Bill Creation Form */}
+        {isClearanceBillFormOpen && (
+          <ClearanceBillForm
+            isOpen={isClearanceBillFormOpen}
+            onClose={() => setIsClearanceBillFormOpen(false)}
+            initialParty={prefilledPartyForWizard}
+            onSuccess={(savedClr) => {
+              setIsClearanceBillFormOpen(false);
+              setInvoiceRefreshCounter((c) => c + 1);
+              setPrintableClearanceBill(savedClr);
+              setSelectedInvoiceId(savedClr.id);
+              setCurrentTab('invoices');
+            }}
+          />
+        )}
 
-      {/* Dedicated Empty Container Bill Creation Form */}
-      {isEmptyContainerFormOpen && (
-        <EmptyContainerForm
-          isOpen={isEmptyContainerFormOpen}
-          onClose={() => setIsEmptyContainerFormOpen(false)}
-          initialParty={prefilledPartyForWizard}
-          onSuccess={(savedEc) => {
-            setIsEmptyContainerFormOpen(false);
-            setInvoiceRefreshCounter((c) => c + 1);
-            setPrintableEmptyContainer(savedEc);
-            setSelectedInvoiceId(savedEc.id);
-            setCurrentTab('invoices');
-          }}
-        />
-      )}
+        {/* Dedicated Empty Container Bill Creation Form */}
+        {isEmptyContainerFormOpen && (
+          <EmptyContainerForm
+            isOpen={isEmptyContainerFormOpen}
+            onClose={() => setIsEmptyContainerFormOpen(false)}
+            initialParty={prefilledPartyForWizard}
+            onSuccess={(savedEc) => {
+              setIsEmptyContainerFormOpen(false);
+              setInvoiceRefreshCounter((c) => c + 1);
+              setPrintableEmptyContainer(savedEc);
+              setSelectedInvoiceId(savedEc.id);
+              setCurrentTab('invoices');
+            }}
+          />
+        )}
 
-      {/* Hidden Print Views */}
-      {printableInvoice && (
-        <InvoicePrintView
-          invoice={printableInvoice}
-          onClose={() => setPrintableInvoice(null)}
-        />
-      )}
-      {printableCreditNote && (
-        <CreditNotePrintView
-          invoice={printableCreditNote}
-          isOpen={true}
-          onClose={() => setPrintableCreditNote(null)}
-        />
-      )}
-      {printableHtInvoice && (
-        <HtBillPrintView
-          invoice={printableHtInvoice}
-          isOpen={true}
-          onClose={() => setPrintableHtInvoice(null)}
-        />
-      )}
-      {printableForwardingInvoice && (
-        <ForwardingBillPrintView
-          invoice={printableForwardingInvoice}
-          isOpen={true}
-          onClose={() => setPrintableForwardingInvoice(null)}
-        />
-      )}
-      {printableClearanceBill && (
-        <ClearanceBillPrintView
-          invoice={printableClearanceBill}
-          isOpen={true}
-          onClose={() => setPrintableClearanceBill(null)}
-        />
-      )}
-      {printableEmptyContainer && (
-        <EmptyContainerPrintView
-          invoice={printableEmptyContainer}
-          isOpen={true}
-          onClose={() => setPrintableEmptyContainer(null)}
-        />
-      )}
-      {/* Desktop Software Updater Modal */}
-      <UpdateNotificationModal />
+        {/* Hidden Print Views */}
+        {printableInvoice && (
+          <InvoicePrintView
+            invoice={printableInvoice}
+            onClose={() => setPrintableInvoice(null)}
+          />
+        )}
+        {printableCreditNote && (
+          <CreditNotePrintView
+            invoice={printableCreditNote}
+            isOpen={true}
+            onClose={() => setPrintableCreditNote(null)}
+          />
+        )}
+        {printableHtInvoice && (
+          <HtBillPrintView
+            invoice={printableHtInvoice}
+            isOpen={true}
+            onClose={() => setPrintableHtInvoice(null)}
+          />
+        )}
+        {printableForwardingInvoice && (
+          <ForwardingBillPrintView
+            invoice={printableForwardingInvoice}
+            isOpen={true}
+            onClose={() => setPrintableForwardingInvoice(null)}
+          />
+        )}
+        {printableClearanceBill && (
+          <ClearanceBillPrintView
+            invoice={printableClearanceBill}
+            isOpen={true}
+            onClose={() => setPrintableClearanceBill(null)}
+          />
+        )}
+        {printableEmptyContainer && (
+          <EmptyContainerPrintView
+            invoice={printableEmptyContainer}
+            isOpen={true}
+            onClose={() => setPrintableEmptyContainer(null)}
+          />
+        )}
+        {/* Desktop Software Updater Modal */}
+        <UpdateNotificationModal />
       </Suspense>
     </div>
   );

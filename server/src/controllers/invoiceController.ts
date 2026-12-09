@@ -378,8 +378,8 @@ export class InvoiceController {
       const d = invoiceDate ? new Date(String(invoiceDate)) : new Date();
       const upperSub = String(subtype || '').toUpperCase();
       const effectiveBillType =
-        String(billType) === 'HT_BILL' && (upperSub === 'PROFORMO' || upperSub === 'PERFORMO')
-          ? 'PROFORMO'
+        String(billType) === 'HT_BILL' && (upperSub === 'Proforma' || upperSub === 'PERFORMO')
+          ? 'Proforma'
           : String(billType);
       const nextNumber = await SequenceService.peekNextInvoiceNumber(
         effectiveBillType,
@@ -684,31 +684,31 @@ export class InvoiceController {
       const advanceReceivedVal = Number(clearanceMeta?.advanceReceived ?? req.body.advanceReceived ?? 0) || 0;
       const taxCalc: any = isClearanceCreate
         ? await CalculationService.calculateClearanceTaxes(
-            calcInputItems,
-            req.body.billToStateCode || party.stateCode || '27',
-            advanceReceivedVal,
-            {
-              customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
-              customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
-              customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
-              customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
-              forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
-              manualRoundOff: clearanceMeta?.manualRoundOff !== undefined ? Number(clearanceMeta.manualRoundOff) : undefined,
-            }
-          )
+          calcInputItems,
+          req.body.billToStateCode || party.stateCode || '27',
+          advanceReceivedVal,
+          {
+            customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
+            customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
+            customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
+            customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
+            forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
+            manualRoundOff: clearanceMeta?.manualRoundOff !== undefined ? Number(clearanceMeta.manualRoundOff) : undefined,
+          }
+        )
         : await CalculationService.calculateInvoiceTaxes(
-            calcInputItems,
-            party.stateCode,
-            discountAmount,
-            currency,
-            {
-              customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
-              customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
-              customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
-              customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
-              forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
-            }
-          );
+          calcInputItems,
+          party.stateCode,
+          discountAmount,
+          currency,
+          {
+            customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
+            customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
+            customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
+            customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
+            forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
+          }
+        );
 
       // Persist template selection cleanly in notes metadata
       const cleanTemplate = ['format-1', 'format-2', 'format-3', 'format-4', 'format-5'].includes(templateId)
@@ -720,8 +720,8 @@ export class InvoiceController {
 
       const upperSubCreate = String(subtype || '').toUpperCase();
       const cleanSubtype =
-        upperSubCreate === 'PROFORMO' || upperSubCreate === 'PERFORMO'
-          ? 'PROFORMO'
+        upperSubCreate === 'Proforma' || upperSubCreate === 'PERFORMO'
+          ? 'Proforma'
           : (upperSubCreate === 'HT_BILL' ? 'HT_BILL' : null);
       if (cleanSubtype) {
         notesWithTemplate = notesWithTemplate.includes('[SUBTYPE:')
@@ -792,12 +792,12 @@ export class InvoiceController {
 
       const invDate = invoiceDate ? new Date(invoiceDate) : new Date();
       let requestedInvoiceNumber = (req.body.customInvoiceNumber || req.body.invoiceNumber ? String(req.body.customInvoiceNumber || req.body.invoiceNumber).trim() : '') || undefined;
-      const seqBillType = (billType === 'HT_BILL' && cleanSubtype === 'PROFORMO') ? 'PROFORMO' : billType;
+      const seqBillType = (billType === 'HT_BILL' && cleanSubtype === 'Proforma') ? 'Proforma' : billType;
 
       // Pre-build container & line-item batch payloads outside the database transaction
       const containerRecords = InvoiceController.buildContainerRecords(Array.isArray(containers) ? containers : []);
       const itemRecords = InvoiceController.buildItemRecords(Array.isArray(items) ? items : [], taxCalc, {
-        uppercaseDescriptions: billType === 'HT_BILL' && cleanSubtype !== 'PROFORMO',
+        uppercaseDescriptions: billType === 'HT_BILL' && cleanSubtype !== 'Proforma',
         defaultHsn: billType === 'HT_BILL' ? '' : '996719',
       });
 
@@ -1202,10 +1202,10 @@ export class InvoiceController {
       }
       if (subtype !== undefined) {
         const upperSubCreate = String(subtype || '').toUpperCase();
-      const cleanSubtype =
-        upperSubCreate === 'PROFORMO' || upperSubCreate === 'PERFORMO'
-          ? 'PROFORMO'
-          : (upperSubCreate === 'HT_BILL' ? 'HT_BILL' : null);
+        const cleanSubtype =
+          upperSubCreate === 'Proforma' || upperSubCreate === 'PERFORMO'
+            ? 'Proforma'
+            : (upperSubCreate === 'HT_BILL' ? 'HT_BILL' : null);
         if (cleanSubtype) {
           if (activeNotes && activeNotes.includes('[SUBTYPE:')) {
             activeNotes = activeNotes.replace(/\[SUBTYPE:[A-Z_]+\]/, `[SUBTYPE:${cleanSubtype}]`);
@@ -1279,31 +1279,31 @@ export class InvoiceController {
         const calcInput = isClearanceUpd ? effectiveItemsForCalc : [...effectiveItemsForCalc, ...effectiveWaraiForCalc];
         taxCalc = isClearanceUpd
           ? await CalculationService.calculateClearanceTaxes(
-              calcInput,
-              billToStateCode || partyStateCode,
-              advVal,
-              {
-                customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
-                customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
-                customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
-                customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
-                forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
-                manualRoundOff: clearanceMeta?.manualRoundOff !== undefined ? Number(clearanceMeta.manualRoundOff) : undefined,
-              }
-            )
+            calcInput,
+            billToStateCode || partyStateCode,
+            advVal,
+            {
+              customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
+              customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
+              customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
+              customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
+              forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
+              manualRoundOff: clearanceMeta?.manualRoundOff !== undefined ? Number(clearanceMeta.manualRoundOff) : undefined,
+            }
+          )
           : await CalculationService.calculateInvoiceTaxes(
-              calcInput,
-              partyStateCode,
-              discountAmount !== undefined ? discountAmount : existing.discountAmount,
-              activeCurrency,
-              {
-                customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
-                customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
-                customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
-                customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
-                forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
-              }
-            );
+            calcInput,
+            partyStateCode,
+            discountAmount !== undefined ? discountAmount : existing.discountAmount,
+            activeCurrency,
+            {
+              customCgstRate: customCgstRate !== undefined ? Number(customCgstRate) : undefined,
+              customSgstRate: customSgstRate !== undefined ? Number(customSgstRate) : undefined,
+              customIgstRate: customIgstRate !== undefined ? Number(customIgstRate) : undefined,
+              customTotalGstRate: customTotalGstRate !== undefined ? Number(customTotalGstRate) : undefined,
+              forceInterState: typeof forceInterState === 'boolean' ? forceInterState : undefined,
+            }
+          );
 
         const updatedPaidAmt = isClearanceUpd
           ? (clearanceMeta?.advanceReceived !== undefined || req.body.advanceReceived !== undefined ? taxCalc.advanceReceived : existing.paidAmount)
@@ -1338,20 +1338,20 @@ export class InvoiceController {
           ...clearanceMeta,
           ...(taxCalc
             ? {
-                subtotalBeforeTax: taxCalc.subtotal,
-                taxableAmount: taxCalc.taxableAmount,
-                nonGstTotal: taxCalc.nonGstTotal,
-                cgstAmount: taxCalc.cgstAmount,
-                sgstAmount: taxCalc.sgstAmount,
-                igstAmount: taxCalc.igstAmount,
-                totalGst: taxCalc.totalGst,
-                totalInvoiceValue: taxCalc.grandTotal,
-                advanceReceived: taxCalc.advanceReceived,
-                roundOff: taxCalc.roundOff,
-                netPayable: taxCalc.netPayable,
-                reverseChargeTax: taxCalc.reverseChargeTax,
-                lineDetails: taxCalc.lineResults,
-              }
+              subtotalBeforeTax: taxCalc.subtotal,
+              taxableAmount: taxCalc.taxableAmount,
+              nonGstTotal: taxCalc.nonGstTotal,
+              cgstAmount: taxCalc.cgstAmount,
+              sgstAmount: taxCalc.sgstAmount,
+              igstAmount: taxCalc.igstAmount,
+              totalGst: taxCalc.totalGst,
+              totalInvoiceValue: taxCalc.grandTotal,
+              advanceReceived: taxCalc.advanceReceived,
+              roundOff: taxCalc.roundOff,
+              netPayable: taxCalc.netPayable,
+              reverseChargeTax: taxCalc.reverseChargeTax,
+              lineDetails: taxCalc.lineResults,
+            }
             : {}),
         };
         updateData.notes = cleaned ? `${cleaned}\n[CLEARANCE_META:${JSON.stringify(enrichedClearanceMeta)}]` : `[CLEARANCE_META:${JSON.stringify(enrichedClearanceMeta)}]`;
@@ -1359,17 +1359,17 @@ export class InvoiceController {
 
       const isRegularHtUpdate =
         existing.billType === 'HT_BILL' &&
-        !(activeNotes || '').includes('[SUBTYPE:PROFORMO]') &&
+        !(activeNotes || '').includes('[SUBTYPE:Proforma]') &&
         !(activeNotes || '').includes('[SUBTYPE:PERFORMO]') &&
-        subtype !== 'PROFORMO' &&
+        subtype !== 'Proforma' &&
         subtype !== 'PERFORMO';
 
       // Pre-build child records outside transaction so update stays compact and fast
       const itemRecords = (items && Array.isArray(items) && taxCalc)
         ? InvoiceController.buildItemRecords(items, taxCalc, {
-            uppercaseDescriptions: isRegularHtUpdate,
-            defaultHsn: existing.billType === 'HT_BILL' ? '' : '996719',
-          })
+          uppercaseDescriptions: isRegularHtUpdate,
+          defaultHsn: existing.billType === 'HT_BILL' ? '' : '996719',
+        })
         : null;
       const containerRecords = (containers && Array.isArray(containers))
         ? InvoiceController.buildContainerRecords(containers)
@@ -2132,7 +2132,7 @@ export class InvoiceController {
                 }
               }
             }
-          } catch {}
+          } catch { }
         }
 
         if (inv.sbNumbers && inv.sbNumbers.trim()) {
@@ -2163,18 +2163,18 @@ export class InvoiceController {
       return res.json({
         companyConfig: settings
           ? {
-              companyName: settings.companyName,
-              state: settings.state,
-              stateCode: settings.stateCode,
-              invoicePrefix: settings.invoicePrefix,
-              cgstDefaultRate: settings.cgstDefaultRate,
-              sgstDefaultRate: settings.sgstDefaultRate,
-              igstDefaultRate: settings.igstDefaultRate,
-              termsAndConditions: settings.termsAndConditions,
-              bankName: settings.bankName,
-              bankAccountNo: settings.bankAccountNo,
-              bankIfsc: settings.bankIfsc,
-            }
+            companyName: settings.companyName,
+            state: settings.state,
+            stateCode: settings.stateCode,
+            invoicePrefix: settings.invoicePrefix,
+            cgstDefaultRate: settings.cgstDefaultRate,
+            sgstDefaultRate: settings.sgstDefaultRate,
+            igstDefaultRate: settings.igstDefaultRate,
+            termsAndConditions: settings.termsAndConditions,
+            bankName: settings.bankName,
+            bankAccountNo: settings.bankAccountNo,
+            bankIfsc: settings.bankIfsc,
+          }
           : null,
         shippingBills: Array.from(sbMap.values()),
         chaNames: Array.from(chaSet),

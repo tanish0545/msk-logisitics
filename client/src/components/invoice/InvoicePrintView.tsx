@@ -76,9 +76,9 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
   }
   if (
     invoice.billType === 'HT_BILL' ||
-    (invoice.billType as string) === 'PROFORMO' ||
+    (invoice.billType as string) === 'Proforma' ||
     (invoice.billType as string) === 'PERFORMO' ||
-    (invoice as any).subtype === 'PROFORMO' ||
+    (invoice as any).subtype === 'Proforma' ||
     (invoice as any).subtype === 'PERFORMO' ||
     (invoice as any).subtype === 'HT_BILL' ||
     invoice.invoiceNumber?.includes('/HT/') ||
@@ -312,13 +312,12 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
                       {row.srNoDisplay}
                     </td>
                     <td
-                      className={`${padY} px-2.5 leading-snug whitespace-pre-wrap ${
-                        isWaraiHeader
+                      className={`${padY} px-2.5 leading-snug whitespace-pre-wrap ${isWaraiHeader
                           ? 'font-black text-[#0F294A] uppercase'
                           : isWaraiVehicle
                             ? 'pl-5 font-semibold text-slate-900 text-[9px]'
                             : 'font-bold text-slate-950 uppercase'
-                      }`}
+                        }`}
                     >
                       {row.description}
                     </td>
@@ -354,119 +353,119 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
         </div>
 
         <div className="print-avoid-break">
-        {/* ============================================================ */}
-        {/* 5. TOTALS AND AMOUNT IN WORDS (BOTTOM OF TABLE) */}
-        {/* ============================================================ */}
-        <div className="grid grid-cols-12 border-b-2 border-[#0F294A] bg-transparent">
-          {/* Left: Total Amount in Words */}
-          <div className="col-span-7 p-3 border-r-2 border-[#0F294A] flex flex-col justify-end bg-transparent">
-            <div className="font-bold text-[#0F294A] text-[10px] uppercase leading-tight">
-              TOTAL AMOUNT IN WORDS: <span className="text-slate-950">{formattedWords}</span>
+          {/* ============================================================ */}
+          {/* 5. TOTALS AND AMOUNT IN WORDS (BOTTOM OF TABLE) */}
+          {/* ============================================================ */}
+          <div className="grid grid-cols-12 border-b-2 border-[#0F294A] bg-transparent">
+            {/* Left: Total Amount in Words */}
+            <div className="col-span-7 p-3 border-r-2 border-[#0F294A] flex flex-col justify-end bg-transparent">
+              <div className="font-bold text-[#0F294A] text-[10px] uppercase leading-tight">
+                TOTAL AMOUNT IN WORDS: <span className="text-slate-950">{formattedWords}</span>
+              </div>
             </div>
-          </div>
 
-          {/* Right: Sub Total, SGST, CGST, Grand Total */}
-          <div className="col-span-5 divide-y divide-slate-300 text-[10px] bg-transparent">
-            <div className="flex justify-between py-1.5 px-3">
-              <span className="font-bold text-slate-900 uppercase">SUB TOTAL</span>
-              <span className="font-mono font-bold text-slate-950">{formatCurrency(invoice.subtotal ?? taxableAmount ?? combinedSubtotal)}</span>
-            </div>
-            {isInterState ? (
+            {/* Right: Sub Total, SGST, CGST, Grand Total */}
+            <div className="col-span-5 divide-y divide-slate-300 text-[10px] bg-transparent">
               <div className="flex justify-between py-1.5 px-3">
-                <span className="font-bold text-slate-800 uppercase">IGST {igstRate}%</span>
-                <span className="font-mono font-bold text-slate-950">{formatCurrency(igstAmount)}</span>
+                <span className="font-bold text-slate-900 uppercase">SUB TOTAL</span>
+                <span className="font-mono font-bold text-slate-950">{formatCurrency(invoice.subtotal ?? taxableAmount ?? combinedSubtotal)}</span>
               </div>
-            ) : (
-              <>
+              {isInterState ? (
                 <div className="flex justify-between py-1.5 px-3">
-                  <span className="font-bold text-slate-800 uppercase">SGST {sgstRate}%</span>
-                  <span className="font-mono font-bold text-slate-950">{formatCurrency(sgstAmount)}</span>
+                  <span className="font-bold text-slate-800 uppercase">IGST {igstRate}%</span>
+                  <span className="font-mono font-bold text-slate-950">{formatCurrency(igstAmount)}</span>
                 </div>
-                <div className="flex justify-between py-1.5 px-3">
-                  <span className="font-bold text-slate-800 uppercase">CGST {cgstRate}%</span>
-                  <span className="font-mono font-bold text-slate-950">{formatCurrency(cgstAmount)}</span>
-                </div>
-              </>
-            )}
-            <div className="flex justify-between py-2 px-3 bg-[#EEF3F8]/80 font-black border-t-2 border-[#0F294A]">
-              <span className="uppercase text-[#0F294A] font-black">GRAND TOTAL</span>
-              <span className="font-mono font-black text-[#DC2626]">{formatCurrency(grandTotal)}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* ============================================================ */}
-        {/* 7. FOOTER — TERMS & CONDITIONS (LEFT) + BANK DETAILS (RIGHT) */}
-        {/* ============================================================ */}
-        <div className="grid grid-cols-12 border-b-2 border-[#0F294A] text-[9px] bg-transparent">
-          {/* LEFT: Terms & Conditions */}
-          <div className="col-span-7 p-2.5 sm:p-3 border-r-2 border-[#0F294A] space-y-1.5 bg-transparent">
-            <h4 className="font-black text-[#0F294A] uppercase text-[9.5px]">Terms &amp; Conditions:</h4>
-            {invoice.terms ? (
-              <div className="space-y-1 text-slate-700 text-[8.5px] leading-relaxed whitespace-pre-line">
-                {invoice.terms}
-              </div>
-            ) : (
-              <ol className="list-decimal list-inside space-y-1 text-slate-700 text-[8.5px] leading-relaxed">
-                <li>Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.</li>
-                <li>All business is transacted subject to standard Freight Forwarders Association Conditions.</li>
-                <li>No claims for discrepancies will be entertained unless notified in writing within 7 days.</li>
-                <li className="font-semibold text-slate-900">Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.</li>
-              </ol>
-            )}
-          </div>
-
-          {/* RIGHT: Bank Remittance Details */}
-          <div className="col-span-5 p-2.5 sm:p-3 bg-[#EEF3F8]/45 space-y-1.5">
-            <h4 className="font-black text-[#0F294A] uppercase text-[9.5px] pb-1 border-b border-slate-300/80">
-              Bank Remittance Details:
-            </h4>
-            <div className="grid grid-cols-3 gap-1 text-[8.5px]">
-              <span className="text-slate-500">Bank Name:</span>
-              <span className="col-span-2 font-bold text-slate-900">{settings?.bankName || 'ICICI Bank'}</span>
-              <span className="text-slate-500">A/C Name:</span>
-              <span className="col-span-2 font-bold text-slate-900">{settings?.bankAccountName || 'MSK LOGISTIC SOLUTION'}</span>
-              <span className="text-slate-500">A/C Number:</span>
-              <span className="col-span-2 font-mono font-bold text-slate-950">{settings?.bankAccountNo || '574005000006'}</span>
-              <span className="text-slate-500">IFSC Code:</span>
-              <span className="col-span-2 font-mono font-bold text-slate-900">{settings?.bankIfsc || 'ICIC0005740'}</span>
-              <span className="text-slate-500">Branch:</span>
-              <span className="col-span-2 text-slate-800">{settings?.bankBranch || 'Dronagiri Node (Nhava Sheva)'}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* ============================================================ */}
-        {/* 8. BOTTOM FOOTER BAR — DOCUMENT REF & AUTHORISED SIGNATORY */}
-        {/* ============================================================ */}
-        <div className="grid grid-cols-12 items-center p-2.5 sm:p-3 bg-transparent">
-          <div className="col-span-7 text-[8.5px] text-slate-600 space-y-1">
-            <p className="font-semibold text-[#0F294A]">
-              Official GST Tax Invoice
-            </p>
-            <p className="text-[7.5px] font-mono text-slate-500">
-              Invoice No: {invoice.invoiceNumber || 'MSK-TAX-INV'}
-            </p>
-            <p className="text-[7.5px] text-slate-500">
-              Subject to Navi Mumbai Jurisdiction. System-generated invoice for GST &amp; billing records.
-            </p>
-          </div>
-          <div className="col-span-5 text-center space-y-1">
-            <p className="text-[9px] font-bold text-[#0F294A] uppercase">
-              For {settings?.companyName || MSK_COMPANY_NAME}
-            </p>
-            <div className="h-12 flex items-center justify-center">
-              {settings?.signatureUrl ? (
-                <img src={settings.signatureUrl} alt="Signature" className="h-10 object-contain" />
               ) : (
-                <div className="w-32 border-b border-dashed border-slate-400 mt-6" />
+                <>
+                  <div className="flex justify-between py-1.5 px-3">
+                    <span className="font-bold text-slate-800 uppercase">SGST {sgstRate}%</span>
+                    <span className="font-mono font-bold text-slate-950">{formatCurrency(sgstAmount)}</span>
+                  </div>
+                  <div className="flex justify-between py-1.5 px-3">
+                    <span className="font-bold text-slate-800 uppercase">CGST {cgstRate}%</span>
+                    <span className="font-mono font-bold text-slate-950">{formatCurrency(cgstAmount)}</span>
+                  </div>
+                </>
+              )}
+              <div className="flex justify-between py-2 px-3 bg-[#EEF3F8]/80 font-black border-t-2 border-[#0F294A]">
+                <span className="uppercase text-[#0F294A] font-black">GRAND TOTAL</span>
+                <span className="font-mono font-black text-[#DC2626]">{formatCurrency(grandTotal)}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* ============================================================ */}
+          {/* 7. FOOTER — TERMS & CONDITIONS (LEFT) + BANK DETAILS (RIGHT) */}
+          {/* ============================================================ */}
+          <div className="grid grid-cols-12 border-b-2 border-[#0F294A] text-[9px] bg-transparent">
+            {/* LEFT: Terms & Conditions */}
+            <div className="col-span-7 p-2.5 sm:p-3 border-r-2 border-[#0F294A] space-y-1.5 bg-transparent">
+              <h4 className="font-black text-[#0F294A] uppercase text-[9.5px]">Terms &amp; Conditions:</h4>
+              {invoice.terms ? (
+                <div className="space-y-1 text-slate-700 text-[8.5px] leading-relaxed whitespace-pre-line">
+                  {invoice.terms}
+                </div>
+              ) : (
+                <ol className="list-decimal list-inside space-y-1 text-slate-700 text-[8.5px] leading-relaxed">
+                  <li>Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.</li>
+                  <li>All business is transacted subject to standard Freight Forwarders Association Conditions.</li>
+                  <li>No claims for discrepancies will be entertained unless notified in writing within 7 days.</li>
+                  <li className="font-semibold text-slate-900">Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.</li>
+                </ol>
               )}
             </div>
-            <p className="text-[8.5px] font-semibold text-slate-700">
-              Authorised Signatory
-            </p>
+
+            {/* RIGHT: Bank Remittance Details */}
+            <div className="col-span-5 p-2.5 sm:p-3 bg-[#EEF3F8]/45 space-y-1.5">
+              <h4 className="font-black text-[#0F294A] uppercase text-[9.5px] pb-1 border-b border-slate-300/80">
+                Bank Remittance Details:
+              </h4>
+              <div className="grid grid-cols-3 gap-1 text-[8.5px]">
+                <span className="text-slate-500">Bank Name:</span>
+                <span className="col-span-2 font-bold text-slate-900">{settings?.bankName || 'ICICI Bank'}</span>
+                <span className="text-slate-500">A/C Name:</span>
+                <span className="col-span-2 font-bold text-slate-900">{settings?.bankAccountName || 'MSK LOGISTIC SOLUTION'}</span>
+                <span className="text-slate-500">A/C Number:</span>
+                <span className="col-span-2 font-mono font-bold text-slate-950">{settings?.bankAccountNo || '574005000006'}</span>
+                <span className="text-slate-500">IFSC Code:</span>
+                <span className="col-span-2 font-mono font-bold text-slate-900">{settings?.bankIfsc || 'ICIC0005740'}</span>
+                <span className="text-slate-500">Branch:</span>
+                <span className="col-span-2 text-slate-800">{settings?.bankBranch || 'Dronagiri Node (Nhava Sheva)'}</span>
+              </div>
+            </div>
           </div>
-        </div>
+
+          {/* ============================================================ */}
+          {/* 8. BOTTOM FOOTER BAR — DOCUMENT REF & AUTHORISED SIGNATORY */}
+          {/* ============================================================ */}
+          <div className="grid grid-cols-12 items-center p-2.5 sm:p-3 bg-transparent">
+            <div className="col-span-7 text-[8.5px] text-slate-600 space-y-1">
+              <p className="font-semibold text-[#0F294A]">
+                Official GST Tax Invoice
+              </p>
+              <p className="text-[7.5px] font-mono text-slate-500">
+                Invoice No: {invoice.invoiceNumber || 'MSK-TAX-INV'}
+              </p>
+              <p className="text-[7.5px] text-slate-500">
+                Subject to Navi Mumbai Jurisdiction. System-generated invoice for GST &amp; billing records.
+              </p>
+            </div>
+            <div className="col-span-5 text-center space-y-1">
+              <p className="text-[9px] font-bold text-[#0F294A] uppercase">
+                For {settings?.companyName || MSK_COMPANY_NAME}
+              </p>
+              <div className="h-12 flex items-center justify-center">
+                {settings?.signatureUrl ? (
+                  <img src={settings.signatureUrl} alt="Signature" className="h-10 object-contain" />
+                ) : (
+                  <div className="w-32 border-b border-dashed border-slate-400 mt-6" />
+                )}
+              </div>
+              <p className="text-[8.5px] font-semibold text-slate-700">
+                Authorised Signatory
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     </div>

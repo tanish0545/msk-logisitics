@@ -207,12 +207,12 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
     formattedWords = `${formattedWords} Only`;
   }
 
-  const isProformo = (invoice as any).subtype === 'PROFORMO' ||
+  const isProforma = (invoice as any).subtype === 'Proforma' ||
     (invoice as any).subtype === 'PERFORMO' ||
-    Boolean(invoice.notes && (invoice.notes.includes('[SUBTYPE:PROFORMO]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-    (invoice as any).billType === 'PROFORMO' ||
+    Boolean(invoice.notes && (invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
+    (invoice as any).billType === 'Proforma' ||
     (invoice as any).billType === 'PERFORMO';
-  const bannerTitle = isProformo ? 'PROFORMO INVOICE' : 'EXPORT TAX INVOICE';
+  const bannerTitle = isProforma ? 'Proforma INVOICE' : 'EXPORT TAX INVOICE';
 
   // Derived metadata strictly from saved job/invoice/container records (no hardcoded fake defaults)
   const containerTypeSummary = containers.length > 0
@@ -510,7 +510,7 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
                 <tr key={idx} className={`divide-x divide-slate-200 ${idx % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'}`}>
                   <td className="py-2 px-1 text-center font-mono text-slate-600">{item.srNo}</td>
                   <td className="py-2 px-1.5 font-bold text-slate-950 leading-snug">
-                    {isProformo ? item.description : String(item.description || '').toUpperCase()}
+                    {isProforma ? item.description : String(item.description || '').toUpperCase()}
                   </td>
                   <td className="py-2 px-1 text-center font-mono text-slate-700">{item.hsnSacCode}</td>
                   <td className="py-2 px-1 text-center font-bold text-slate-900">{item.quantity}</td>

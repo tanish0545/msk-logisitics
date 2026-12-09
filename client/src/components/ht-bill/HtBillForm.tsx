@@ -162,8 +162,8 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
   const [sbSuggestions, setSbSuggestions] = useState<Array<{ sbNumber: string; sbDate: string; exporterName?: string }>>([]);
   const [chaSuggestions, setChaSuggestions] = useState<string[]>([]);
 
-  // H&T Subtype: 'HT_BILL' (H&T Bill) or 'PROFORMO' (Proformo Bill)
-  const [htSubtype, setHtSubtype] = useState<'HT_BILL' | 'PROFORMO'>('HT_BILL');
+  // H&T Subtype: 'HT_BILL' (H&T Bill) or 'Proforma' (Proforma Bill)
+  const [htSubtype, setHtSubtype] = useState<'HT_BILL' | 'Proforma'>('HT_BILL');
   const [workNumber, setWorkNumber] = useState('');
   const [logisticsService, setLogisticsService] = useState('');
   const [equipmentDetails, setEquipmentDetails] = useState('');
@@ -280,8 +280,8 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
           if (initialInvoice.currency) setCurrency(initialInvoice.currency);
 
           const notes = initialInvoice.notes || '';
-          if (notes.includes('[SUBTYPE:PROFORMO]') || notes.includes('[SUBTYPE:PERFORMO]') || initialInvoice.subtype === 'PROFORMO' || initialInvoice.subtype === 'PERFORMO') {
-            setHtSubtype('PROFORMO');
+          if (notes.includes('[SUBTYPE:Proforma]') || notes.includes('[SUBTYPE:PERFORMO]') || initialInvoice.subtype === 'Proforma' || initialInvoice.subtype === 'PERFORMO') {
+            setHtSubtype('Proforma');
           } else {
             setHtSubtype('HT_BILL');
           }
@@ -394,7 +394,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         const safe = isNaN(d.getTime()) ? new Date() : d;
         const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
         const period = `${months[safe.getMonth()] || 'JAN'}${String(safe.getFullYear()).slice(-2)}`;
-        const fallback = htSubtype === 'PROFORMO' ? `MSK/PI0001/${period}` : `MSK/HT0001/${period}`;
+        const fallback = htSubtype === 'Proforma' ? `MSK/PI0001/${period}` : `MSK/HT0001/${period}`;
         setAutoNumber(fallback);
         setInvoiceNumber((prev) => (!prev || !isCustomNumber ? fallback : prev));
       });
@@ -450,7 +450,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                 chargeMasterId: r.chargeMasterId || null,
                 code: r.code || undefined,
                 srNo: idx + 1,
-                description: htSubtype === 'PROFORMO' ? r.description : String(r.description || '').toUpperCase(),
+                description: htSubtype === 'Proforma' ? r.description : String(r.description || '').toUpperCase(),
                 hsnSacCode: r.hsnSacCode || '',
                 unit,
                 rate,
@@ -604,7 +604,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
   const handleAddCharge = (presetOrMaster?: any) => {
     const newId = `ch-${Date.now()}-${charges.length + 1}`;
     const rawDesc = presetOrMaster?.description || presetOrMaster?.name || '';
-    const desc = htSubtype === 'PROFORMO' ? rawDesc : String(rawDesc).toUpperCase();
+    const desc = htSubtype === 'Proforma' ? rawDesc : String(rawDesc).toUpperCase();
     const hasPreset = Boolean(presetOrMaster);
     const unit = presetOrMaster?.unit || 'PER_CONTAINER';
     const isPerContainer = hasPreset && (unit === 'PER_CONTAINER' || /per_container|per container/i.test(unit) || /handling|transportation|c-lashing|docking|sticker/i.test(rawDesc));
@@ -912,7 +912,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
       const mappedItems = activeCharges.map((ch, idx) => ({
         srNo: idx + 1,
         chargeMasterId: ch.chargeMasterId || null,
-        description: htSubtype === 'PROFORMO' ? ch.description.trim() : ch.description.trim().toUpperCase(),
+        description: htSubtype === 'Proforma' ? ch.description.trim() : ch.description.trim().toUpperCase(),
         hsnSacCode: ch.hsnSacCode || '',
         rate: Number(ch.rate),
         quantity: Number(ch.quantity),
@@ -924,7 +924,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
       }));
 
       const metaLines = [
-        htSubtype === 'PROFORMO' ? '[SUBTYPE:PROFORMO]' : '[SUBTYPE:HT_BILL]',
+        htSubtype === 'Proforma' ? '[SUBTYPE:Proforma]' : '[SUBTYPE:HT_BILL]',
         workNumber.trim() ? `Work No: ${workNumber.trim()}` : '',
         logisticsService.trim() ? `Logistics Service: ${logisticsService.trim()}` : '',
         equipmentDetails.trim() ? `Equipment: ${equipmentDetails.trim()}` : '',
@@ -1011,22 +1011,21 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-gradient-to-r from-slate-900 via-slate-800 to-red-950 text-white shrink-0">
           <div className="flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-md ${htSubtype === 'PROFORMO' ? 'bg-[#1A5699]' : 'bg-red-600'}`}>
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-md ${htSubtype === 'Proforma' ? 'bg-[#1A5699]' : 'bg-red-600'}`}>
               <Truck className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded border ${
-                  htSubtype === 'PROFORMO'
+                <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded border ${htSubtype === 'Proforma'
                     ? 'text-blue-200 bg-blue-950/80 border-blue-700/50'
                     : 'text-red-300 bg-red-950/80 border-red-700/50'
-                }`}>
-                  {htSubtype === 'PROFORMO' ? 'PROFORMO SUBTYPE' : 'H&T BILL'}
+                  }`}>
+                  {htSubtype === 'Proforma' ? 'Proforma SUBTYPE' : 'H&T BILL'}
                 </span>
                 <span className="text-xs text-slate-300 font-medium">Handling & Transportation Workflow</span>
               </div>
               <h2 className="text-lg font-black tracking-tight text-white mt-0.5">
-                {htSubtype === 'PROFORMO' ? 'Create Proformo Bill (H&T Proformo)' : 'Create H & T Export Tax Invoice'}
+                {htSubtype === 'Proforma' ? 'Create Proforma Bill (H&T Proforma)' : 'Create H & T Export Tax Invoice'}
               </h2>
             </div>
           </div>
@@ -1060,26 +1059,24 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                     <button
                       type="button"
                       onClick={() => setHtSubtype('HT_BILL')}
-                      className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                        htSubtype === 'HT_BILL'
+                      className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${htSubtype === 'HT_BILL'
                           ? 'bg-red-600 text-white border-red-600 shadow-xs'
                           : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                      }`}
+                        }`}
                     >
                       <Truck className="w-3.5 h-3.5 shrink-0" />
                       <span>H&amp;T Bill</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => setHtSubtype('PROFORMO')}
-                      className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                        htSubtype === 'PROFORMO'
+                      onClick={() => setHtSubtype('Proforma')}
+                      className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] border transition-all cursor-pointer flex items-center justify-center gap-1.5 ${htSubtype === 'Proforma'
                           ? 'bg-[#1A5699] text-white border-[#1A5699] shadow-xs'
                           : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                      }`}
+                        }`}
                     >
                       <FileText className="w-3.5 h-3.5 shrink-0" />
-                      <span>Proformo Bill</span>
+                      <span>Proforma Bill</span>
                     </button>
                   </div>
                 </div>
@@ -1256,10 +1253,10 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                         {parties.filter((p) =>
                           p.legalName.toLowerCase().includes(billToName.toLowerCase())
                         ).length === 0 && (
-                          <div className="px-3 py-2 text-[10px] text-blue-700 bg-blue-50/70">
-                            Party "{billToName}" will be auto-saved to Central Party Master upon bill creation.
-                          </div>
-                        )}
+                            <div className="px-3 py-2 text-[10px] text-blue-700 bg-blue-50/70">
+                              Party "{billToName}" will be auto-saved to Central Party Master upon bill creation.
+                            </div>
+                          )}
                       </div>
                     )}
                   </div>
@@ -1318,176 +1315,175 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
 
               {/* Details (Job, Shipping Bills & Exporter) */}
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 flex flex-col justify-between min-w-0">
-                  <h3 className="font-bold text-slate-900 uppercase text-[11px] flex items-center gap-1.5 pb-1 border-b border-slate-200">
-                    <FileText className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Details (Job, S/B, Exporter &amp; CHA)</span>
-                  </h3>
+                <h3 className="font-bold text-slate-900 uppercase text-[11px] flex items-center gap-1.5 pb-1 border-b border-slate-200">
+                  <FileText className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Details (Job, S/B, Exporter &amp; CHA)</span>
+                </h3>
 
-                  {/* Subsection A: Job Details */}
-                  <div className="space-y-2 bg-white p-2.5 rounded-lg border border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
-                      1. Job Reference
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-semibold text-slate-600 mb-0.5">
-                          Job Number
-                        </label>
+                {/* Subsection A: Job Details */}
+                <div className="space-y-2 bg-white p-2.5 rounded-lg border border-slate-200">
+                  <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
+                    1. Job Reference
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="min-w-0">
+                      <label className="block text-[9.5px] font-semibold text-slate-600 mb-0.5">
+                        Job Number
+                      </label>
+                      <input
+                        type="text"
+                        value={jobNo}
+                        onChange={(e) => setJobNo(e.target.value)}
+                        className="w-full min-w-0 px-2 py-1.5 bg-slate-50 border border-slate-300 rounded font-mono font-bold text-slate-900 text-xs focus:ring-1 focus:ring-blue-500 focus:bg-white"
+                        placeholder="Enter Job Number"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label className="block text-[9.5px] font-semibold text-slate-600 mb-0.5">
+                        Job Date
+                      </label>
+                      <input
+                        type="date"
+                        value={jobDate}
+                        onChange={(e) => setJobDate(e.target.value)}
+                        className="w-full min-w-0 px-2 py-1.5 bg-slate-50 border border-slate-300 rounded text-slate-800 text-xs font-medium focus:ring-1 focus:ring-blue-500 focus:bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Subsection B: Shipping Bill Details */}
+                <div className="space-y-1.5 bg-white p-2.5 rounded-lg border border-slate-200">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider truncate">
+                        2. Shipping Bill Entries ({shippingBills.length}/{MAX_SHIPPING_BILLS})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddShippingBill}
+                      disabled={shippingBills.length >= MAX_SHIPPING_BILLS}
+                      title={shippingBills.length >= MAX_SHIPPING_BILLS ? `Maximum ${MAX_SHIPPING_BILLS} shipping bill entries allowed` : 'Add Shipping Bill'}
+                      className={`px-2 py-0.5 border rounded text-[10px] font-bold flex items-center gap-1 transition-colors shrink-0 ${shippingBills.length >= MAX_SHIPPING_BILLS
+                          ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                          : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 cursor-pointer'
+                        }`}
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{shippingBills.length >= MAX_SHIPPING_BILLS ? 'Max 10 S/B' : 'Add S/B'}</span>
+                    </button>
+                  </div>
+                  {(sbLimitMsg || shippingBills.length >= MAX_SHIPPING_BILLS) && (
+                    <p className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                      {sbLimitMsg || `Maximum ${MAX_SHIPPING_BILLS} shipping bill entries reached for this H&T invoice.`}
+                    </p>
+                  )}
+
+                  <div className="max-h-40 overflow-y-auto overflow-x-hidden space-y-1.5 pr-0.5">
+                    {shippingBills.map((sb, idx) => (
+                      <div key={sb.id} className="grid grid-cols-12 items-center gap-1.5 bg-slate-50 p-1.5 rounded border border-slate-200">
+                        <span className="col-span-1 text-[10px] font-mono font-bold text-slate-500 text-center">
+                          #{idx + 1}
+                        </span>
                         <input
                           type="text"
-                          value={jobNo}
-                          onChange={(e) => setJobNo(e.target.value)}
-                          className="w-full min-w-0 px-2 py-1.5 bg-slate-50 border border-slate-300 rounded font-mono font-bold text-slate-900 text-xs focus:ring-1 focus:ring-blue-500 focus:bg-white"
-                          placeholder="Enter Job Number"
+                          list="ht-sb-suggestions"
+                          value={sb.sbNumber}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase();
+                            handleUpdateShippingBill(sb.id, 'sbNumber', val);
+                            const match = sbSuggestions.find((s) => s.sbNumber.toUpperCase() === val.trim());
+                            if (match?.sbDate && !sb.sbDate) {
+                              handleUpdateShippingBill(sb.id, 'sbDate', match.sbDate);
+                            }
+                          }}
+                          placeholder="Shipping Bill No."
+                          className="col-span-6 min-w-0 px-2 py-1 bg-white border border-slate-300 rounded font-mono font-bold text-slate-900 text-[11px] focus:ring-1 focus:ring-blue-500"
                         />
-                      </div>
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-semibold text-slate-600 mb-0.5">
-                          Job Date
-                        </label>
                         <input
                           type="date"
-                          value={jobDate}
-                          onChange={(e) => setJobDate(e.target.value)}
-                          className="w-full min-w-0 px-2 py-1.5 bg-slate-50 border border-slate-300 rounded text-slate-800 text-xs font-medium focus:ring-1 focus:ring-blue-500 focus:bg-white"
+                          value={sb.sbDate}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'sbDate', e.target.value)}
+                          className="col-span-4 min-w-0 px-1.5 py-1 bg-white border border-slate-300 rounded text-slate-800 text-[11px] focus:ring-1 focus:ring-blue-500"
                         />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveShippingBill(sb.id)}
+                          className="col-span-1 flex justify-center p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors cursor-pointer"
+                          title="Remove Shipping Bill"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                    </div>
-                  </div>
-
-                  {/* Subsection B: Shipping Bill Details */}
-                  <div className="space-y-1.5 bg-white p-2.5 rounded-lg border border-slate-200">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider truncate">
-                          2. Shipping Bill Entries ({shippingBills.length}/{MAX_SHIPPING_BILLS})
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleAddShippingBill}
-                        disabled={shippingBills.length >= MAX_SHIPPING_BILLS}
-                        title={shippingBills.length >= MAX_SHIPPING_BILLS ? `Maximum ${MAX_SHIPPING_BILLS} shipping bill entries allowed` : 'Add Shipping Bill'}
-                        className={`px-2 py-0.5 border rounded text-[10px] font-bold flex items-center gap-1 transition-colors shrink-0 ${
-                          shippingBills.length >= MAX_SHIPPING_BILLS
-                            ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
-                            : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 cursor-pointer'
-                        }`}
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>{shippingBills.length >= MAX_SHIPPING_BILLS ? 'Max 10 S/B' : 'Add S/B'}</span>
-                      </button>
-                    </div>
-                    {(sbLimitMsg || shippingBills.length >= MAX_SHIPPING_BILLS) && (
-                      <p className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
-                        {sbLimitMsg || `Maximum ${MAX_SHIPPING_BILLS} shipping bill entries reached for this H&T invoice.`}
-                      </p>
-                    )}
-
-                    <div className="max-h-40 overflow-y-auto overflow-x-hidden space-y-1.5 pr-0.5">
-                      {shippingBills.map((sb, idx) => (
-                        <div key={sb.id} className="grid grid-cols-12 items-center gap-1.5 bg-slate-50 p-1.5 rounded border border-slate-200">
-                          <span className="col-span-1 text-[10px] font-mono font-bold text-slate-500 text-center">
-                            #{idx + 1}
-                          </span>
-                          <input
-                            type="text"
-                            list="ht-sb-suggestions"
-                            value={sb.sbNumber}
-                            onChange={(e) => {
-                              const val = e.target.value.toUpperCase();
-                              handleUpdateShippingBill(sb.id, 'sbNumber', val);
-                              const match = sbSuggestions.find((s) => s.sbNumber.toUpperCase() === val.trim());
-                              if (match?.sbDate && !sb.sbDate) {
-                                handleUpdateShippingBill(sb.id, 'sbDate', match.sbDate);
-                              }
-                            }}
-                            placeholder="Shipping Bill No."
-                            className="col-span-6 min-w-0 px-2 py-1 bg-white border border-slate-300 rounded font-mono font-bold text-slate-900 text-[11px] focus:ring-1 focus:ring-blue-500"
-                          />
-                          <input
-                            type="date"
-                            value={sb.sbDate}
-                            onChange={(e) => handleUpdateShippingBill(sb.id, 'sbDate', e.target.value)}
-                            className="col-span-4 min-w-0 px-1.5 py-1 bg-white border border-slate-300 rounded text-slate-800 text-[11px] focus:ring-1 focus:ring-blue-500"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveShippingBill(sb.id)}
-                            className="col-span-1 flex justify-center p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors cursor-pointer"
-                            title="Remove Shipping Bill"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
+                    ))}
+                    <datalist id="ht-sb-suggestions">
+                      {sbSuggestions.map((s) => (
+                        <option key={s.sbNumber} value={s.sbNumber}>
+                          {s.sbDate ? `${s.sbNumber} (${s.sbDate})` : s.sbNumber}{s.exporterName ? ` — ${s.exporterName}` : ''}
+                        </option>
                       ))}
-                      <datalist id="ht-sb-suggestions">
-                        {sbSuggestions.map((s) => (
-                          <option key={s.sbNumber} value={s.sbNumber}>
-                            {s.sbDate ? `${s.sbNumber} (${s.sbDate})` : s.sbNumber}{s.exporterName ? ` — ${s.exporterName}` : ''}
+                    </datalist>
+                  </div>
+                </div>
+
+                {/* Subsection C: Exporter and CHA Details */}
+                <div className="space-y-2 bg-white p-2.5 rounded-lg border border-slate-200">
+                  <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
+                    3. Exporter & CHA Reference
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[9.5px] font-semibold text-slate-600 mb-0.5">
+                        Exporter Name
+                      </label>
+                      <select
+                        value={exporterId}
+                        onChange={(e) => {
+                          setExporterId(e.target.value);
+                          const found = exporters.find((x) => x.id === e.target.value);
+                          if (found) setExporterName(found.name);
+                        }}
+                        className="w-full px-2 py-1 bg-slate-50 border border-slate-300 rounded text-slate-900 text-xs font-medium mb-1"
+                      >
+                        <option value="">-- Choose from Exporter Master --</option>
+                        {exporters.map((exp) => (
+                          <option key={exp.id} value={exp.id}>
+                            {exp.name} {exp.code ? `(${exp.code})` : ''}
                           </option>
                         ))}
+                      </select>
+                      <input
+                        type="text"
+                        value={exporterName}
+                        onChange={(e) => setExporterName(e.target.value)}
+                        placeholder="Exporter Legal Name"
+                        className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-slate-900 text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[9.5px] font-semibold text-slate-600 mb-0.5">
+                        CHA Name (Custom House Agent)
+                      </label>
+                      <input
+                        type="text"
+                        list="cha-suggestions"
+                        value={chaName}
+                        onChange={(e) => setChaName(e.target.value)}
+                        placeholder="Custom House Agent"
+                        className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-slate-900 text-xs font-semibold focus:ring-1 focus:ring-blue-500"
+                      />
+                      <datalist id="cha-suggestions">
+                        {chaSuggestions.map((name) => (
+                          <option key={name} value={name} />
+                        ))}
                       </datalist>
+                      <span className="text-[9px] text-slate-400 mt-1 block">
+                        Select suggestion or type custom CHA name
+                      </span>
                     </div>
                   </div>
-
-                  {/* Subsection C: Exporter and CHA Details */}
-                  <div className="space-y-2 bg-white p-2.5 rounded-lg border border-slate-200">
-                    <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider block">
-                      3. Exporter & CHA Reference
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div>
-                        <label className="block text-[9.5px] font-semibold text-slate-600 mb-0.5">
-                          Exporter Name
-                        </label>
-                        <select
-                          value={exporterId}
-                          onChange={(e) => {
-                            setExporterId(e.target.value);
-                            const found = exporters.find((x) => x.id === e.target.value);
-                            if (found) setExporterName(found.name);
-                          }}
-                          className="w-full px-2 py-1 bg-slate-50 border border-slate-300 rounded text-slate-900 text-xs font-medium mb-1"
-                        >
-                          <option value="">-- Choose from Exporter Master --</option>
-                          {exporters.map((exp) => (
-                            <option key={exp.id} value={exp.id}>
-                              {exp.name} {exp.code ? `(${exp.code})` : ''}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          value={exporterName}
-                          onChange={(e) => setExporterName(e.target.value)}
-                          placeholder="Exporter Legal Name"
-                          className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-slate-900 text-xs font-semibold"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[9.5px] font-semibold text-slate-600 mb-0.5">
-                          CHA Name (Custom House Agent)
-                        </label>
-                        <input
-                          type="text"
-                          list="cha-suggestions"
-                          value={chaName}
-                          onChange={(e) => setChaName(e.target.value)}
-                          placeholder="Custom House Agent"
-                          className="w-full px-2 py-1 bg-white border border-slate-300 rounded text-slate-900 text-xs font-semibold focus:ring-1 focus:ring-blue-500"
-                        />
-                        <datalist id="cha-suggestions">
-                          {chaSuggestions.map((name) => (
-                            <option key={name} value={name} />
-                          ))}
-                        </datalist>
-                        <span className="text-[9px] text-slate-400 mt-1 block">
-                          Select suggestion or type custom CHA name
-                        </span>
-                      </div>
-                    </div>
-                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1618,191 +1614,191 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                 </div>
               ) : (
                 containers.map((c, idx) => {
-                const { emptyDays, cargoDays, loadedDays } = getContainerDays(c);
-                return (
-                  <div key={c.id} className="p-3.5 bg-slate-50/70 border border-slate-200 rounded-xl space-y-2.5 shadow-2xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="w-5 h-5 rounded-full bg-blue-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
-                        <span className="font-bold text-slate-900 text-xs">
-                          Container #{idx + 1} Specifications
-                        </span>
+                  const { emptyDays, cargoDays, loadedDays } = getContainerDays(c);
+                  return (
+                    <div key={c.id} className="p-3.5 bg-slate-50/70 border border-slate-200 rounded-xl space-y-2.5 shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full bg-blue-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="font-bold text-slate-900 text-xs">
+                            Container #{idx + 1} Specifications
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded font-semibold">
+                            Empty: {emptyDays}d | Carting: {cargoDays}d | Loaded: {loadedDays}d
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveContainer(c.id)}
+                            className="p-1 text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
+                            title="Remove Container"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-mono text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded font-semibold">
-                          Empty: {emptyDays}d | Carting: {cargoDays}d | Loaded: {loadedDays}d
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveContainer(c.id)}
-                          className="p-1 text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
-                          title="Remove Container"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+
+                      {/* 11 Points Operational Matrix Grid - Exact Final 12-Col Sequence */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 text-[10.5px]">
+                        {/* 1. Container No. */}
+                        <div className="min-w-0 sm:col-span-2">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">1.</span> Container No.
+                          </label>
+                          <input
+                            type="text"
+                            value={c.containerNumber}
+                            onChange={(e) => handleUpdateContainer(c.id, 'containerNumber', e.target.value.toUpperCase())}
+                            className="w-full min-w-0 font-mono font-bold text-slate-950 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                            placeholder="e.g. MSCU4810294"
+                          />
+                        </div>
+
+                        {/* 2. Size */}
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">2.</span> Size
+                          </label>
+                          <select
+                            value={c.size}
+                            onChange={(e) => handleUpdateContainer(c.id, 'size', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 border border-slate-300 rounded text-xs bg-white font-bold text-slate-900"
+                          >
+                            {CONTAINER_SIZES.map((sz) => (
+                              <option key={sz} value={sz}>{sz}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* 3. Type */}
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">3.</span> Type
+                          </label>
+                          <select
+                            value={c.type}
+                            onChange={(e) => handleUpdateContainer(c.id, 'type', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 border border-slate-300 rounded text-xs bg-white font-bold text-slate-900"
+                          >
+                            {CONTAINER_TYPES.map((tp) => (
+                              <option key={tp} value={tp}>{tp}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* 4. Empty In */}
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">4.</span> Empty In
+                          </label>
+                          <input
+                            type="date"
+                            value={c.emptyGateInDate}
+                            onChange={(e) => handleUpdateContainer(c.id, 'emptyGateInDate', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                          />
+                        </div>
+
+                        {/* 5. Carting Date */}
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">5.</span> Carting Date
+                          </label>
+                          <input
+                            type="date"
+                            value={c.cartingDate}
+                            onChange={(e) => handleUpdateContainer(c.id, 'cartingDate', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                          />
+                        </div>
+
+                        {/* 6. Stuffing Date */}
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">6.</span> Stuffing Date
+                          </label>
+                          <input
+                            type="date"
+                            value={c.stuffingDate}
+                            onChange={(e) => handleUpdateContainer(c.id, 'stuffingDate', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                          />
+                        </div>
+
+                        {/* 7. Loaded Container Out */}
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">7.</span> Loaded Container Out
+                          </label>
+                          <input
+                            type="date"
+                            value={c.lddOutDate}
+                            onChange={(e) => handleUpdateContainer(c.id, 'lddOutDate', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                          />
+                        </div>
+
+                        {/* 8. No. of Carting Days */}
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">8.</span> No. of Carting Days
+                          </label>
+                          <input
+                            type="text"
+                            value={cargoDays > 0 ? `${cargoDays} Days` : ''}
+                            readOnly
+                            placeholder="Auto on dates"
+                            className="w-full min-w-0 px-2 py-1.5 bg-slate-100 border border-slate-300 rounded font-bold text-xs text-slate-800"
+                          />
+                        </div>
+
+                        {/* 9. Empty GR */}
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">9.</span> Empty GR
+                          </label>
+                          <input
+                            type="text"
+                            value={emptyDays > 0 ? `${emptyDays} Days` : ''}
+                            readOnly
+                            placeholder="Auto on dates"
+                            className="w-full min-w-0 px-2 py-1.5 bg-slate-100 border border-slate-300 rounded font-bold text-xs text-slate-800"
+                          />
+                        </div>
+
+                        {/* 10. Loaded GR */}
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">10.</span> Loaded GR
+                          </label>
+                          <input
+                            type="text"
+                            value={c.loadedGr || ''}
+                            onChange={(e) => handleUpdateContainer(c.id, 'loadedGr', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-900"
+                            placeholder={loadedDays > 0 ? `${loadedDays} Days` : 'Optional'}
+                          />
+                        </div>
+
+                        {/* 11. Logistic Service */}
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            <span className="text-blue-700 font-mono font-bold">11.</span> Logistic Service
+                          </label>
+                          <input
+                            type="text"
+                            value={c.logisticsService || ''}
+                            onChange={(e) => handleUpdateContainer(c.id, 'logisticsService', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900"
+                            placeholder="e.g. H&T Haulage"
+                          />
+                        </div>
                       </div>
                     </div>
-
-                    {/* 11 Points Operational Matrix Grid - Exact Final 12-Col Sequence */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 text-[10.5px]">
-                      {/* 1. Container No. */}
-                      <div className="min-w-0 sm:col-span-2">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">1.</span> Container No.
-                        </label>
-                        <input
-                          type="text"
-                          value={c.containerNumber}
-                          onChange={(e) => handleUpdateContainer(c.id, 'containerNumber', e.target.value.toUpperCase())}
-                          className="w-full min-w-0 font-mono font-bold text-slate-950 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
-                          placeholder="e.g. MSCU4810294"
-                        />
-                      </div>
-
-                      {/* 2. Size */}
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">2.</span> Size
-                        </label>
-                        <select
-                          value={c.size}
-                          onChange={(e) => handleUpdateContainer(c.id, 'size', e.target.value)}
-                          className="w-full min-w-0 px-2 py-1.5 border border-slate-300 rounded text-xs bg-white font-bold text-slate-900"
-                        >
-                          {CONTAINER_SIZES.map((sz) => (
-                            <option key={sz} value={sz}>{sz}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {/* 3. Type */}
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">3.</span> Type
-                        </label>
-                        <select
-                          value={c.type}
-                          onChange={(e) => handleUpdateContainer(c.id, 'type', e.target.value)}
-                          className="w-full min-w-0 px-2 py-1.5 border border-slate-300 rounded text-xs bg-white font-bold text-slate-900"
-                        >
-                          {CONTAINER_TYPES.map((tp) => (
-                            <option key={tp} value={tp}>{tp}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {/* 4. Empty In */}
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">4.</span> Empty In
-                        </label>
-                        <input
-                          type="date"
-                          value={c.emptyGateInDate}
-                          onChange={(e) => handleUpdateContainer(c.id, 'emptyGateInDate', e.target.value)}
-                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
-                        />
-                      </div>
-
-                      {/* 5. Carting Date */}
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">5.</span> Carting Date
-                        </label>
-                        <input
-                          type="date"
-                          value={c.cartingDate}
-                          onChange={(e) => handleUpdateContainer(c.id, 'cartingDate', e.target.value)}
-                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
-                        />
-                      </div>
-
-                      {/* 6. Stuffing Date */}
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">6.</span> Stuffing Date
-                        </label>
-                        <input
-                          type="date"
-                          value={c.stuffingDate}
-                          onChange={(e) => handleUpdateContainer(c.id, 'stuffingDate', e.target.value)}
-                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
-                        />
-                      </div>
-
-                      {/* 7. Loaded Container Out */}
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">7.</span> Loaded Container Out
-                        </label>
-                        <input
-                          type="date"
-                          value={c.lddOutDate}
-                          onChange={(e) => handleUpdateContainer(c.id, 'lddOutDate', e.target.value)}
-                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
-                        />
-                      </div>
-
-                      {/* 8. No. of Carting Days */}
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">8.</span> No. of Carting Days
-                        </label>
-                        <input
-                          type="text"
-                          value={cargoDays > 0 ? `${cargoDays} Days` : ''}
-                          readOnly
-                          placeholder="Auto on dates"
-                          className="w-full min-w-0 px-2 py-1.5 bg-slate-100 border border-slate-300 rounded font-bold text-xs text-slate-800"
-                        />
-                      </div>
-
-                      {/* 9. Empty GR */}
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">9.</span> Empty GR
-                        </label>
-                        <input
-                          type="text"
-                          value={emptyDays > 0 ? `${emptyDays} Days` : ''}
-                          readOnly
-                          placeholder="Auto on dates"
-                          className="w-full min-w-0 px-2 py-1.5 bg-slate-100 border border-slate-300 rounded font-bold text-xs text-slate-800"
-                        />
-                      </div>
-
-                      {/* 10. Loaded GR */}
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">10.</span> Loaded GR
-                        </label>
-                        <input
-                          type="text"
-                          value={c.loadedGr || ''}
-                          onChange={(e) => handleUpdateContainer(c.id, 'loadedGr', e.target.value)}
-                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-900"
-                          placeholder={loadedDays > 0 ? `${loadedDays} Days` : 'Optional'}
-                        />
-                      </div>
-
-                      {/* 11. Logistic Service */}
-                      <div className="min-w-0">
-                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                          <span className="text-blue-700 font-mono font-bold">11.</span> Logistic Service
-                        </label>
-                        <input
-                          type="text"
-                          value={c.logisticsService || ''}
-                          onChange={(e) => handleUpdateContainer(c.id, 'logisticsService', e.target.value)}
-                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900"
-                          placeholder="e.g. H&T Haulage"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
+                  );
                 })
               )}
             </div>
@@ -1873,27 +1869,27 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                   {masterCharges.map((cm, idx) => {
                     const effectiveSac = isStandardHtServiceDescription(cm.name) ? HT_DEFAULT_SAC_CODE : (cm.hsnSacCode || '');
                     return (
-                    <button
-                      key={cm.id || idx}
-                      type="button"
-                      onClick={() => handleAddCharge({
-                        chargeMasterId: cm.id,
-                        code: cm.code,
-                        description: htSubtype === 'PROFORMO' ? cm.name : String(cm.name || '').toUpperCase(),
-                        hsnSacCode: effectiveSac,
-                        unit: cm.unit || 'PER_CONTAINER',
-                        rate: cm.defaultRate || 0,
-                        gstRate: cm.gstRate || 18,
-                      })}
-                      className="px-2 py-1 rounded-md border text-[10px] font-medium transition-colors shadow-2xs bg-blue-50/60 border-blue-200 text-blue-900 hover:bg-blue-100 flex items-center gap-1"
-                      title={`${cm.name} (Rate: ₹${cm.defaultRate || 0}${effectiveSac ? `, SAC: ${effectiveSac}` : ''}, Unit: ${cm.unit || 'PER_CONTAINER'})`}
-                    >
-                      <span className="font-mono text-[9px] opacity-70">#{idx + 1}</span>
-                      <span>+ {(htSubtype === 'PROFORMO' ? cm.name : String(cm.name || '').toUpperCase()).split(' (')[0]}</span>
-                      <span className="text-[9px] font-bold text-blue-700 bg-white/80 px-1 py-0.2 rounded border border-blue-200">
-                        ₹{(cm.defaultRate || 0).toLocaleString('en-IN')}
-                      </span>
-                    </button>
+                      <button
+                        key={cm.id || idx}
+                        type="button"
+                        onClick={() => handleAddCharge({
+                          chargeMasterId: cm.id,
+                          code: cm.code,
+                          description: htSubtype === 'Proforma' ? cm.name : String(cm.name || '').toUpperCase(),
+                          hsnSacCode: effectiveSac,
+                          unit: cm.unit || 'PER_CONTAINER',
+                          rate: cm.defaultRate || 0,
+                          gstRate: cm.gstRate || 18,
+                        })}
+                        className="px-2 py-1 rounded-md border text-[10px] font-medium transition-colors shadow-2xs bg-blue-50/60 border-blue-200 text-blue-900 hover:bg-blue-100 flex items-center gap-1"
+                        title={`${cm.name} (Rate: ₹${cm.defaultRate || 0}${effectiveSac ? `, SAC: ${effectiveSac}` : ''}, Unit: ${cm.unit || 'PER_CONTAINER'})`}
+                      >
+                        <span className="font-mono text-[9px] opacity-70">#{idx + 1}</span>
+                        <span>+ {(htSubtype === 'Proforma' ? cm.name : String(cm.name || '').toUpperCase()).split(' (')[0]}</span>
+                        <span className="text-[9px] font-bold text-blue-700 bg-white/80 px-1 py-0.2 rounded border border-blue-200">
+                          ₹{(cm.defaultRate || 0).toLocaleString('en-IN')}
+                        </span>
+                      </button>
                     );
                   })}
                 </div>
@@ -1949,7 +1945,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           value={ch.description}
                           onChange={(e) => {
                             const rawVal = e.target.value;
-                            const val = htSubtype === 'PROFORMO' ? rawVal : rawVal.toUpperCase();
+                            const val = htSubtype === 'Proforma' ? rawVal : rawVal.toUpperCase();
                             const valKey = normalizeHtServiceKey(val);
                             const matched = masterCharges.find(
                               (m) =>
@@ -1969,7 +1965,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                                   const amt = qty * rate;
                                   const canonicalDesc = isStdOption
                                     ? (DEFAULT_HT_SERVICE_DESCRIPTIONS.find((o) => normalizeHtServiceKey(o) === valKey) || val.toUpperCase())
-                                    : (htSubtype === 'PROFORMO' ? (matched?.name || rawVal) : (matched?.name || val).toUpperCase());
+                                    : (htSubtype === 'Proforma' ? (matched?.name || rawVal) : (matched?.name || val).toUpperCase());
                                   return {
                                     ...item,
                                     chargeMasterId: matched?.id || item.chargeMasterId || null,
@@ -1988,7 +1984,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                               handleUpdateCharge(ch.id, 'description', val);
                             }
                           }}
-                          className={`w-full px-2 py-1 border border-slate-200 rounded font-semibold text-slate-900 text-xs ${htSubtype === 'PROFORMO' ? '' : 'uppercase'}`}
+                          className={`w-full px-2 py-1 border border-slate-200 rounded font-semibold text-slate-900 text-xs ${htSubtype === 'Proforma' ? '' : 'uppercase'}`}
                           placeholder="Select or type H&T Service Description (UPPERCASE)"
                         />
                         <datalist id={`charges-datalist-${ch.id}`}>
@@ -1998,7 +1994,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           {masterCharges
                             .filter((cm) => !isStandardHtServiceDescription(cm.name))
                             .map((cm) => (
-                              <option key={cm.id} value={htSubtype === 'PROFORMO' ? cm.name : String(cm.name || '').toUpperCase()}>
+                              <option key={cm.id} value={htSubtype === 'Proforma' ? cm.name : String(cm.name || '').toUpperCase()}>
                                 Rate: ₹{cm.defaultRate || 0}{cm.hsnSacCode ? ` | SAC: ${cm.hsnSacCode}` : ''} | Code: {cm.code}
                               </option>
                             ))}

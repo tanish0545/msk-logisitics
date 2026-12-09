@@ -32,7 +32,7 @@ const ROLE_CARDS = [
     title: 'Account Manager',
     description: 'Manages billing, parties, charges, receivables & financial reports.',
     permissions: [
-      'Tax Invoices, H&T, Proformo, Clearance & Credit Notes',
+      'Tax Invoices, H&T, Proforma, Clearance & Credit Notes',
       'Parties Master & Charge Rates Setup',
       'Payment Register & Outstanding Ledgers',
       'Billing Reports & GST Summary Export',
@@ -221,11 +221,10 @@ export const UsersPage: React.FC = () => {
           return (
             <div
               key={r.role}
-              className={`rounded-2xl border p-5 shadow-xs transition-all flex flex-col justify-between ${
-                isCurrent
+              className={`rounded-2xl border p-5 shadow-xs transition-all flex flex-col justify-between ${isCurrent
                   ? 'border-[#0F294A] bg-slate-50/40 ring-1 ring-[#0F294A]/15'
                   : 'border-[#DCE6F1] bg-white'
-              }`}
+                }`}
             >
               <div>
                 <div className="flex items-center justify-between mb-2.5">
@@ -309,27 +308,24 @@ export const UsersPage: React.FC = () => {
                       <td className="py-3 font-mono text-slate-600">{u.email}</td>
                       <td className="py-3">
                         <span
-                          className={`inline-flex px-2.5 py-0.5 rounded text-[10.5px] font-bold ${
-                            u.role === 'ADMIN'
+                          className={`inline-flex px-2.5 py-0.5 rounded text-[10.5px] font-bold ${u.role === 'ADMIN'
                               ? 'bg-red-50 text-red-700 border border-red-200'
                               : u.role === 'ACCOUNT_MANAGER' || u.role === 'ACCOUNTANT'
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          }`}
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            }`}
                         >
                           {u.role}
                         </span>
                       </td>
                       <td className="py-3">
                         <span
-                          className={`inline-flex items-center gap-1.5 text-[10.5px] font-bold ${
-                            isActive ? 'text-emerald-600' : 'text-slate-400'
-                          }`}
+                          className={`inline-flex items-center gap-1.5 text-[10.5px] font-bold ${isActive ? 'text-emerald-600' : 'text-slate-400'
+                            }`}
                         >
                           <span
-                            className={`w-2 h-2 rounded-full ${
-                              isActive ? 'bg-emerald-500' : 'bg-slate-300'
-                            }`}
+                            className={`w-2 h-2 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-slate-300'
+                              }`}
                           />
                           {isActive ? 'Active' : 'Inactive'}
                         </span>
@@ -352,11 +348,10 @@ export const UsersPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleToggleActive(u)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                                isActive
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${isActive
                                   ? 'border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800'
                                   : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
-                              }`}
+                                }`}
                             >
                               <Power className="w-3 h-3" />
                               <span>{isActive ? 'Disable' : 'Enable'}</span>

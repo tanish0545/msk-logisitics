@@ -35,13 +35,13 @@ export class EmailService {
    * Helper to derive readable invoice type label across all supported invoice types
    */
   static getInvoiceTypeLabel(billType?: string | null, subtype?: string | null, notes?: string | null): string {
-    const isProformo =
-      billType === 'PROFORMO' ||
+    const isProforma =
+      billType === 'Proforma' ||
       billType === 'PERFORMO' ||
-      subtype === 'PROFORMO' ||
+      subtype === 'Proforma' ||
       subtype === 'PERFORMO' ||
-      Boolean(notes && (notes.includes('[SUBTYPE:PROFORMO]') || notes.includes('[SUBTYPE:PERFORMO]')));
-    if (isProformo) return 'Proformo Invoice';
+      Boolean(notes && (notes.includes('[SUBTYPE:Proforma]') || notes.includes('[SUBTYPE:PERFORMO]')));
+    if (isProforma) return 'Proforma Invoice';
 
     switch (billType) {
       case 'CREDIT_NOTE':

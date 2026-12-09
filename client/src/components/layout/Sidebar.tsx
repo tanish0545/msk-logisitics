@@ -196,51 +196,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Mobile / Tablet Drawer Backdrop */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-[2px] lg:hidden transition-opacity duration-200"
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] lg:hidden transition-opacity duration-200"
           onClick={onClose}
           aria-hidden="true"
         />
       )}
 
-      {/* Fixed-Height Sidebar Shell: Fixed Header + Scrollable Nav + Fixed Footer */}
+      {/* Original Dark Navy Sidebar Shell: Fixed Brand Header + Scrollable Nav + Fixed Footer */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-50 flex flex-col h-screen select-none shrink-0 text-[#F7FAFF] border-r border-[#183E6B] transition-all duration-200 ease-out shadow-2xl lg:shadow-[2px_0_16px_rgba(3,26,53,0.28)] ${
-          isCollapsed ? 'w-[74px]' : 'w-[264px] xl:w-[274px]'
+        className={`fixed lg:static inset-y-0 left-0 z-50 flex flex-col h-screen select-none shrink-0 text-[#F7FAFF] border-r border-[rgba(55,148,220,0.30)] transition-all duration-200 ease-in-out shadow-2xl lg:shadow-[4px_0_24px_rgba(3,26,53,0.45)] ${
+          isCollapsed ? 'w-[76px]' : 'w-[272px] xl:w-[282px]'
         } max-w-[85vw] ${isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
         style={{
-          background: 'linear-gradient(180deg, #041C38 0%, #072A52 52%, #031730 100%)',
+          background: 'linear-gradient(180deg, #031A35 0%, #06264A 50%, #031A35 100%)',
         }}
         aria-label="Sidebar Navigation"
       >
         {/* Subtle Background Maritime Watermark */}
         <svg
-          className="absolute bottom-14 left-0 right-0 w-full h-56 pointer-events-none z-0 opacity-[0.12]"
-          viewBox="0 0 300 220"
+          className="absolute bottom-14 left-0 right-0 w-full h-72 pointer-events-none z-0 opacity-[0.22]"
+          viewBox="0 0 300 260"
           fill="none"
           preserveAspectRatio="xMidYMax slice"
           aria-hidden="true"
         >
-          <path d="M 15 95 Q 110 25 210 60 T 285 40" stroke="#60A5FA" strokeWidth="0.9" strokeDasharray="4 4" />
-          <path d="M 0 180 L 300 180" stroke="#3794DC" strokeWidth="0.9" />
-          <path d="M 24 180 L 48 160 L 195 160 L 218 180 Z" fill="#0B3764" stroke="#3794DC" strokeWidth="0.9" />
-          <rect x="65" y="145" width="24" height="14" stroke="#3794DC" strokeWidth="0.7" />
-          <rect x="92" y="145" width="24" height="14" stroke="#3794DC" strokeWidth="0.7" />
-          <rect x="119" y="145" width="24" height="14" stroke="#3794DC" strokeWidth="0.7" />
+          <path d="M 15 100 Q 100 25 210 65 T 285 45" stroke="#3794DC" strokeWidth="0.8" strokeDasharray="4 4" />
+          <path d="M 45 140 Q 155 75 275 115" stroke="#3794DC" strokeWidth="0.8" strokeDasharray="3 3" />
+          <line x1="0" y1="215" x2="300" y2="215" stroke="#3794DC" strokeWidth="0.9" />
+          <path d="M 24 215 L 48 194 L 195 194 L 218 215 Z" fill="#06264A" fillOpacity="0.4" stroke="#3794DC" strokeWidth="0.8" />
+          <rect x="65" y="179" width="24" height="14" stroke="#3794DC" strokeWidth="0.7" />
+          <rect x="92" y="179" width="24" height="14" stroke="#3794DC" strokeWidth="0.7" />
+          <rect x="119" y="179" width="24" height="14" stroke="#3794DC" strokeWidth="0.7" />
         </svg>
 
         {/* ============================================================
-            1. FIXED BRAND HEADER
+            1. FIXED BRAND HEADER (Screenshot-Matched Original Card)
             ============================================================ */}
-        <div className="relative z-10 shrink-0 px-2.5 pt-2.5 pb-2.5 border-b border-[#183E6B]/80">
-          {/* Mobile Drawer Top Action Row (keeps X cleanly outside logo box) */}
-          <div className="flex items-center justify-between lg:hidden mb-2 px-1">
-            <span className="text-[10px] font-bold tracking-widest uppercase text-[#93C5FD]">
+        <div className="relative z-10 shrink-0 px-3 pt-3 pb-2">
+          {/* Mobile Drawer Top Action Row (keeps X cleanly spaced outside logo card) */}
+          <div className="flex items-center justify-between lg:hidden mb-2 px-0.5">
+            <span className="text-[10px] font-bold tracking-[0.12em] uppercase text-[#A9C3DF]">
               MSK ERP Menu
             </span>
             <button
               type="button"
               onClick={onClose}
-              className="w-7 h-7 rounded-lg bg-[#0A3260] hover:bg-[#10447F] text-[#D8E9FF] hover:text-white flex items-center justify-center transition-colors cursor-pointer border border-[#23548E]"
+              className="w-7 h-7 rounded-lg bg-[#06264A] hover:bg-[#0B3764] text-[#D8E9FF] hover:text-white flex items-center justify-center transition-colors cursor-pointer border border-[rgba(55,148,220,0.40)] shadow-sm"
               aria-label="Close navigation menu"
               title="Close Menu"
             >
@@ -249,12 +250,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           {isCollapsed ? (
-            <div className="flex flex-col items-center gap-2">
-              <div className="w-full rounded-xl bg-white p-1.5 border border-white/90 shadow-sm flex flex-col items-center">
+            <div className="flex flex-col items-center">
+              <div className="relative rounded-2xl bg-gradient-to-b from-white via-[#F8FAFC] to-[#EEF3F8] p-2 border border-white/90 shadow-md flex flex-col items-center w-full">
                 <button
                   type="button"
                   onClick={toggleCollapse}
-                  className="w-11 h-11 rounded-lg bg-white hover:bg-slate-50 flex items-center justify-center cursor-pointer transition-colors p-1"
+                  className="w-11 h-11 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 flex items-center justify-center cursor-pointer transition-colors p-1.5"
                   title="Expand Sidebar"
                 >
                   <img
@@ -264,101 +265,105 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     loading="eager"
                   />
                 </button>
-                <div className="h-[2px] w-7 rounded-full bg-[#ED171F] my-1.5" />
+                <div className="h-[2px] w-6 rounded-full bg-gradient-to-r from-transparent via-[#ED171F] to-transparent my-1.5" />
                 <button
                   type="button"
                   onClick={toggleCollapse}
-                  className="w-full py-1 rounded-md hover:bg-slate-100 text-[#0F294A] hover:text-[#ED171F] flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-full py-1 rounded-lg hover:bg-slate-200/70 text-[#0F294A] hover:text-[#ED171F] flex items-center justify-center transition-colors cursor-pointer"
                   title="Expand Sidebar"
                   aria-label="Expand Sidebar"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
+              <div className="w-full mt-2.5 border-b border-[rgba(55,148,220,0.25)]" />
             </div>
           ) : (
-            <div className="relative rounded-xl bg-white p-2.5 border border-white/95 shadow-[0_4px_16px_rgba(2,19,38,0.4)] overflow-hidden">
-              <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[#ED171F] via-[#DC2626] to-[#0F294A]" />
+            <>
+              <div className="relative rounded-2xl bg-gradient-to-b from-white via-[#F8FAFC] to-[#EEF3F8] px-3 pt-2.5 pb-2 border border-white/95 shadow-[0_6px_20px_rgba(2,19,38,0.48)] overflow-hidden">
+                <div className="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[#ED171F] via-[#DC2626] to-[#0F294A]" />
 
-              {/* Desktop Collapse Button */}
-              <button
-                type="button"
-                onClick={toggleCollapse}
-                className="hidden lg:flex absolute top-2 right-2 z-20 w-6 h-6 items-center justify-center rounded-md text-slate-500 hover:text-[#0F294A] hover:bg-slate-100 transition-colors cursor-pointer"
-                title="Collapse Sidebar"
-                aria-label="Collapse Sidebar"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-
-              {/* Original MSK Transparent Logo */}
-              <div className="flex items-center justify-center pt-1 pb-1.5 px-2 pr-5">
-                <img
-                  src="/images/msk-logistics-logo-transparent.png"
-                  alt="MSK Logistic Solution"
-                  className="w-full max-h-[68px] object-contain object-center block select-none"
-                  loading="eager"
-                  onError={(e) => {
-                    const img = e.currentTarget as HTMLImageElement;
-                    if (!img.dataset.fallbackApplied) {
-                      img.dataset.fallbackApplied = '1';
-                      img.src = '/images/msk-logo.png';
-                    }
-                  }}
-                />
-              </div>
-
-              {/* Role Pill + ISO Badge */}
-              <div className="flex items-center justify-between pt-2 border-t border-slate-200/90 mt-0.5">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[9.5px] font-bold tracking-wider uppercase bg-[#0F294A] text-white">
-                  {isAdmin ? (
-                    <>
-                      <ShieldCheck className="w-3 h-3 text-[#FF4D4F] shrink-0" />
-                      <span>ADMIN</span>
-                    </>
-                  ) : isOperator ? (
-                    <>
-                      <Box className="w-3 h-3 text-[#60A5FA] shrink-0" />
-                      <span>OPERATOR</span>
-                    </>
-                  ) : (
-                    <>
-                      <Landmark className="w-3 h-3 text-[#60A5FA] shrink-0" />
-                      <span>ACCOUNTS</span>
-                    </>
-                  )}
-                </div>
-
-                <div
-                  className="inline-flex items-center justify-center p-0.5 rounded-full bg-white border border-slate-200"
-                  title="ISO 9001:2015 Certified"
+                {/* Desktop Collapse Button */}
+                <button
+                  type="button"
+                  onClick={toggleCollapse}
+                  className="hidden lg:flex absolute top-2 right-2 z-20 w-6 h-6 items-center justify-center rounded-md text-slate-500 hover:text-[#0F294A] hover:bg-slate-200/70 transition-colors cursor-pointer"
+                  title="Collapse Sidebar"
+                  aria-label="Collapse Sidebar"
                 >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+
+                {/* Original MSK Transparent Logo */}
+                <div className="flex items-center justify-center pt-0.5 pb-1.5 px-2 pr-5">
                   <img
-                    src="/images/iso-logo.png"
-                    alt="ISO 9001:2015 Certified"
-                    className="h-5.5 w-5.5 object-contain rounded-full block select-none"
+                    src="/images/msk-logistics-logo-transparent.png"
+                    alt="MSK Logistic Solution"
+                    className="w-full max-h-[72px] object-contain object-center block select-none"
                     loading="eager"
+                    onError={(e) => {
+                      const img = e.currentTarget as HTMLImageElement;
+                      if (!img.dataset.fallbackApplied) {
+                        img.dataset.fallbackApplied = '1';
+                        img.src = '/images/msk-logo.png';
+                      }
+                    }}
                   />
                 </div>
+
+                {/* Role Badge (Left) + Crisp Small ISO 9001:2015 Circle Emblem (Right) */}
+                <div className="flex items-center justify-between pt-2 border-t border-slate-200/90 mt-0.5">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[9px] font-bold tracking-wider uppercase bg-[#0F294A] text-white border border-[#1E3A5F]">
+                    {isAdmin ? (
+                      <>
+                        <ShieldCheck className="w-3 h-3 text-[#FF4D4F] shrink-0" />
+                        <span>ADMIN</span>
+                      </>
+                    ) : isOperator ? (
+                      <>
+                        <Box className="w-3 h-3 text-[#60A5FA] shrink-0" />
+                        <span>OPERATOR</span>
+                      </>
+                    ) : (
+                      <>
+                        <Landmark className="w-3 h-3 text-[#60A5FA] shrink-0" />
+                        <span>ACCOUNTS</span>
+                      </>
+                    )}
+                  </div>
+
+                  <div
+                    className="w-7 h-7 inline-flex items-center justify-center p-0.5 rounded-full bg-white border border-slate-200 shrink-0"
+                    title="ISO 9001:2015 Certified"
+                  >
+                    <img
+                      src="/images/iso-logo.png"
+                      alt="ISO 9001:2015 Certified"
+                      className="w-6 h-6 object-contain rounded-full block select-none"
+                      loading="eager"
+                    />
+                  </div>
+                </div>
               </div>
-            </div>
+              <div className="mt-2.5 border-b border-[rgba(55,148,220,0.25)]" />
+            </>
           )}
         </div>
 
         {/* ============================================================
             2. SCROLLABLE NAVIGATION SECTION ONLY
             ============================================================ */}
-        <nav className="relative z-10 flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 space-y-3 custom-dark-scrollbar">
+        <nav className="relative z-10 flex-1 min-h-0 overflow-y-auto px-2.5 py-1.5 space-y-2 custom-dark-scrollbar">
           {navGroups.map((group, groupIdx) => (
-            <div key={group.id} className="space-y-1">
+            <div key={group.id} className="space-y-0.5">
               {groupIdx > 0 && (
-                <div className="pb-1">
-                  <div className="border-t border-[#183E6B]/80 mx-1" />
+                <div className="pt-1 pb-1">
+                  <div className="border-t border-[rgba(55,148,220,0.28)] mx-1" />
                 </div>
               )}
 
               {!isCollapsed && (
-                <div className="px-2.5 pb-0.5 text-[10px] font-bold tracking-widest text-[#8AB4DF] uppercase select-none">
+                <div className="px-2.5 pt-0.5 pb-1 text-[9.5px] font-bold tracking-[0.09em] text-[#A9C3DF] uppercase select-none">
                   {group.label}
                 </div>
               )}
@@ -376,10 +381,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         setCurrentTab(item.id);
                         if (onClose) onClose();
                       }}
-                      className={`w-full relative flex items-center justify-center py-2.5 rounded-lg transition-all cursor-pointer ${
+                      className={`w-full relative flex items-center justify-center py-2.5 rounded-xl transition-all duration-150 cursor-pointer ${
                         isActive
-                          ? 'bg-[#ED171F] text-white shadow-sm'
-                          : 'text-[#CFE2FA] hover:text-white hover:bg-[#0D3868]'
+                          ? 'bg-gradient-to-r from-[#F5222D] to-[#C90012] text-white shadow-md border border-red-400/35'
+                          : 'text-[#DCEBFA] hover:text-white hover:bg-[#0B3764]/80 border border-transparent hover:border-[rgba(55,148,220,0.28)]'
                       }`}
                       title={item.label}
                       aria-label={item.label}
@@ -394,22 +399,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         setCurrentTab(item.id);
                         if (onClose) onClose();
                       }}
-                      className={`w-full group relative flex items-center justify-between px-2.5 py-2 rounded-lg text-[12.5px] transition-all duration-150 cursor-pointer ${
+                      className={`w-full group relative flex items-center justify-between px-2.5 py-1.5 min-h-[34px] rounded-xl text-[12.5px] transition-all duration-150 cursor-pointer ${
                         isActive
-                          ? 'bg-[#ED171F] text-white font-bold shadow-[0_3px_12px_rgba(237,23,31,0.35)]'
-                          : 'text-[#DCEBFA] hover:text-white hover:bg-[#0B3563] font-medium'
+                          ? 'bg-gradient-to-r from-[#F5222D] to-[#C90012] text-[#F7FAFF] font-bold shadow-[0_4px_16px_rgba(245,34,45,0.38)] border border-red-400/35'
+                          : 'text-[#EAF2FD] hover:text-white hover:bg-[#0B3764]/75 font-medium border border-transparent hover:border-[rgba(55,148,220,0.28)]'
                       }`}
                     >
                       {isActive && (
-                        <span className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-white rounded-r-full" />
+                        <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-4 bg-white rounded-r-full shadow-sm" />
                       )}
 
                       <div className="flex items-center gap-2.5 min-w-0 pr-1">
                         <div
-                          className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-colors ${
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                             isActive
-                              ? 'bg-white/20 text-white'
-                              : 'bg-[#092C54] border border-[#1B4A7E] text-[#93C5FD] group-hover:bg-[#11427A] group-hover:text-white'
+                              ? 'bg-white/20 border border-white/30 text-white'
+                              : 'bg-[#06264A] border border-[#124276] text-[#D8E9FF] group-hover:bg-[#0E3F73] group-hover:border-[rgba(55,148,220,0.40)] group-hover:text-white'
                           }`}
                         >
                           <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'stroke-[2.2]' : 'stroke-[1.8]'}`} />
@@ -418,10 +423,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       </div>
 
                       <ChevronRight
-                        className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                        className={`w-3.5 h-3.5 shrink-0 transition-all duration-150 ${
                           isActive
                             ? 'text-white stroke-[2.2]'
-                            : 'text-[#8AB4DF]/60 group-hover:text-white group-hover:translate-x-0.5'
+                            : 'text-[#A9C3DF]/55 group-hover:text-white group-hover:translate-x-0.5 stroke-[1.8]'
                         }`}
                       />
                     </button>
@@ -435,9 +440,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* ============================================================
             3. FIXED DESKTOP UPDATER & USER FOOTER
             ============================================================ */}
-        <div className="relative z-10 shrink-0 border-t border-[#183E6B]/85 bg-[#03162D]/95">
+        <div className="relative z-10 shrink-0 border-t border-[rgba(55,148,220,0.28)] bg-[#031A35]/95">
           {isDesktop && (
-            <div className="px-2.5 pt-2.5 pb-1">
+            <div className="px-2.5 pt-2 pb-1">
               <button
                 type="button"
                 onClick={() => {
@@ -446,8 +451,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
                 data-testid="sidebar-check-updates-btn"
                 className={`w-full flex items-center ${
-                  isCollapsed ? 'justify-center px-1.5' : 'justify-between px-2.5'
-                } py-2 rounded-lg bg-[#092E57] hover:bg-[#104076] border border-[#1F548E] text-[#D8E9FF] hover:text-white text-[11.5px] font-bold transition-colors cursor-pointer`}
+                  isCollapsed ? 'justify-center px-1.5' : 'justify-between px-3'
+                } py-2 rounded-xl bg-[#0B3764]/85 hover:bg-[#124B85] border border-[rgba(55,148,220,0.42)] text-[#D8E9FF] hover:text-white text-[11.5px] font-bold transition-colors cursor-pointer`}
                 title="About & Check for Updates"
               >
                 <span className="inline-flex items-center gap-2 min-w-0">
@@ -463,11 +468,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
-          <div className="px-3 py-3">
+          <div className="px-3 py-2.5 border-t border-[rgba(55,148,220,0.18)]">
             {isCollapsed ? (
               <div className="flex items-center justify-center">
                 <div
-                  className="w-8 h-8 rounded-full bg-[#ED171F] border-2 border-white/25 text-white flex items-center justify-center text-xs font-black uppercase shrink-0"
+                  className="w-8 h-8 rounded-full bg-[#ED171F] border-2 border-white/25 text-white flex items-center justify-center text-xs font-black uppercase shrink-0 shadow-[0_0_10px_rgba(237,23,31,0.45)]"
                   title={`${user?.name || 'Administrator'} (${userRoleDisplay})`}
                 >
                   {userInitials}
@@ -476,7 +481,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ) : (
               <div className="flex items-center gap-2.5 min-w-0">
                 <div
-                  className="w-8.5 h-8.5 rounded-full bg-[#ED171F] border-2 border-white/25 text-white flex items-center justify-center text-xs font-black uppercase shrink-0"
+                  className="w-8 h-8 rounded-full bg-[#ED171F] border-2 border-white/25 text-white flex items-center justify-center text-xs font-black uppercase shrink-0 shadow-[0_0_10px_rgba(237,23,31,0.45)]"
                   title={user?.name || 'Administrator'}
                 >
                   {userInitials}
@@ -484,15 +489,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <p className="text-[12px] font-bold text-white truncate leading-tight">
+                    <p className="text-[12px] font-bold text-[#F7FAFF] truncate leading-tight">
                       {user?.name || 'Administrator'}
                     </p>
                     <span
-                      className="w-2 h-2 rounded-full bg-emerald-400 shrink-0 ring-2 ring-[#03162D]"
+                      className="w-2 h-2 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_6px_#34d399] ring-2 ring-[#031A35]"
                       title="Online"
                     />
                   </div>
-                  <p className="text-[10px] text-[#93C5FD] font-semibold uppercase tracking-wider truncate mt-0.5">
+                  <p className="text-[9.5px] text-[#A9C3DF] font-bold uppercase tracking-wider truncate mt-0.5">
                     {userRoleDisplay}
                   </p>
                 </div>

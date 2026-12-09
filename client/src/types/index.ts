@@ -148,7 +148,7 @@ export type Currency = 'INR' | 'USD';
 
 export type BillType = 'EMPTY_CONTAINER' | 'CREDIT_NOTE' | 'HT_BILL' | 'FORWARDING' | 'CLEARANCE_BILL' | 'OTHER' | 'TAX_INVOICE' | 'PROFORMA';
 
-export type HtSubtype = 'HT_BILL' | 'PROFORMO' | 'PERFORMO';
+export type HtSubtype = 'HT_BILL' | 'Proforma' | 'PERFORMO';
 
 export interface BillTypeOption {
   id: BillType;
@@ -255,8 +255,8 @@ export const BILL_FORMAT_SLOTS: BillFormatOption[] = [
   },
   {
     id: 'format-4',
-    name: 'H & T / Proformo Bill',
-    description: 'Handling, local transport carting & proformo logistics billing.',
+    name: 'H & T / Proforma Bill',
+    description: 'Handling, local transport carting & Proforma logistics billing.',
     isReady: true,
     referenceTag: 'H & T Bill',
   },

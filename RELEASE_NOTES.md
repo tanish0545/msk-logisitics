@@ -17,7 +17,7 @@
 - Added **`MSK_BRANCH_OFFICE_ADDRESS`** (JNPT Township Colony Branch Office) and **`normalizeCompanyWebsite()`** so headers, PrintViews, PDFs, email templates, and Excel exports consistently display **`www.msklogisticsolution.in`**, **`info@msklogisticsolution.com`**, and **`<REGISTERED_OFFICE_ADDRESS>`**.
 
 ### 2. QR Size & Scannability Upgrade + PDF Polish
-- Enlarged QR frames and source PNG resolution across all 6 QR-enabled invoice formats (`HT_BILL`, `PROFORMO`, `CLEARANCE_BILL`, `EMPTY_CONTAINER`, `FORWARDING`, `CREDIT_NOTE`):
+- Enlarged QR frames and source PNG resolution across all 6 QR-enabled invoice formats (`HT_BILL`, `Proforma`, `CLEARANCE_BILL`, `EMPTY_CONTAINER`, `FORWARDING`, `CREDIT_NOTE`):
   - React `StandardInvoiceHeader.tsx` (`104px × 104px` bordered crisp white box) & `InvoiceThreeSectionHeader.tsx` (`80px × 80px`).
   - Client PrintViews generating `360px` PNG data URLs (`margin: 2`, `#000000` on `#ffffff`).
   - Backend `pdfService.ts` (`100pt × 100pt` frame in `drawStandard3ColumnBillHeader`, `450px`, `margin: 2`).

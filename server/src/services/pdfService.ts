@@ -44,10 +44,10 @@ function getAssetPath(filename: string): string | null {
     path.resolve(process.cwd(), 'client/public/images', cleanName),
     ...(resPath
       ? [
-          path.join(resPath, 'assets', cleanName),
-          path.join(resPath, 'app.asar', 'client', 'dist', 'images', cleanName),
-          path.join(resPath, 'client', 'dist', 'images', cleanName),
-        ]
+        path.join(resPath, 'assets', cleanName),
+        path.join(resPath, 'app.asar', 'client', 'dist', 'images', cleanName),
+        path.join(resPath, 'client', 'dist', 'images', cleanName),
+      ]
       : []),
     path.resolve(process.cwd(), cleanName),
   ];
@@ -464,12 +464,12 @@ function renderExportTaxInvoiceLayout(doc: any, invoice: any, settings: any, ver
   // 1 & 2. STANDARDIZED 3-COLUMN HEADER & TITLE BANNER
   // Height: 86 pt header + 18 pt title strip
   // ==========================================
-  const isProformo = invoice?.subtype === 'PROFORMO' ||
+  const isProforma = invoice?.subtype === 'Proforma' ||
     invoice?.subtype === 'PERFORMO' ||
-    Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:PROFORMO]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-    invoice?.billType === 'PROFORMO' ||
+    Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
+    invoice?.billType === 'Proforma' ||
     invoice?.billType === 'PERFORMO';
-  const bannerTitle = isProformo ? 'PROFORMO INVOICE' : 'EXPORT TAX INVOICE';
+  const bannerTitle = isProforma ? 'Proforma INVOICE' : 'EXPORT TAX INVOICE';
 
   y = drawStandard3ColumnBillHeader(doc, {
     leftX,
@@ -922,12 +922,12 @@ function renderExportTaxInvoiceLayout(doc: any, invoice: any, settings: any, ver
   } else {
     itemsToRender.forEach((item: any, idx: number) => {
       const rawDesc = String(item.description || '');
-      const isProformoRow = invoice?.subtype === 'PROFORMO' ||
+      const isProformaRow = invoice?.subtype === 'Proforma' ||
         invoice?.subtype === 'PERFORMO' ||
-        Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:PROFORMO]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-        invoice?.billType === 'PROFORMO' ||
+        Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
+        invoice?.billType === 'Proforma' ||
         invoice?.billType === 'PERFORMO';
-      const descText = isProformoRow ? rawDesc : rawDesc.toUpperCase();
+      const descText = isProformaRow ? rawDesc : rawDesc.toUpperCase();
       doc.font('Helvetica-Bold').fontSize(7.5);
       const measuredDescH = doc.heightOfString(descText || ' ', { width: fColW[1] - 8, lineGap: 1 });
       const fRowH = Math.max(20, measuredDescH + 8);
@@ -1671,12 +1671,12 @@ export class PDFService {
 
     if (
       invoice.billType === 'HT_BILL' ||
-      invoice.billType === 'PROFORMO' ||
+      invoice.billType === 'Proforma' ||
       invoice.billType === 'PERFORMO' ||
-      invoice.subtype === 'PROFORMO' ||
+      invoice.subtype === 'Proforma' ||
       invoice.subtype === 'PERFORMO' ||
       invoice.subtype === 'HT_BILL' ||
-      (invoice.notes && (invoice.notes.includes('[SUBTYPE:HT_BILL]') || invoice.notes.includes('[SUBTYPE:PROFORMO]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
+      (invoice.notes && (invoice.notes.includes('[SUBTYPE:HT_BILL]') || invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
       (invoice.invoiceNumber && invoice.invoiceNumber.includes('/HT/'))
     ) {
       return PDFService.generateHtBillPDF(invoice, settings);
@@ -2602,12 +2602,12 @@ export class PDFService {
       console.error('Failed to generate QR code buffer for H&T Bill:', e);
     }
 
-    const isProformo = invoice?.subtype === 'PROFORMO' ||
+    const isProforma = invoice?.subtype === 'Proforma' ||
       invoice?.subtype === 'PERFORMO' ||
-      Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:PROFORMO]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-      invoice?.billType === 'PROFORMO' ||
+      Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
+      invoice?.billType === 'Proforma' ||
       invoice?.billType === 'PERFORMO';
-    const docTitle = `${isProformo ? 'Proformo Invoice' : 'Export Tax Invoice'} - ${invoice.invoiceNumber}`;
+    const docTitle = `${isProforma ? 'Proforma Invoice' : 'Export Tax Invoice'} - ${invoice.invoiceNumber}`;
 
     return new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({

@@ -72,7 +72,7 @@ export class SequenceService {
                 return `${root}/CN`;
             case 'EMPTY_CONTAINER':
                 return `${root}/EC`;
-            case 'PROFORMO':
+            case 'Proforma':
             case 'PERFORMO':
             case 'PROFORMA':
                 return `${root}/PI`;
@@ -101,12 +101,12 @@ export class SequenceService {
             const sequenceId = `${prefix.replace(/[\/\\]/g, '_')}_${period}`;
             const padLength = 4;
             // Ensure sequence row exists without racing on either PK ("id") or ("prefix", "financialYear")
-            await tx.$executeRaw `
+            await tx.$executeRaw`
         INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
         VALUES (${sequenceId}, ${prefix}, ${period}, 0, NOW())
         ON CONFLICT DO NOTHING;
       `;
-            const updated = await tx.$queryRaw `
+            const updated = await tx.$queryRaw`
         WITH max_existing AS (
           SELECT COALESCE(
             MAX(
@@ -146,13 +146,13 @@ export class SequenceService {
         const padLength = billType === 'CREDIT_NOTE' ? 3 : 4;
         const fullPrefix = `${prefix}/${finYear}/`;
         // Ensure sequence row exists without racing on either PK ("id") or ("prefix", "financialYear")
-        await tx.$executeRaw `
+        await tx.$executeRaw`
       INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
       VALUES (${sequenceId}, ${prefix}, ${finYear}, 0, NOW())
       ON CONFLICT DO NOTHING;
     `;
         // Single atomic update: scan max numeric suffix (1..7 digits), row-lock InvoiceSequence, increment, and return next sequence
-        const updated = await tx.$queryRaw `
+        const updated = await tx.$queryRaw`
       WITH max_existing AS (
         SELECT COALESCE(
           MAX(CAST(substr("invoiceNumber", ${fullPrefix.length + 1}::integer) AS INTEGER)),
@@ -270,12 +270,12 @@ export class SequenceService {
                 return;
             }
             const sequenceId = `${prefix.replace(/[\/\\]/g, '_')}_${period}`;
-            await tx.$executeRaw `
+            await tx.$executeRaw`
         INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
         VALUES (${sequenceId}, ${prefix}, ${period}, 0, NOW())
         ON CONFLICT DO NOTHING;
       `;
-            await tx.$executeRaw `
+            await tx.$executeRaw`
         UPDATE "InvoiceSequence"
         SET
           "currentSeq" = GREATEST("InvoiceSequence"."currentSeq", ${num}::integer),
@@ -299,12 +299,12 @@ export class SequenceService {
         if (isNaN(num) || num <= 0 || num >= 10000000) {
             return;
         }
-        await tx.$executeRaw `
+        await tx.$executeRaw`
       INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
       VALUES (${sequenceId}, ${prefix}, ${finYear}, 0, NOW())
       ON CONFLICT DO NOTHING;
     `;
-        await tx.$executeRaw `
+        await tx.$executeRaw`
       UPDATE "InvoiceSequence"
       SET
         "currentSeq" = GREATEST("InvoiceSequence"."currentSeq", ${num}::integer),

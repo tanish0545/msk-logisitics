@@ -10,7 +10,7 @@
 ## 1. Historical Reconstruction & Source Traceability
 
 This register reflects all initial requirements, client revisions, latest superseding delivery corrections, and the supplementary company identity & QR scannability verification:
-1. Billing modules across all 7 formats (`HT_BILL`, `PROFORMO`, `CLEARANCE_BILL`, `TAX_INVOICE`, `EMPTY_CONTAINER`, `FORWARDING`, `CREDIT_NOTE`).
+1. Billing modules across all 7 formats (`HT_BILL`, `Proforma`, `CLEARANCE_BILL`, `TAX_INVOICE`, `EMPTY_CONTAINER`, `FORWARDING`, `CREDIT_NOTE`).
 2. Authoritative branding cross-checked against `https://www.msklogisticsolution.in/`, `<WEBSITE_COMPANY_DATA>`, `<WEBSITE_REPO_URL>`, Neon `CompanySettings`, and GST/bank records.
 3. Unified `<COMPANY_ROOT>/<BILL_CODE><4-digit SEQ>/<MMMYY>` numbering with atomic sequence allocation and untouched historical records.
 4. Enlarged bordered QR code boxes (`100pt` in A4 PDF, `104px` in PrintViews, `360px`/`450px` source generation) across all 6 QR-enabled bills, while strictly keeping Tax Invoice free of QR/ISO badges.
@@ -46,7 +46,7 @@ This register reflects all initial requirements, client revisions, latest supers
 | Req ID | Requirement Summary | Status | Latest Evidence |
 | :--- | :--- | :--- | :--- |
 | **REQ-04** | **Tax Invoice (`TAX_INVOICE`)**: Dedicated form, 2-part Left Logo / Right `TAX INVOICE` header, zero QR/ISO, multi-SB auto-height box, dynamic GST, create/edit/finalize/preview/PDF/print persistence. | `PASS` | `MSK/TI0003/DEC26` (`23,600`), zero QR/ISO confirmed in DOM & `pdf_render_tax_invoice.png` (`371,719` B). |
-| **REQ-05** | **6 QR-Enabled Bill Types (`HT_BILL`, `PROFORMO`, `CLEARANCE_BILL`, `EMPTY_CONTAINER`, `FORWARDING`, `CREDIT_NOTE`)**: Unified `<COMPANY_ROOT>/<CODE><4-digit SEQ>/<MMMYY>` numbering, enlarged sharp QR boxes, direct `/bills/<token>.pdf` stream, single-page A4 fit. | `PASS` | All 6 verified end-to-end across Localhost, Installed EXE, PDF screenshots (`pdf_render_*.png`), `jsQR` decode, and `/bills/<token>.pdf` HTTP `200`. |
+| **REQ-05** | **6 QR-Enabled Bill Types (`HT_BILL`, `Proforma`, `CLEARANCE_BILL`, `EMPTY_CONTAINER`, `FORWARDING`, `CREDIT_NOTE`)**: Unified `<COMPANY_ROOT>/<CODE><4-digit SEQ>/<MMMYY>` numbering, enlarged sharp QR boxes, direct `/bills/<token>.pdf` stream, single-page A4 fit. | `PASS` | All 6 verified end-to-end across Localhost, Installed EXE, PDF screenshots (`pdf_render_*.png`), `jsQR` decode, and `/bills/<token>.pdf` HTTP `200`. |
 | **REQ-06** | **Historical Data Preservation**: Exact `34` historical records (`MSK/237/NOV/26`, `MSK/TI/2026-27/0007`, etc.) preserved untouched. | `PASS` | Audited DB counts (`34` before & after) + read-only historical verification. |
 | **REQ-07** | **External Email, WhatsApp & GST Portal**: Live API credentials & delivery. | `NOT TESTED` (Sandbox Mode Active) | Runs cleanly in configured sandbox (`isWhatsappMock: true`, `isGstMock: true`, no SMTP/Resend creds). |
 

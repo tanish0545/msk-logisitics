@@ -81,7 +81,7 @@ export class SequenceService {
         return `${root}/CN`;
       case 'EMPTY_CONTAINER':
         return `${root}/EC`;
-      case 'PROFORMO':
+      case 'Proforma':
       case 'PERFORMO':
       case 'PROFORMA':
         return `${root}/PI`;
