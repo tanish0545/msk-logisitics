@@ -11,6 +11,18 @@ const __dirname = path.dirname(__filename);
 // In-memory cache for static assets to eliminate redundant disk reads across PDF generations
 const assetPathCache = new Map();
 const assetBufferCache = new Map();
+function isProformoInvoice(invoice) {
+    const billType = String(invoice?.billType || '').trim().toUpperCase();
+    if (billType === 'PROFORMA' || billType === 'PERFORMO' || billType === 'PROFORMO') {
+        return true;
+    }
+    const subtype = String(invoice?.subtype || '').trim().toUpperCase();
+    if (subtype === 'PROFORMA' || subtype === 'PERFORMO' || subtype === 'PROFORMO') {
+        return true;
+    }
+    const notes = String(invoice?.notes || '');
+    return /\[SUBTYPE:(PROFORMA|PERFORMO|PROFORMO)\]/i.test(notes);
+}
 function getAssetPath(filename) {
     if (assetPathCache.has(filename)) {
         return assetPathCache.get(filename);
@@ -216,10 +228,10 @@ function stampPageNumbers(doc, leftX = 22, contentWidth = 551) {
             const yPos = (doc.page?.height || 841.89) - 18;
             doc.font('Helvetica').fontSize(6.5).fillColor('#64748b')
                 .text(`Page ${i + 1} of ${total}`, leftX, yPos, {
-                    width: contentWidth,
-                    align: 'right',
-                    lineBreak: false,
-                });
+                width: contentWidth,
+                align: 'right',
+                lineBreak: false,
+            });
             if (doc.page?.margins)
                 doc.page.margins.bottom = prevBottomMargin;
         }
@@ -267,14 +279,14 @@ function drawCancelledWatermark(doc) {
         doc.opacity(0.24);
         doc.font('Helvetica-Bold').fontSize(54).fillColor('#dc2626')
             .text('CANCELLED / VOID', 0, pageHeight / 2 - 40, {
-                width: pageWidth,
-                align: 'center',
-            });
+            width: pageWidth,
+            align: 'center',
+        });
         doc.fontSize(14).fillColor('#dc2626')
             .text('OFFICIALLY REVOKED BY MSK LOGISTIC SOLUTION', 0, pageHeight / 2 + 25, {
-                width: pageWidth,
-                align: 'center',
-            });
+            width: pageWidth,
+            align: 'center',
+        });
         doc.restore();
     }
     catch (err) {
@@ -408,12 +420,19 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
     // 1 & 2. STANDARDIZED 3-COLUMN HEADER & TITLE BANNER
     // Height: 86 pt header + 18 pt title strip
     // ==========================================
-    const isProforma = invoice?.subtype === 'Proforma' ||
-        invoice?.subtype === 'PERFORMO' ||
-        Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-        invoice?.billType === 'Proforma' ||
-        invoice?.billType === 'PERFORMO';
-    const bannerTitle = isProforma ? 'Proforma INVOICE' : 'EXPORT TAX INVOICE';
+    function isProformoInvoice(invoice) {
+        if (!invoice)
+            return false;
+        const sub = String(invoice.subtype || '').trim().toUpperCase();
+        const bt = String(invoice.billType || '').trim().toUpperCase();
+        if (sub === 'PROFORMA' || sub === 'PROFORMO' || sub === 'PERFORMO')
+            return true;
+        if (bt === 'PROFORMA' || bt === 'PROFORMO' || bt === 'PERFORMO')
+            return true;
+        return /\[SUBTYPE:(PROFORMA|PROFORMO|PERFORMO)\]/i.test(String(invoice.notes || ''));
+    }
+    const isProforma = isProformoInvoice(invoice);
+    const bannerTitle = isProforma ? 'PROFORMA INVOICE' : 'EXPORT TAX INVOICE';
     y = drawStandard3ColumnBillHeader(doc, {
         leftX,
         contentWidth,
@@ -818,11 +837,7 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
     else {
         itemsToRender.forEach((item, idx) => {
             const rawDesc = String(item.description || '');
-            const isProformaRow = invoice?.subtype === 'Proforma' ||
-                invoice?.subtype === 'PERFORMO' ||
-                Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-                invoice?.billType === 'Proforma' ||
-                invoice?.billType === 'PERFORMO';
+            const isProformaRow = isProformoInvoice(invoice);
             const descText = isProformaRow ? rawDesc : rawDesc.toUpperCase();
             doc.font('Helvetica-Bold').fontSize(7.5);
             const measuredDescH = doc.heightOfString(descText || ' ', { width: fColW[1] - 8, lineGap: 1 });
@@ -1455,15 +1470,8 @@ export class PDFService {
         if (invoice.billType === 'CREDIT_NOTE') {
             return PDFService.generateCreditNotePDF(invoice, settings);
         }
-        if (invoice.billType === 'HT_BILL' ||
-            invoice.billType === 'Proforma' ||
-            invoice.billType === 'PERFORMO' ||
-            invoice.subtype === 'Proforma' ||
-            invoice.subtype === 'PERFORMO' ||
-            invoice.subtype === 'HT_BILL' ||
-            (invoice.notes && (invoice.notes.includes('[SUBTYPE:HT_BILL]') || invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-            (invoice.invoiceNumber && invoice.invoiceNumber.includes('/HT/'))) {
-            return PDFService.generateHtBillPDF(invoice, settings);
+        if (invoice.billType === 'CLEARANCE_BILL') {
+            return PDFService.generateClearanceBillPDF(invoice, settings);
         }
         if (invoice.billType === 'EMPTY_CONTAINER') {
             return PDFService.generateEmptyContainerPDF(invoice, settings);
@@ -1471,8 +1479,12 @@ export class PDFService {
         if (invoice.billType === 'FORWARDING') {
             return PDFService.generateForwardingBillPDF(invoice, settings);
         }
-        if (invoice.billType === 'CLEARANCE_BILL') {
-            return PDFService.generateClearanceBillPDF(invoice, settings);
+        if (invoice.billType === 'HT_BILL' ||
+            isProformoInvoice(invoice) ||
+            String(invoice.subtype || '').toUpperCase() === 'HT_BILL' ||
+            /\[SUBTYPE:HT_BILL\]/i.test(String(invoice.notes || '')) ||
+            (!invoice.billType && invoice.invoiceNumber && invoice.invoiceNumber.includes('/HT/'))) {
+            return PDFService.generateHtBillPDF(invoice, settings);
         }
         return PDFService.generateTaxInvoicePDF(invoice, settings);
     }
@@ -1648,9 +1660,9 @@ export class PDFService {
                         doc.moveTo(hx, startY).lineTo(hx, startY + tableHeaderH).stroke(borderTable);
                     doc.font('Helvetica-Bold').fontSize(6.4).fillColor('#ffffff')
                         .text(headers[i], hx + (colAligns[i] === 'center' ? 0 : 4), startY + 6, {
-                            width: colAligns[i] === 'center' ? w : w - 8,
-                            align: colAligns[i],
-                        });
+                        width: colAligns[i] === 'center' ? w : w - 8,
+                        align: colAligns[i],
+                    });
                     hx += w;
                 }
                 return startY + tableHeaderH;
@@ -1713,10 +1725,10 @@ export class PDFService {
                             val = formatCurrency(item.amount ?? item.taxableValue ?? 0, invoice.currency);
                         doc.font(i === 2 || i === 5 ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.0).fillColor(textDark)
                             .text(val, rx + (colAligns[i] === 'center' ? 0 : 4), y + 5, {
-                                width: colAligns[i] === 'center' ? w : w - 8,
-                                align: colAligns[i],
-                                lineGap: 1,
-                            });
+                            width: colAligns[i] === 'center' ? w : w - 8,
+                            align: colAligns[i],
+                            lineGap: 1,
+                        });
                         rx += w;
                     }
                     y += itemRowH;
@@ -1775,18 +1787,18 @@ export class PDFService {
                 .text('Subtotal Taxable Amount:', rightPadX, ry);
             doc.font('Helvetica-Bold').fontSize(7.4).fillColor(textDark)
                 .text(`${curr} ${formatCurrency(invoice.taxableAmount ?? invoice.subtotal, invoice.currency)}`, rightPadX, ry, {
-                    width: rightInnerW,
-                    align: 'right',
-                });
+                width: rightInnerW,
+                align: 'right',
+            });
             ry += 14;
             if (invoice.isInterState) {
                 doc.font('Helvetica').fontSize(7.4).fillColor(fillHeader)
                     .text(`Add: IGST (${invoice.igstRate || 18}%):`, rightPadX, ry);
                 doc.font('Helvetica-Bold').fontSize(7.4).fillColor(fillHeader)
                     .text(`${curr} ${formatCurrency(invoice.igstAmount, invoice.currency)}`, rightPadX, ry, {
-                        width: rightInnerW,
-                        align: 'right',
-                    });
+                    width: rightInnerW,
+                    align: 'right',
+                });
                 ry += 15;
             }
             else {
@@ -1794,17 +1806,17 @@ export class PDFService {
                     .text(`Add: CGST (${invoice.cgstRate || 9}%):`, rightPadX, ry);
                 doc.font('Helvetica-Bold').fontSize(7.4).fillColor(fillHeader)
                     .text(`${curr} ${formatCurrency(invoice.cgstAmount, invoice.currency)}`, rightPadX, ry, {
-                        width: rightInnerW,
-                        align: 'right',
-                    });
+                    width: rightInnerW,
+                    align: 'right',
+                });
                 ry += 13;
                 doc.font('Helvetica').fontSize(7.4).fillColor(fillHeader)
                     .text(`Add: SGST (${invoice.sgstRate || 9}%):`, rightPadX, ry);
                 doc.font('Helvetica-Bold').fontSize(7.4).fillColor(fillHeader)
                     .text(`${curr} ${formatCurrency(invoice.sgstAmount, invoice.currency)}`, rightPadX, ry, {
-                        width: rightInnerW,
-                        align: 'right',
-                    });
+                    width: rightInnerW,
+                    align: 'right',
+                });
                 ry += 14;
             }
             if (invoice.roundOff && Math.abs(invoice.roundOff) > 0.001) {
@@ -1820,15 +1832,15 @@ export class PDFService {
                 .text('TOTAL CREDIT VALUE:', rightPadX, grandBandY + 6.5);
             doc.font('Helvetica-Bold').fontSize(9.2).fillColor('#ffffff')
                 .text(`${curr} ${formatCurrency(invoice.grandTotal, invoice.currency)}`, rightPadX, grandBandY + 6, {
-                    width: rightInnerW,
-                    align: 'right',
-                });
+                width: rightInnerW,
+                align: 'right',
+            });
             const signY = grandBandY + grandBandH + 6;
             doc.font('Helvetica-Bold').fontSize(7.5).fillColor(fillHeader)
                 .text(`For ${settings?.companyName || MSK_COMPANY_NAME}`, bottomSplitX, signY, {
-                    width: summaryBoxW,
-                    align: 'center',
-                });
+                width: summaryBoxW,
+                align: 'center',
+            });
             const cnSigAsset = resolveImageAsset(settings?.signatureUrl);
             if (cnSigAsset) {
                 try {
@@ -1841,9 +1853,9 @@ export class PDFService {
             }
             doc.font('Helvetica-Bold').fontSize(7).fillColor(textDark)
                 .text('Authorised Signatory', bottomSplitX, signY + 42, {
-                    width: summaryBoxW,
-                    align: 'center',
-                });
+                width: summaryBoxW,
+                align: 'center',
+            });
             stampPageNumbers(doc, leftX, contentWidth);
             doc.end();
         });
@@ -2253,11 +2265,7 @@ export class PDFService {
         catch (e) {
             console.error('Failed to generate QR code buffer for H&T Bill:', e);
         }
-        const isProforma = invoice?.subtype === 'Proforma' ||
-            invoice?.subtype === 'PERFORMO' ||
-            Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-            invoice?.billType === 'Proforma' ||
-            invoice?.billType === 'PERFORMO';
+        const isProforma = isProformoInvoice(invoice);
         const docTitle = `${isProforma ? 'Proforma Invoice' : 'Export Tax Invoice'} - ${invoice.invoiceNumber}`;
         return new Promise((resolve, reject) => {
             const doc = new PDFDocument({

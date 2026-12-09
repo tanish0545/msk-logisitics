@@ -9,7 +9,9 @@ const crypto = require('crypto');
 const asar = require('@electron/asar');
 
 const root = path.resolve(__dirname, '..');
-const asarPath = path.join(root, 'dist-electron', 'win-unpacked', 'resources', 'app.asar');
+const argOut = process.argv.find((a) => a.startsWith('--output='));
+const outputRel = (argOut ? argOut.slice('--output='.length) : process.env.PARITY_OUTPUT_DIR) || 'dist-electron';
+const asarPath = path.join(root, outputRel, 'win-unpacked', 'resources', 'app.asar');
 
 if (!fs.existsSync(asarPath)) {
   console.error(`[PARITY FAIL] Packaged ASAR not found: ${asarPath}`);

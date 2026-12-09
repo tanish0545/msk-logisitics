@@ -515,12 +515,14 @@ export const api = {
     if (status) params.append('status', status);
     return request<PartyOutstandingSummary[]>(`/payments/outstanding?${params.toString()}`);
   },
-  getPayments: (partyId?: string, invoiceId?: string) => {
+  getPayments: (partyId?: string, invoiceId?: string, status?: string) => {
     const params = new URLSearchParams();
     if (partyId) params.append('partyId', partyId);
     if (invoiceId) params.append('invoiceId', invoiceId);
+    if (status && status !== 'ALL') params.append('status', status);
     return request<Payment[]>(`/payments?${params.toString()}`);
   },
+  getPayment: (id: string) => request<any>(`/payments/${id}`),
   recordPayment: (data: {
     partyId?: string;
     invoiceId?: string;
@@ -531,6 +533,7 @@ export const api = {
     paymentMode?: string;
     referenceNumber?: string;
     notes?: string;
+    isTestRecord?: boolean;
     allocations?: Array<{
       invoiceId: string;
       amount: number;
@@ -540,6 +543,29 @@ export const api = {
   }) =>
     request<any>('/payments', {
       method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updatePayment: (
+    id: string,
+    data: {
+      paymentDate?: string;
+      paymentMode?: string;
+      referenceNumber?: string | null;
+      notes?: string | null;
+    }
+  ) =>
+    request<Payment>(`/payments/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  reversePayment: (id: string, reason: string) =>
+    request<any>(`/payments/${id}/reverse`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  deletePayment: (id: string, data: { reason: string; confirmPermanentDelete: boolean }) =>
+    request<any>(`/payments/${id}`, {
+      method: 'DELETE',
       body: JSON.stringify(data),
     }),
 

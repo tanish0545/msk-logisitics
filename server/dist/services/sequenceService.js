@@ -1,6 +1,24 @@
 import prisma from '../prisma.js';
 export class SequenceService {
     /**
+     * Ensure PostgreSQL search_path matches the active DATABASE_URL schema inside raw-SQL transactions
+     * (prevents PgBouncer connection pooling from falling back to `public` during `$queryRaw`/`$executeRaw`).
+     */
+    static async ensureTransactionSearchPath(tx) {
+        try {
+            const rawUrl = process.env.DATABASE_URL;
+            if (!rawUrl)
+                return;
+            const schema = new URL(rawUrl).searchParams.get('schema')?.trim();
+            if (schema && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(schema) && schema !== 'public') {
+                await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
+            }
+        }
+        catch {
+            // Non-fatal fallback
+        }
+    }
+    /**
      * Determine Indian Financial Year (e.g. April 2026 - March 2027 => "2026-27")
      */
     static getFinancialYear(date = new Date()) {
@@ -67,14 +85,15 @@ export class SequenceService {
     static getPrefixForBillType(billType, companyPrefix) {
         const cleanPrefix = (companyPrefix || 'MSK/HT').trim().replace(/\/+$/, '');
         const root = this.getCompanyRoot(companyPrefix);
-        switch (billType) {
+        const cleanType = String(billType || 'TAX_INVOICE').trim().toUpperCase();
+        switch (cleanType) {
             case 'CREDIT_NOTE':
                 return `${root}/CN`;
             case 'EMPTY_CONTAINER':
                 return `${root}/EC`;
-            case 'Proforma':
-            case 'PERFORMO':
             case 'PROFORMA':
+            case 'PROFORMO':
+            case 'PERFORMO':
                 return `${root}/PI`;
             case 'HT_BILL':
                 return cleanPrefix || `${root}/HT`;
@@ -94,6 +113,7 @@ export class SequenceService {
      * inside an active Prisma transaction. Guaranteed never to collide with existing invoices.
      */
     static async getNextInvoiceNumber(tx, billType, invoiceDate = new Date(), companyPrefix) {
+        await this.ensureTransactionSearchPath(tx);
         const prefix = this.getPrefixForBillType(billType, companyPrefix);
         if (this.isMonthlyHtType(billType)) {
             const period = this.getMonthYearCode(invoiceDate);
@@ -101,12 +121,12 @@ export class SequenceService {
             const sequenceId = `${prefix.replace(/[\/\\]/g, '_')}_${period}`;
             const padLength = 4;
             // Ensure sequence row exists without racing on either PK ("id") or ("prefix", "financialYear")
-            await tx.$executeRaw`
+            await tx.$executeRaw `
         INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
         VALUES (${sequenceId}, ${prefix}, ${period}, 0, NOW())
         ON CONFLICT DO NOTHING;
       `;
-            const updated = await tx.$queryRaw`
+            const updated = await tx.$queryRaw `
         WITH max_existing AS (
           SELECT COALESCE(
             MAX(
@@ -146,13 +166,13 @@ export class SequenceService {
         const padLength = billType === 'CREDIT_NOTE' ? 3 : 4;
         const fullPrefix = `${prefix}/${finYear}/`;
         // Ensure sequence row exists without racing on either PK ("id") or ("prefix", "financialYear")
-        await tx.$executeRaw`
+        await tx.$executeRaw `
       INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
       VALUES (${sequenceId}, ${prefix}, ${finYear}, 0, NOW())
       ON CONFLICT DO NOTHING;
     `;
         // Single atomic update: scan max numeric suffix (1..7 digits), row-lock InvoiceSequence, increment, and return next sequence
-        const updated = await tx.$queryRaw`
+        const updated = await tx.$queryRaw `
       WITH max_existing AS (
         SELECT COALESCE(
           MAX(CAST(substr("invoiceNumber", ${fullPrefix.length + 1}::integer) AS INTEGER)),
@@ -254,6 +274,7 @@ export class SequenceService {
      * auto-generations will never collide with it.
      */
     static async synchronizeSequenceIfHigher(tx, billType, invoiceNumber, invoiceDate = new Date(), companyPrefix) {
+        await this.ensureTransactionSearchPath(tx);
         const prefix = this.getPrefixForBillType(billType, companyPrefix);
         if (this.isMonthlyHtType(billType)) {
             const period = this.getMonthYearCode(invoiceDate);
@@ -270,12 +291,12 @@ export class SequenceService {
                 return;
             }
             const sequenceId = `${prefix.replace(/[\/\\]/g, '_')}_${period}`;
-            await tx.$executeRaw`
+            await tx.$executeRaw `
         INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
         VALUES (${sequenceId}, ${prefix}, ${period}, 0, NOW())
         ON CONFLICT DO NOTHING;
       `;
-            await tx.$executeRaw`
+            await tx.$executeRaw `
         UPDATE "InvoiceSequence"
         SET
           "currentSeq" = GREATEST("InvoiceSequence"."currentSeq", ${num}::integer),
@@ -299,12 +320,12 @@ export class SequenceService {
         if (isNaN(num) || num <= 0 || num >= 10000000) {
             return;
         }
-        await tx.$executeRaw`
+        await tx.$executeRaw `
       INSERT INTO "InvoiceSequence" ("id", "prefix", "financialYear", "currentSeq", "updatedAt")
       VALUES (${sequenceId}, ${prefix}, ${finYear}, 0, NOW())
       ON CONFLICT DO NOTHING;
     `;
-        await tx.$executeRaw`
+        await tx.$executeRaw `
       UPDATE "InvoiceSequence"
       SET
         "currentSeq" = GREATEST("InvoiceSequence"."currentSeq", ${num}::integer),

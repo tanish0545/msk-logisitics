@@ -74,15 +74,20 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
   if (invoice.billType === 'EMPTY_CONTAINER') {
     return <EmptyContainerPrintView invoice={invoice} isOpen={true} onClose={onClose} companySettings={settings} displayMode={displayMode} />;
   }
+  const btUpper = String(invoice.billType || '').trim().toUpperCase();
+  const subUpper = String((invoice as any).subtype || '').trim().toUpperCase();
+  const notesStr = String(invoice.notes || '');
   if (
-    invoice.billType === 'HT_BILL' ||
-    (invoice.billType as string) === 'Proforma' ||
-    (invoice.billType as string) === 'PERFORMO' ||
-    (invoice as any).subtype === 'Proforma' ||
-    (invoice as any).subtype === 'PERFORMO' ||
-    (invoice as any).subtype === 'HT_BILL' ||
-    invoice.invoiceNumber?.includes('/HT/') ||
-    invoice.invoiceNumber?.includes('/PRF/')
+    btUpper === 'HT_BILL' ||
+    btUpper === 'PROFORMA' ||
+    btUpper === 'PROFORMO' ||
+    btUpper === 'PERFORMO' ||
+    subUpper === 'PROFORMA' ||
+    subUpper === 'PROFORMO' ||
+    subUpper === 'PERFORMO' ||
+    subUpper === 'HT_BILL' ||
+    /\[SUBTYPE:(PROFORMA|PROFORMO|PERFORMO|HT_BILL)\]/i.test(notesStr) ||
+    (!invoice.billType && (invoice.invoiceNumber?.includes('/HT/') || invoice.invoiceNumber?.includes('/PRF/')))
   ) {
     return <HtBillPrintView invoice={invoice} isOpen={true} onClose={onClose} companySettings={settings} displayMode={displayMode} />;
   }

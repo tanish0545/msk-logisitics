@@ -25,6 +25,19 @@ const __dirname = path.dirname(__filename);
 const assetPathCache = new Map<string, string | null>();
 const assetBufferCache = new Map<string, Buffer | null>();
 
+function isProformoInvoice(invoice: any): boolean {
+  const billType = String(invoice?.billType || '').trim().toUpperCase();
+  if (billType === 'PROFORMA' || billType === 'PERFORMO' || billType === 'PROFORMO') {
+    return true;
+  }
+  const subtype = String(invoice?.subtype || '').trim().toUpperCase();
+  if (subtype === 'PROFORMA' || subtype === 'PERFORMO' || subtype === 'PROFORMO') {
+    return true;
+  }
+  const notes = String(invoice?.notes || '');
+  return /\[SUBTYPE:(PROFORMA|PERFORMO|PROFORMO)\]/i.test(notes);
+}
+
 function getAssetPath(filename: string): string | null {
   if (assetPathCache.has(filename)) {
     return assetPathCache.get(filename)!;
@@ -464,12 +477,17 @@ function renderExportTaxInvoiceLayout(doc: any, invoice: any, settings: any, ver
   // 1 & 2. STANDARDIZED 3-COLUMN HEADER & TITLE BANNER
   // Height: 86 pt header + 18 pt title strip
   // ==========================================
-  const isProforma = invoice?.subtype === 'Proforma' ||
-    invoice?.subtype === 'PERFORMO' ||
-    Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-    invoice?.billType === 'Proforma' ||
-    invoice?.billType === 'PERFORMO';
-  const bannerTitle = isProforma ? 'Proforma INVOICE' : 'EXPORT TAX INVOICE';
+function isProformoInvoice(invoice: any): boolean {
+  if (!invoice) return false;
+  const sub = String(invoice.subtype || '').trim().toUpperCase();
+  const bt = String(invoice.billType || '').trim().toUpperCase();
+  if (sub === 'PROFORMA' || sub === 'PROFORMO' || sub === 'PERFORMO') return true;
+  if (bt === 'PROFORMA' || bt === 'PROFORMO' || bt === 'PERFORMO') return true;
+  return /\[SUBTYPE:(PROFORMA|PROFORMO|PERFORMO)\]/i.test(String(invoice.notes || ''));
+}
+
+  const isProforma = isProformoInvoice(invoice);
+  const bannerTitle = isProforma ? 'PROFORMA INVOICE' : 'EXPORT TAX INVOICE';
 
   y = drawStandard3ColumnBillHeader(doc, {
     leftX,
@@ -922,11 +940,7 @@ function renderExportTaxInvoiceLayout(doc: any, invoice: any, settings: any, ver
   } else {
     itemsToRender.forEach((item: any, idx: number) => {
       const rawDesc = String(item.description || '');
-      const isProformaRow = invoice?.subtype === 'Proforma' ||
-        invoice?.subtype === 'PERFORMO' ||
-        Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-        invoice?.billType === 'Proforma' ||
-        invoice?.billType === 'PERFORMO';
+      const isProformaRow = isProformoInvoice(invoice);
       const descText = isProformaRow ? rawDesc : rawDesc.toUpperCase();
       doc.font('Helvetica-Bold').fontSize(7.5);
       const measuredDescH = doc.heightOfString(descText || ' ', { width: fColW[1] - 8, lineGap: 1 });
@@ -1669,17 +1683,8 @@ export class PDFService {
       return PDFService.generateCreditNotePDF(invoice, settings);
     }
 
-    if (
-      invoice.billType === 'HT_BILL' ||
-      invoice.billType === 'Proforma' ||
-      invoice.billType === 'PERFORMO' ||
-      invoice.subtype === 'Proforma' ||
-      invoice.subtype === 'PERFORMO' ||
-      invoice.subtype === 'HT_BILL' ||
-      (invoice.notes && (invoice.notes.includes('[SUBTYPE:HT_BILL]') || invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-      (invoice.invoiceNumber && invoice.invoiceNumber.includes('/HT/'))
-    ) {
-      return PDFService.generateHtBillPDF(invoice, settings);
+    if (invoice.billType === 'CLEARANCE_BILL') {
+      return PDFService.generateClearanceBillPDF(invoice, settings);
     }
 
     if (invoice.billType === 'EMPTY_CONTAINER') {
@@ -1690,8 +1695,14 @@ export class PDFService {
       return PDFService.generateForwardingBillPDF(invoice, settings);
     }
 
-    if (invoice.billType === 'CLEARANCE_BILL') {
-      return PDFService.generateClearanceBillPDF(invoice, settings);
+    if (
+      invoice.billType === 'HT_BILL' ||
+      isProformoInvoice(invoice) ||
+      String(invoice.subtype || '').toUpperCase() === 'HT_BILL' ||
+      /\[SUBTYPE:HT_BILL\]/i.test(String(invoice.notes || '')) ||
+      (!invoice.billType && invoice.invoiceNumber && invoice.invoiceNumber.includes('/HT/'))
+    ) {
+      return PDFService.generateHtBillPDF(invoice, settings);
     }
 
     return PDFService.generateTaxInvoicePDF(invoice, settings);
@@ -2602,11 +2613,7 @@ export class PDFService {
       console.error('Failed to generate QR code buffer for H&T Bill:', e);
     }
 
-    const isProforma = invoice?.subtype === 'Proforma' ||
-      invoice?.subtype === 'PERFORMO' ||
-      Boolean(invoice?.notes && (invoice.notes.includes('[SUBTYPE:Proforma]') || invoice.notes.includes('[SUBTYPE:PERFORMO]'))) ||
-      invoice?.billType === 'Proforma' ||
-      invoice?.billType === 'PERFORMO';
+    const isProforma = isProformoInvoice(invoice);
     const docTitle = `${isProforma ? 'Proforma Invoice' : 'Export Tax Invoice'} - ${invoice.invoiceNumber}`;
 
     return new Promise<Buffer>((resolve, reject) => {

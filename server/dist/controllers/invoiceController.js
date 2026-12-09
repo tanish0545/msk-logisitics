@@ -95,6 +95,22 @@ function stripClearanceMetaTag(notes) {
     }
     return out.replace(/\n{2,}/g, '\n').trim();
 }
+const PROFORMO_SUBTYPE_TOKENS = new Set(['PROFORMA', 'PROFORMO', 'PERFORMO']);
+function isProformoSubtypeToken(raw) {
+    if (!raw)
+        return false;
+    return PROFORMO_SUBTYPE_TOKENS.has(String(raw).trim().toUpperCase());
+}
+function normalizeHtSubtypeInput(raw) {
+    if (!raw)
+        return null;
+    const upper = String(raw).trim().toUpperCase();
+    if (PROFORMO_SUBTYPE_TOKENS.has(upper))
+        return 'PERFORMO';
+    if (upper === 'HT_BILL')
+        return 'HT_BILL';
+    return null;
+}
 // Helper to enrich invoice objects with structured metadata (CHA, Job Details, Shipping Bills)
 function enrichInvoiceWithMetadata(inv) {
     if (!inv)
@@ -116,9 +132,13 @@ function enrichInvoiceWithMetadata(inv) {
     if (expMatch && expMatch[1]) {
         inv.exporterName = expMatch[1].trim();
     }
-    const subMatch = notes.match(/\[SUBTYPE:([A-Z_]+)\]/);
+    const subMatch = notes.match(/\[SUBTYPE:([A-Za-z_]+)\]/i);
     if (subMatch && subMatch[1]) {
-        inv.subtype = subMatch[1].trim();
+        const rawSub = subMatch[1].trim();
+        inv.subtype = isProformoSubtypeToken(rawSub) ? 'PERFORMO' : rawSub;
+    }
+    else if (PROFORMO_SUBTYPE_TOKENS.has(String(inv.billType || '').trim().toUpperCase())) {
+        inv.subtype = 'PERFORMO';
     }
     const clrSpan = findClearanceMetaSpan(notes);
     if (clrSpan) {
@@ -178,9 +198,35 @@ export class InvoiceController {
         try {
             const { status, paymentStatus, partyId, exporterId, dateFrom, dateTo, search, billType, financialYear, sortBy = 'invoiceDate', sortOrder = 'desc', paginate, } = req.query;
             const where = {};
-            // 1. Bill Type Filter
+            const andClauses = [];
+            // 1. Bill Type Filter (handles canonical aliases + H&T Performo/Proformo subtypes cleanly)
             if (billType && billType !== 'ALL') {
-                where.billType = String(billType);
+                const bt = String(billType).trim().toUpperCase();
+                if (bt === 'STANDARD' || bt === 'TAX_INVOICE') {
+                    where.billType = { in: ['STANDARD', 'TAX_INVOICE'] };
+                }
+                else if (PROFORMO_SUBTYPE_TOKENS.has(bt)) {
+                    andClauses.push({
+                        OR: [
+                            { billType: { in: ['PROFORMA', 'PROFORMO', 'PERFORMO', 'Proforma'] } },
+                            {
+                                AND: [
+                                    { billType: 'HT_BILL' },
+                                    {
+                                        OR: [
+                                            { notes: { contains: '[SUBTYPE:PERFORMO]', mode: 'insensitive' } },
+                                            { notes: { contains: '[SUBTYPE:PROFORMO]', mode: 'insensitive' } },
+                                            { notes: { contains: '[SUBTYPE:PROFORMA]', mode: 'insensitive' } },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                    });
+                }
+                else {
+                    where.billType = String(billType);
+                }
             }
             // 2. Invoice Document Status Filter (DRAFT, FINALIZED, CANCELLED)
             if (status && status !== 'ALL') {
@@ -255,17 +301,22 @@ export class InvoiceController {
             // 6. Case-insensitive Global Search across all relevant identifiers
             if (search) {
                 const query = String(search).trim();
-                where.OR = [
-                    { invoiceNumber: { contains: query, mode: 'insensitive' } },
-                    { originalInvoiceNumber: { contains: query, mode: 'insensitive' } },
-                    { billToName: { contains: query, mode: 'insensitive' } },
-                    { billToGstin: { contains: query, mode: 'insensitive' } },
-                    { sbNumbers: { contains: query, mode: 'insensitive' } },
-                    { party: { legalName: { contains: query, mode: 'insensitive' } } },
-                    { exporter: { name: { contains: query, mode: 'insensitive' } } },
-                    { containers: { some: { containerNumber: { contains: query, mode: 'insensitive' } } } },
-                    { job: { jobNumber: { contains: query, mode: 'insensitive' } } },
-                ];
+                andClauses.push({
+                    OR: [
+                        { invoiceNumber: { contains: query, mode: 'insensitive' } },
+                        { originalInvoiceNumber: { contains: query, mode: 'insensitive' } },
+                        { billToName: { contains: query, mode: 'insensitive' } },
+                        { billToGstin: { contains: query, mode: 'insensitive' } },
+                        { sbNumbers: { contains: query, mode: 'insensitive' } },
+                        { party: { legalName: { contains: query, mode: 'insensitive' } } },
+                        { exporter: { name: { contains: query, mode: 'insensitive' } } },
+                        { containers: { some: { containerNumber: { contains: query, mode: 'insensitive' } } } },
+                        { job: { jobNumber: { contains: query, mode: 'insensitive' } } },
+                    ],
+                });
+            }
+            if (andClauses.length > 0) {
+                where.AND = andClauses;
             }
             // 7. Dynamic Sorting
             const validSortFields = ['invoiceDate', 'grandTotal', 'taxableAmount', 'totalGst', 'balanceAmount', 'paidAmount', 'invoiceNumber', 'createdAt'];
@@ -352,9 +403,8 @@ export class InvoiceController {
             const { billType = 'STANDARD', subtype, invoiceDate } = req.query;
             const settings = await prisma.companySettings.findUnique({ where: { id: 'default' } });
             const d = invoiceDate ? new Date(String(invoiceDate)) : new Date();
-            const upperSub = String(subtype || '').toUpperCase();
-            const effectiveBillType = String(billType) === 'HT_BILL' && (upperSub === 'Proforma' || upperSub === 'PERFORMO')
-                ? 'Proforma'
+            const effectiveBillType = String(billType).toUpperCase() === 'HT_BILL' && isProformoSubtypeToken(subtype)
+                ? 'PROFORMA'
                 : String(billType);
             const nextNumber = await SequenceService.peekNextInvoiceNumber(effectiveBillType, d, settings?.invoicePrefix);
             return res.json({ nextInvoiceNumber: nextNumber });
@@ -588,13 +638,10 @@ export class InvoiceController {
             let notesWithTemplate = notes
                 ? (notes.includes('[TEMPLATE:') ? notes.replace(/\[TEMPLATE:format-[1-5]\]/, `[TEMPLATE:${cleanTemplate}]`) : `${notes}\n[TEMPLATE:${cleanTemplate}]`)
                 : `[TEMPLATE:${cleanTemplate}]`;
-            const upperSubCreate = String(subtype || '').toUpperCase();
-            const cleanSubtype = upperSubCreate === 'Proforma' || upperSubCreate === 'PERFORMO'
-                ? 'Proforma'
-                : (upperSubCreate === 'HT_BILL' ? 'HT_BILL' : null);
+            const cleanSubtype = normalizeHtSubtypeInput(subtype);
             if (cleanSubtype) {
-                notesWithTemplate = notesWithTemplate.includes('[SUBTYPE:')
-                    ? notesWithTemplate.replace(/\[SUBTYPE:[A-Z_]+\]/, `[SUBTYPE:${cleanSubtype}]`)
+                notesWithTemplate = /\[SUBTYPE:[A-Za-z_]+\]/i.test(notesWithTemplate)
+                    ? notesWithTemplate.replace(/\[SUBTYPE:[A-Za-z_]+\]/i, `[SUBTYPE:${cleanSubtype}]`)
                     : `${notesWithTemplate}\n[SUBTYPE:${cleanSubtype}]`;
             }
             if (Array.isArray(shippingBills) && shippingBills.length > 10) {
@@ -605,10 +652,10 @@ export class InvoiceController {
                 const formattedSbs = shippingBills
                     .filter((s) => s && s.sbNumber && String(s.sbNumber).trim().length > 0)
                     .map((s) => {
-                        const num = String(s.sbNumber).trim();
-                        const dt = formatDotDate(s.sbDate);
-                        return dt ? `${num} / ${dt}` : num;
-                    })
+                    const num = String(s.sbNumber).trim();
+                    const dt = formatDotDate(s.sbDate);
+                    return dt ? `${num} / ${dt}` : num;
+                })
                     .join(', ');
                 if (formattedSbs) {
                     effectiveSbNumbers = formattedSbs;
@@ -661,11 +708,12 @@ export class InvoiceController {
             }
             const invDate = invoiceDate ? new Date(invoiceDate) : new Date();
             let requestedInvoiceNumber = (req.body.customInvoiceNumber || req.body.invoiceNumber ? String(req.body.customInvoiceNumber || req.body.invoiceNumber).trim() : '') || undefined;
-            const seqBillType = (billType === 'HT_BILL' && cleanSubtype === 'Proforma') ? 'Proforma' : billType;
+            const isProformoCreate = billType === 'HT_BILL' && cleanSubtype === 'PERFORMO';
+            const seqBillType = isProformoCreate ? 'PROFORMA' : billType;
             // Pre-build container & line-item batch payloads outside the database transaction
             const containerRecords = InvoiceController.buildContainerRecords(Array.isArray(containers) ? containers : []);
             const itemRecords = InvoiceController.buildItemRecords(Array.isArray(items) ? items : [], taxCalc, {
-                uppercaseDescriptions: billType === 'HT_BILL' && cleanSubtype !== 'Proforma',
+                uppercaseDescriptions: billType === 'HT_BILL' && !isProformoCreate,
                 defaultHsn: billType === 'HT_BILL' ? '' : '996719',
             });
             // Execute atomic transaction with bounded retry ONLY for invoiceNumber collisions (P2002)
@@ -987,13 +1035,10 @@ export class InvoiceController {
                 }
             }
             if (subtype !== undefined) {
-                const upperSubCreate = String(subtype || '').toUpperCase();
-                const cleanSubtype = upperSubCreate === 'Proforma' || upperSubCreate === 'PERFORMO'
-                    ? 'Proforma'
-                    : (upperSubCreate === 'HT_BILL' ? 'HT_BILL' : null);
+                const cleanSubtype = normalizeHtSubtypeInput(subtype);
                 if (cleanSubtype) {
-                    if (activeNotes && activeNotes.includes('[SUBTYPE:')) {
-                        activeNotes = activeNotes.replace(/\[SUBTYPE:[A-Z_]+\]/, `[SUBTYPE:${cleanSubtype}]`);
+                    if (activeNotes && /\[SUBTYPE:[A-Za-z_]+\]/i.test(activeNotes)) {
+                        activeNotes = activeNotes.replace(/\[SUBTYPE:[A-Za-z_]+\]/i, `[SUBTYPE:${cleanSubtype}]`);
                     }
                     else if (activeNotes) {
                         activeNotes = `${activeNotes}\n[SUBTYPE:${cleanSubtype}]`;
@@ -1008,10 +1053,10 @@ export class InvoiceController {
                 const formattedSbs = shippingBills
                     .filter((s) => s && s.sbNumber && String(s.sbNumber).trim().length > 0)
                     .map((s) => {
-                        const num = String(s.sbNumber).trim();
-                        const dt = formatDotDate(s.sbDate);
-                        return dt ? `${num} / ${dt}` : num;
-                    })
+                    const num = String(s.sbNumber).trim();
+                    const dt = formatDotDate(s.sbDate);
+                    return dt ? `${num} / ${dt}` : num;
+                })
                     .join(', ');
                 if (formattedSbs) {
                     effectiveSbNumbers = formattedSbs;
@@ -1125,10 +1170,8 @@ export class InvoiceController {
                 updateData.notes = cleaned ? `${cleaned}\n[CLEARANCE_META:${JSON.stringify(enrichedClearanceMeta)}]` : `[CLEARANCE_META:${JSON.stringify(enrichedClearanceMeta)}]`;
             }
             const isRegularHtUpdate = existing.billType === 'HT_BILL' &&
-                !(activeNotes || '').includes('[SUBTYPE:Proforma]') &&
-                !(activeNotes || '').includes('[SUBTYPE:PERFORMO]') &&
-                subtype !== 'Proforma' &&
-                subtype !== 'PERFORMO';
+                !isProformoSubtypeToken(subtype) &&
+                !(/\[SUBTYPE:(PROFORMA|PROFORMO|PERFORMO)\]/i.test(activeNotes || ''));
             // Pre-build child records outside transaction so update stays compact and fast
             const itemRecords = (items && Array.isArray(items) && taxCalc)
                 ? InvoiceController.buildItemRecords(items, taxCalc, {
@@ -1507,12 +1550,14 @@ export class InvoiceController {
                 });
             }
             const settings = await prisma.companySettings.findUnique({ where: { id: 'default' } });
+            const enrichedVerified = enrichInvoiceWithMetadata(invoice);
             return res.json({
                 verified: true,
                 id: invoice.id,
                 verificationToken: invoice.verificationToken,
                 invoiceNumber: invoice.invoiceNumber,
-                billType: invoice.billType || 'FORWARDING',
+                billType: invoice.billType || 'TAX_INVOICE',
+                subtype: enrichedVerified.subtype || null,
                 templateId: invoice.templateId || 'format-1',
                 invoiceDate: invoice.invoiceDate,
                 dueDate: invoice.dueDate,

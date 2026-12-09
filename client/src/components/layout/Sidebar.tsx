@@ -60,7 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isOperator = user?.role === 'DATA_ENTRY';
   const isDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI?.isDesktop);
 
-  const [appVersion, setAppVersion] = useState<string>(() => window.electronAPI?.version || '1.0.2');
+  const [appVersion, setAppVersion] = useState<string>(() => window.electronAPI?.version || '1.1.0');
   const [isCollapsed, setIsCollapsed] = useState(() => {
     try {
       if (typeof window !== 'undefined') {

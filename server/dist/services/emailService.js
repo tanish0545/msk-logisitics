@@ -4,53 +4,53 @@ import { PDFService } from './pdfService.js';
 import { logAudit } from '../middleware/audit.js';
 import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_EMAIL, MSK_PHONE } from '../constants/company.js';
 export class EmailService {
-  /**
-   * Helper to derive readable invoice type label across all supported invoice types
-   */
-  static getInvoiceTypeLabel(billType, subtype, notes) {
-    const isProforma = billType === 'Proforma' ||
-      billType === 'PERFORMO' ||
-      subtype === 'Proforma' ||
-      subtype === 'PERFORMO' ||
-      Boolean(notes && (notes.includes('[SUBTYPE:Proforma]') || notes.includes('[SUBTYPE:PERFORMO]')));
-    if (isProforma)
-      return 'Proforma Invoice';
-    switch (billType) {
-      case 'CREDIT_NOTE':
-        return 'Credit Note';
-      case 'HT_BILL':
-        return 'Export Tax Invoice (H & T Bill)';
-      case 'EMPTY_CONTAINER':
-        return 'Empty Container Bill';
-      case 'FORWARDING':
-        return 'Forwarding Bill';
-      case 'CLEARANCE_BILL':
-        return 'Clearance Bill';
-      default:
-        return 'Tax Invoice';
+    /**
+     * Helper to derive readable invoice type label across all supported invoice types
+     */
+    static getInvoiceTypeLabel(billType, subtype, notes) {
+        const isProforma = billType === 'Proforma' ||
+            billType === 'PERFORMO' ||
+            subtype === 'Proforma' ||
+            subtype === 'PERFORMO' ||
+            Boolean(notes && (notes.includes('[SUBTYPE:Proforma]') || notes.includes('[SUBTYPE:PERFORMO]')));
+        if (isProforma)
+            return 'Proforma Invoice';
+        switch (billType) {
+            case 'CREDIT_NOTE':
+                return 'Credit Note';
+            case 'HT_BILL':
+                return 'Export Tax Invoice (H & T Bill)';
+            case 'EMPTY_CONTAINER':
+                return 'Empty Container Bill';
+            case 'FORWARDING':
+                return 'Forwarding Bill';
+            case 'CLEARANCE_BILL':
+                return 'Clearance Bill';
+            default:
+                return 'Tax Invoice';
+        }
     }
-  }
-  /**
-   * Validate email address syntax
-   */
-  static validateEmail(email) {
-    if (!email || typeof email !== 'string')
-      return false;
-    const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
-    return emailRegex.test(email.trim());
-  }
-  /**
-   * Generate clean, responsive, professional transactional HTML email body with MSK branding
-   */
-  static generateEmailHtml(invoice, settings, customMessage, recipientName) {
-    const company = settings?.companyName || 'MSK LOGISTIC SOLUTION';
-    const address = settings?.address || MSK_REGISTERED_OFFICE_ADDRESS;
-    const phone = settings?.phone || MSK_PHONE;
-    const email = settings?.email || MSK_EMAIL;
-    const currSym = invoice.currency === 'USD' ? '$' : '₹';
-    const invoiceType = this.getInvoiceTypeLabel(invoice.billType, invoice.subtype, invoice.notes);
-    const greetingRecipient = recipientName || invoice.party?.contactPerson || invoice.billToName || 'Valued Client';
-    return `
+    /**
+     * Validate email address syntax
+     */
+    static validateEmail(email) {
+        if (!email || typeof email !== 'string')
+            return false;
+        const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+        return emailRegex.test(email.trim());
+    }
+    /**
+     * Generate clean, responsive, professional transactional HTML email body with MSK branding
+     */
+    static generateEmailHtml(invoice, settings, customMessage, recipientName) {
+        const company = settings?.companyName || 'MSK LOGISTIC SOLUTION';
+        const address = settings?.address || MSK_REGISTERED_OFFICE_ADDRESS;
+        const phone = settings?.phone || MSK_PHONE;
+        const email = settings?.email || MSK_EMAIL;
+        const currSym = invoice.currency === 'USD' ? '$' : '₹';
+        const invoiceType = this.getInvoiceTypeLabel(invoice.billType, invoice.subtype, invoice.notes);
+        const greetingRecipient = recipientName || invoice.party?.contactPerson || invoice.billToName || 'Valued Client';
+        return `
 <!DOCTYPE html>
 <html>
 <head>
@@ -178,258 +178,258 @@ export class EmailService {
 </body>
 </html>
     `;
-  }
-  /**
-   * Send Invoice Email with attached PDF for ANY invoice type
-   */
-  static async sendInvoiceEmail(params) {
-    const { invoiceId, recipientEmail, recipientName, ccEmail, subject, customMessage, templateId = 'format-1', userId, userName, } = params;
-    // 1. Validate recipient email
-    if (!recipientEmail || !recipientEmail.trim()) {
-      throw new Error('Recipient email address is required.');
     }
-    const trimmedEmail = recipientEmail.trim();
-    if (!this.validateEmail(trimmedEmail)) {
-      throw new Error(`Invalid email address format: "${trimmedEmail}". Please check and enter a valid email.`);
-    }
-    if (ccEmail && ccEmail.trim() && !this.validateEmail(ccEmail.trim())) {
-      throw new Error(`Invalid CC email address format: "${ccEmail.trim()}".`);
-    }
-    // 2. Fetch invoice and company settings
-    const invoice = await prisma.invoice.findUnique({
-      where: { id: invoiceId },
-      include: {
-        party: true,
-        exporter: true,
-        job: true,
-        containers: true,
-        items: { orderBy: { srNo: 'asc' } },
-        waraiVehicles: { orderBy: { srNo: 'asc' } },
-      },
-    });
-    if (!invoice) {
-      throw new Error(`Invoice with ID ${invoiceId} not found.`);
-    }
-    const settings = await prisma.companySettings.findUnique({ where: { id: 'default' } });
-    // 3. Resolve invoice type label
-    const invoiceTypeLabel = this.getInvoiceTypeLabel(invoice.billType, invoice.subtype, invoice.notes);
-    // 4. Generate the authoritative PDF for the specific invoice type
-    const pdfBuffer = await PDFService.generateInvoicePDF(invoice, settings, { templateId });
-    const pdfFilename = `${invoiceTypeLabel.replace(/[\s&]+/g, '_')}_${invoice.invoiceNumber.replace(/[\/\\]/g, '_')}.pdf`;
-    // Standardized Subject Line: [Invoice Type] – Invoice [Invoice Number] – MSK Logistics Solution
-    const emailSubject = subject || `${invoiceTypeLabel} – Invoice ${invoice.invoiceNumber} – MSK Logistics Solution`;
-    const emailHtml = this.generateEmailHtml(invoice, settings, customMessage, recipientName);
-    // 5. Provider Evaluation: Resend API -> SMTP (Nodemailer) -> SendGrid API -> Sandbox Fallback
-    const resendApiKey = process.env.RESEND_API_KEY;
-    const smtpHost = process.env.SMTP_HOST;
-    const sendgridApiKey = process.env.SENDGRID_API_KEY;
-    // Option A: Live Resend API
-    if (resendApiKey) {
-      try {
-        const res = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${resendApiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            from: `"${settings?.companyName || 'MSK Logistics Solution'}" <${process.env.EMAIL_FROM || 'invoices@msklogisticsolution.com'}>`,
-            to: [trimmedEmail],
-            cc: ccEmail ? [ccEmail.trim()] : undefined,
-            subject: emailSubject,
-            html: emailHtml,
-            attachments: [
-              {
-                filename: pdfFilename,
-                content: pdfBuffer.toString('base64'),
-              },
-            ],
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data?.message || 'Failed to dispatch email via Resend');
+    /**
+     * Send Invoice Email with attached PDF for ANY invoice type
+     */
+    static async sendInvoiceEmail(params) {
+        const { invoiceId, recipientEmail, recipientName, ccEmail, subject, customMessage, templateId = 'format-1', userId, userName, } = params;
+        // 1. Validate recipient email
+        if (!recipientEmail || !recipientEmail.trim()) {
+            throw new Error('Recipient email address is required.');
         }
-        await logAudit({
-          action: 'SEND_EMAIL',
-          entityType: 'INVOICE',
-          entityId: invoice.id,
-          details: `Emailed ${invoiceTypeLabel} ${invoice.invoiceNumber} to ${trimmedEmail} (Resend ID: ${data.id})`,
-          userId,
-          userName,
-        });
-        return {
-          success: true,
-          messageId: data.id,
-          recipient: trimmedEmail,
-          cc: ccEmail?.trim(),
-          subject: emailSubject,
-          invoiceNumber: invoice.invoiceNumber,
-          pdfFilename,
-          attachmentSizeBytes: pdfBuffer.length,
-          status: 'SENT',
-          isMock: false,
-        };
-      }
-      catch (err) {
-        console.error('Resend delivery failed:', err);
-        throw new Error(`Resend email error: ${err.message}`);
-      }
-    }
-    // Option B: Live SMTP via Nodemailer
-    if (smtpHost) {
-      try {
-        const port = parseInt(process.env.SMTP_PORT || '587', 10);
-        const secure = process.env.SMTP_SECURE === 'true' || port === 465;
-        const transporter = nodemailer.createTransport({
-          host: smtpHost,
-          port,
-          secure,
-          auth: process.env.SMTP_USER ? {
-            user: process.env.SMTP_USER,
-            pass: process.env.SMTP_PASS || '',
-          } : undefined,
-        });
-        const info = await transporter.sendMail({
-          from: `"${settings?.companyName || 'MSK Logistics Solution'}" <${process.env.EMAIL_FROM || MSK_EMAIL}>`,
-          to: trimmedEmail,
-          cc: ccEmail?.trim() || undefined,
-          subject: emailSubject,
-          html: emailHtml,
-          attachments: [
-            {
-              filename: pdfFilename,
-              content: pdfBuffer,
-            },
-          ],
-        });
-        await logAudit({
-          action: 'SEND_EMAIL',
-          entityType: 'INVOICE',
-          entityId: invoice.id,
-          details: `Emailed ${invoiceTypeLabel} ${invoice.invoiceNumber} to ${trimmedEmail} via SMTP (Message ID: ${info.messageId})`,
-          userId,
-          userName,
-        });
-        return {
-          success: true,
-          messageId: info.messageId,
-          recipient: trimmedEmail,
-          cc: ccEmail?.trim(),
-          subject: emailSubject,
-          invoiceNumber: invoice.invoiceNumber,
-          pdfFilename,
-          attachmentSizeBytes: pdfBuffer.length,
-          status: 'SENT',
-          isMock: false,
-        };
-      }
-      catch (err) {
-        console.error('SMTP delivery failed:', err);
-        throw new Error(`SMTP email delivery failed: ${err.message}`);
-      }
-    }
-    // Option C: Live SendGrid API
-    if (sendgridApiKey) {
-      try {
-        const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${sendgridApiKey}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            personalizations: [
-              {
-                to: [{ email: trimmedEmail, name: recipientName || invoice.billToName }],
-                ...(ccEmail ? { cc: [{ email: ccEmail.trim() }] } : {}),
-              },
-            ],
-            from: {
-              email: process.env.EMAIL_FROM || MSK_EMAIL,
-              name: settings?.companyName || 'MSK LOGISTIC SOLUTION',
-            },
-            subject: emailSubject,
-            content: [{ type: 'text/html', value: emailHtml }],
-            attachments: [
-              {
-                content: pdfBuffer.toString('base64'),
-                filename: pdfFilename,
-                type: 'application/pdf',
-                disposition: 'attachment',
-              },
-            ],
-          }),
-        });
-        if (!res.ok) {
-          const errText = await res.text();
-          throw new Error(`SendGrid API error: ${errText}`);
+        const trimmedEmail = recipientEmail.trim();
+        if (!this.validateEmail(trimmedEmail)) {
+            throw new Error(`Invalid email address format: "${trimmedEmail}". Please check and enter a valid email.`);
         }
-        const msgId = res.headers.get('x-message-id') || `sg_${Date.now()}`;
+        if (ccEmail && ccEmail.trim() && !this.validateEmail(ccEmail.trim())) {
+            throw new Error(`Invalid CC email address format: "${ccEmail.trim()}".`);
+        }
+        // 2. Fetch invoice and company settings
+        const invoice = await prisma.invoice.findUnique({
+            where: { id: invoiceId },
+            include: {
+                party: true,
+                exporter: true,
+                job: true,
+                containers: true,
+                items: { orderBy: { srNo: 'asc' } },
+                waraiVehicles: { orderBy: { srNo: 'asc' } },
+            },
+        });
+        if (!invoice) {
+            throw new Error(`Invoice with ID ${invoiceId} not found.`);
+        }
+        const settings = await prisma.companySettings.findUnique({ where: { id: 'default' } });
+        // 3. Resolve invoice type label
+        const invoiceTypeLabel = this.getInvoiceTypeLabel(invoice.billType, invoice.subtype, invoice.notes);
+        // 4. Generate the authoritative PDF for the specific invoice type
+        const pdfBuffer = await PDFService.generateInvoicePDF(invoice, settings, { templateId });
+        const pdfFilename = `${invoiceTypeLabel.replace(/[\s&]+/g, '_')}_${invoice.invoiceNumber.replace(/[\/\\]/g, '_')}.pdf`;
+        // Standardized Subject Line: [Invoice Type] – Invoice [Invoice Number] – MSK Logistics Solution
+        const emailSubject = subject || `${invoiceTypeLabel} – Invoice ${invoice.invoiceNumber} – MSK Logistics Solution`;
+        const emailHtml = this.generateEmailHtml(invoice, settings, customMessage, recipientName);
+        // 5. Provider Evaluation: Resend API -> SMTP (Nodemailer) -> SendGrid API -> Sandbox Fallback
+        const resendApiKey = process.env.RESEND_API_KEY;
+        const smtpHost = process.env.SMTP_HOST;
+        const sendgridApiKey = process.env.SENDGRID_API_KEY;
+        // Option A: Live Resend API
+        if (resendApiKey) {
+            try {
+                const res = await fetch('https://api.resend.com/emails', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${resendApiKey}`,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        from: `"${settings?.companyName || 'MSK Logistics Solution'}" <${process.env.EMAIL_FROM || 'invoices@msklogisticsolution.com'}>`,
+                        to: [trimmedEmail],
+                        cc: ccEmail ? [ccEmail.trim()] : undefined,
+                        subject: emailSubject,
+                        html: emailHtml,
+                        attachments: [
+                            {
+                                filename: pdfFilename,
+                                content: pdfBuffer.toString('base64'),
+                            },
+                        ],
+                    }),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    throw new Error(data?.message || 'Failed to dispatch email via Resend');
+                }
+                await logAudit({
+                    action: 'SEND_EMAIL',
+                    entityType: 'INVOICE',
+                    entityId: invoice.id,
+                    details: `Emailed ${invoiceTypeLabel} ${invoice.invoiceNumber} to ${trimmedEmail} (Resend ID: ${data.id})`,
+                    userId,
+                    userName,
+                });
+                return {
+                    success: true,
+                    messageId: data.id,
+                    recipient: trimmedEmail,
+                    cc: ccEmail?.trim(),
+                    subject: emailSubject,
+                    invoiceNumber: invoice.invoiceNumber,
+                    pdfFilename,
+                    attachmentSizeBytes: pdfBuffer.length,
+                    status: 'SENT',
+                    isMock: false,
+                };
+            }
+            catch (err) {
+                console.error('Resend delivery failed:', err);
+                throw new Error(`Resend email error: ${err.message}`);
+            }
+        }
+        // Option B: Live SMTP via Nodemailer
+        if (smtpHost) {
+            try {
+                const port = parseInt(process.env.SMTP_PORT || '587', 10);
+                const secure = process.env.SMTP_SECURE === 'true' || port === 465;
+                const transporter = nodemailer.createTransport({
+                    host: smtpHost,
+                    port,
+                    secure,
+                    auth: process.env.SMTP_USER ? {
+                        user: process.env.SMTP_USER,
+                        pass: process.env.SMTP_PASS || '',
+                    } : undefined,
+                });
+                const info = await transporter.sendMail({
+                    from: `"${settings?.companyName || 'MSK Logistics Solution'}" <${process.env.EMAIL_FROM || MSK_EMAIL}>`,
+                    to: trimmedEmail,
+                    cc: ccEmail?.trim() || undefined,
+                    subject: emailSubject,
+                    html: emailHtml,
+                    attachments: [
+                        {
+                            filename: pdfFilename,
+                            content: pdfBuffer,
+                        },
+                    ],
+                });
+                await logAudit({
+                    action: 'SEND_EMAIL',
+                    entityType: 'INVOICE',
+                    entityId: invoice.id,
+                    details: `Emailed ${invoiceTypeLabel} ${invoice.invoiceNumber} to ${trimmedEmail} via SMTP (Message ID: ${info.messageId})`,
+                    userId,
+                    userName,
+                });
+                return {
+                    success: true,
+                    messageId: info.messageId,
+                    recipient: trimmedEmail,
+                    cc: ccEmail?.trim(),
+                    subject: emailSubject,
+                    invoiceNumber: invoice.invoiceNumber,
+                    pdfFilename,
+                    attachmentSizeBytes: pdfBuffer.length,
+                    status: 'SENT',
+                    isMock: false,
+                };
+            }
+            catch (err) {
+                console.error('SMTP delivery failed:', err);
+                throw new Error(`SMTP email delivery failed: ${err.message}`);
+            }
+        }
+        // Option C: Live SendGrid API
+        if (sendgridApiKey) {
+            try {
+                const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${sendgridApiKey}`,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        personalizations: [
+                            {
+                                to: [{ email: trimmedEmail, name: recipientName || invoice.billToName }],
+                                ...(ccEmail ? { cc: [{ email: ccEmail.trim() }] } : {}),
+                            },
+                        ],
+                        from: {
+                            email: process.env.EMAIL_FROM || MSK_EMAIL,
+                            name: settings?.companyName || 'MSK LOGISTIC SOLUTION',
+                        },
+                        subject: emailSubject,
+                        content: [{ type: 'text/html', value: emailHtml }],
+                        attachments: [
+                            {
+                                content: pdfBuffer.toString('base64'),
+                                filename: pdfFilename,
+                                type: 'application/pdf',
+                                disposition: 'attachment',
+                            },
+                        ],
+                    }),
+                });
+                if (!res.ok) {
+                    const errText = await res.text();
+                    throw new Error(`SendGrid API error: ${errText}`);
+                }
+                const msgId = res.headers.get('x-message-id') || `sg_${Date.now()}`;
+                await logAudit({
+                    action: 'SEND_EMAIL',
+                    entityType: 'INVOICE',
+                    entityId: invoice.id,
+                    details: `Emailed ${invoiceTypeLabel} ${invoice.invoiceNumber} to ${trimmedEmail} (SendGrid ID: ${msgId})`,
+                    userId,
+                    userName,
+                });
+                return {
+                    success: true,
+                    messageId: msgId,
+                    recipient: trimmedEmail,
+                    cc: ccEmail?.trim(),
+                    subject: emailSubject,
+                    invoiceNumber: invoice.invoiceNumber,
+                    pdfFilename,
+                    attachmentSizeBytes: pdfBuffer.length,
+                    status: 'SENT',
+                    isMock: false,
+                };
+            }
+            catch (err) {
+                console.error('SendGrid delivery failed:', err);
+                throw new Error(`SendGrid email delivery failed: ${err.message}`);
+            }
+        }
+        // Option D: Intelligent Simulated Sandbox Delivery Provider (Development / Fallback)
+        // Generates audit record, validates attached PDF, reports acceptance
+        const timestamp = Date.now();
+        const mockMsgId = `msk_mail_${timestamp}_${Math.random().toString(36).substring(2, 9)}@msklogisticsolution.com`;
         await logAudit({
-          action: 'SEND_EMAIL',
-          entityType: 'INVOICE',
-          entityId: invoice.id,
-          details: `Emailed ${invoiceTypeLabel} ${invoice.invoiceNumber} to ${trimmedEmail} (SendGrid ID: ${msgId})`,
-          userId,
-          userName,
+            action: 'SEND_EMAIL',
+            entityType: 'INVOICE',
+            entityId: invoice.id,
+            details: `Dispatched ${invoiceTypeLabel} PDF ${pdfFilename} (${(pdfBuffer.length / 1024).toFixed(1)} KB) to ${trimmedEmail} (Sandbox mode: configure RESEND_API_KEY or SMTP_HOST in .env for live transmission)`,
+            userId,
+            userName,
         });
         return {
-          success: true,
-          messageId: msgId,
-          recipient: trimmedEmail,
-          cc: ccEmail?.trim(),
-          subject: emailSubject,
-          invoiceNumber: invoice.invoiceNumber,
-          pdfFilename,
-          attachmentSizeBytes: pdfBuffer.length,
-          status: 'SENT',
-          isMock: false,
+            success: true,
+            messageId: mockMsgId,
+            recipient: trimmedEmail,
+            cc: ccEmail?.trim(),
+            subject: emailSubject,
+            invoiceNumber: invoice.invoiceNumber,
+            pdfFilename,
+            attachmentSizeBytes: pdfBuffer.length,
+            status: 'SENT',
+            isMock: true,
         };
-      }
-      catch (err) {
-        console.error('SendGrid delivery failed:', err);
-        throw new Error(`SendGrid email delivery failed: ${err.message}`);
-      }
     }
-    // Option D: Intelligent Simulated Sandbox Delivery Provider (Development / Fallback)
-    // Generates audit record, validates attached PDF, reports acceptance
-    const timestamp = Date.now();
-    const mockMsgId = `msk_mail_${timestamp}_${Math.random().toString(36).substring(2, 9)}@msklogisticsolution.com`;
-    await logAudit({
-      action: 'SEND_EMAIL',
-      entityType: 'INVOICE',
-      entityId: invoice.id,
-      details: `Dispatched ${invoiceTypeLabel} PDF ${pdfFilename} (${(pdfBuffer.length / 1024).toFixed(1)} KB) to ${trimmedEmail} (Sandbox mode: configure RESEND_API_KEY or SMTP_HOST in .env for live transmission)`,
-      userId,
-      userName,
-    });
-    return {
-      success: true,
-      messageId: mockMsgId,
-      recipient: trimmedEmail,
-      cc: ccEmail?.trim(),
-      subject: emailSubject,
-      invoiceNumber: invoice.invoiceNumber,
-      pdfFilename,
-      attachmentSizeBytes: pdfBuffer.length,
-      status: 'SENT',
-      isMock: true,
-    };
-  }
-  /**
-   * Dispatch clean operational entry summary to verified email recipient
-   * (STRICTLY OPERATIONAL DATA - NO INVOICES OR FINANCIAL DETAILS)
-   */
-  static async sendOperationEntryEmail(params) {
-    const { entry, recipientEmail, customNote, userId, userName } = params;
-    const trimmedEmail = recipientEmail.trim();
-    if (!this.validateEmail(trimmedEmail)) {
-      throw new Error(`Invalid recipient email address format: "${recipientEmail}"`);
-    }
-    const timestamp = Date.now();
-    const messageId = `op_msg_${timestamp}_${Math.random().toString(36).substring(2, 9)}@msklogisticsolution.com`;
-    const htmlBody = `
+    /**
+     * Dispatch clean operational entry summary to verified email recipient
+     * (STRICTLY OPERATIONAL DATA - NO INVOICES OR FINANCIAL DETAILS)
+     */
+    static async sendOperationEntryEmail(params) {
+        const { entry, recipientEmail, customNote, userId, userName } = params;
+        const trimmedEmail = recipientEmail.trim();
+        if (!this.validateEmail(trimmedEmail)) {
+            throw new Error(`Invalid recipient email address format: "${recipientEmail}"`);
+        }
+        const timestamp = Date.now();
+        const messageId = `op_msg_${timestamp}_${Math.random().toString(36).substring(2, 9)}@msklogisticsolution.com`;
+        const htmlBody = `
 <!DOCTYPE html>
 <html>
 <head>
@@ -490,22 +490,22 @@ export class EmailService {
 </body>
 </html>
     `;
-    // Log operational audit
-    await logAudit({
-      action: 'SEND_EMAIL',
-      entityType: 'DATA_ENTRY_RECORD',
-      entityId: entry.id,
-      details: `Emailed entry ${entry.entryNumber} (${entry.containerNumber}) to ${trimmedEmail}`,
-      userId,
-      userName,
-    });
-    console.log(`📧 [DISPATCHED] Data Entry Record ${entry.entryNumber} emailed to ${trimmedEmail} (ID: ${messageId})`);
-    return {
-      success: true,
-      messageId,
-      recipient: trimmedEmail,
-      status: 'DELIVERED',
-      sentAt: new Date().toISOString(),
-    };
-  }
+        // Log operational audit
+        await logAudit({
+            action: 'SEND_EMAIL',
+            entityType: 'DATA_ENTRY_RECORD',
+            entityId: entry.id,
+            details: `Emailed entry ${entry.entryNumber} (${entry.containerNumber}) to ${trimmedEmail}`,
+            userId,
+            userName,
+        });
+        console.log(`📧 [DISPATCHED] Data Entry Record ${entry.entryNumber} emailed to ${trimmedEmail} (ID: ${messageId})`);
+        return {
+            success: true,
+            messageId,
+            recipient: trimmedEmail,
+            status: 'DELIVERED',
+            sentAt: new Date().toISOString(),
+        };
+    }
 }

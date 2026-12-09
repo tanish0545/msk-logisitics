@@ -3,6 +3,23 @@ import prisma from '../prisma.js';
 
 export class SequenceService {
   /**
+   * Ensure PostgreSQL search_path matches the active DATABASE_URL schema inside raw-SQL transactions
+   * (prevents PgBouncer connection pooling from falling back to `public` during `$queryRaw`/`$executeRaw`).
+   */
+  private static async ensureTransactionSearchPath(tx: Prisma.TransactionClient): Promise<void> {
+    try {
+      const rawUrl = process.env.DATABASE_URL;
+      if (!rawUrl) return;
+      const schema = new URL(rawUrl).searchParams.get('schema')?.trim();
+      if (schema && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(schema) && schema !== 'public') {
+        await tx.$executeRawUnsafe(`SET LOCAL search_path TO "${schema}"`);
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+  }
+
+  /**
    * Determine Indian Financial Year (e.g. April 2026 - March 2027 => "2026-27")
    */
   static getFinancialYear(date: Date = new Date()): string {
@@ -76,14 +93,15 @@ export class SequenceService {
   static getPrefixForBillType(billType: string, companyPrefix?: string): string {
     const cleanPrefix = (companyPrefix || 'MSK/HT').trim().replace(/\/+$/, '');
     const root = this.getCompanyRoot(companyPrefix);
-    switch (billType) {
+    const cleanType = String(billType || 'TAX_INVOICE').trim().toUpperCase();
+    switch (cleanType) {
       case 'CREDIT_NOTE':
         return `${root}/CN`;
       case 'EMPTY_CONTAINER':
         return `${root}/EC`;
-      case 'Proforma':
-      case 'PERFORMO':
       case 'PROFORMA':
+      case 'PROFORMO':
+      case 'PERFORMO':
         return `${root}/PI`;
       case 'HT_BILL':
         return cleanPrefix || `${root}/HT`;
@@ -109,6 +127,7 @@ export class SequenceService {
     invoiceDate: Date = new Date(),
     companyPrefix?: string
   ): Promise<string> {
+    await this.ensureTransactionSearchPath(tx);
     const prefix = this.getPrefixForBillType(billType, companyPrefix);
 
     if (this.isMonthlyHtType(billType)) {
@@ -302,6 +321,7 @@ export class SequenceService {
     invoiceDate: Date = new Date(),
     companyPrefix?: string
   ): Promise<void> {
+    await this.ensureTransactionSearchPath(tx);
     const prefix = this.getPrefixForBillType(billType, companyPrefix);
 
     if (this.isMonthlyHtType(billType)) {

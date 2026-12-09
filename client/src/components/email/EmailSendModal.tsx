@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Mail, Send, CheckCircle2, AlertCircle, Loader2, FileText, Info, RefreshCw, Check } from 'lucide-react';
 import { api } from '../../services/api';
 import { Invoice, BillFormatId, BILL_FORMAT_SLOTS } from '../../types/index';
+import { resolveInvoiceFormat } from '../../utils/invoiceFormat';
 import { Modal } from '../common/Modal';
 import { Badge } from '../common/Badge';
 
@@ -13,20 +14,11 @@ interface EmailSendModalProps {
   onSuccess?: () => void;
 }
 
-export const getInvoiceTypeLabel = (billType?: string): string => {
-  switch (billType) {
-    case 'EMPTY_CONTAINER':
-      return 'Empty Container Movement Bill';
-    case 'CREDIT_NOTE':
-      return 'Credit Note';
-    case 'HT_BILL':
-      return 'H & T Operational Bill';
-    case 'FORWARDING':
-      return 'Freight Forwarding Bill';
-    case 'STANDARD':
-    default:
-      return 'Tax Invoice';
+export const getInvoiceTypeLabel = (billType?: string, invoice?: Partial<Invoice>): string => {
+  if (invoice) {
+    return resolveInvoiceFormat(invoice).emailLabel;
   }
+  return resolveInvoiceFormat({ billType: billType as any }).emailLabel;
 };
 
 export const EmailSendModal: React.FC<EmailSendModalProps> = ({
@@ -46,7 +38,7 @@ export const EmailSendModal: React.FC<EmailSendModalProps> = ({
   const [sending, setSending] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string; details?: any } | null>(null);
 
-  const invoiceTypeLabel = getInvoiceTypeLabel(invoice.billType);
+  const invoiceTypeLabel = getInvoiceTypeLabel(invoice.billType, invoice);
 
   useEffect(() => {
     if (!isOpen) {

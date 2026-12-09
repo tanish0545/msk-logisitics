@@ -649,21 +649,34 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
                 <th className="p-3">Amount</th>
                 <th className="p-3">Mode</th>
                 <th className="p-3">Reference No</th>
+                <th className="p-3">Status</th>
                 <th className="p-3">Recorded By</th>
                 <th className="p-3">Notes</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {party.payments?.map((pmt) => (
-                <tr key={pmt.id} className="hover:bg-slate-50">
-                  <td className="p-3 text-slate-600">{new Date(pmt.paymentDate).toLocaleDateString()}</td>
-                  <td className="p-3 font-bold text-emerald-700">{formatCurrencyWithSymbol(pmt.amount, pmt.currency || 'INR')}</td>
-                  <td className="p-3">{pmt.paymentMode}</td>
-                  <td className="p-3 font-mono text-[11px]">{pmt.referenceNumber || '-'}</td>
-                  <td className="p-3 text-slate-600">{pmt.recordedBy || 'System'}</td>
-                  <td className="p-3 text-slate-500">{pmt.notes || '-'}</td>
-                </tr>
-              ))}
+              {party.payments?.map((pmt) => {
+                const isReversed = pmt.status === 'REVERSED';
+                return (
+                  <tr key={pmt.id} className={`hover:bg-slate-50 ${isReversed ? 'opacity-70 bg-rose-50/30' : ''}`}>
+                    <td className="p-3 text-slate-600">{new Date(pmt.paymentDate).toLocaleDateString()}</td>
+                    <td className={`p-3 font-bold ${isReversed ? 'line-through text-slate-400' : 'text-emerald-700'}`}>
+                      {formatCurrencyWithSymbol(pmt.amount, pmt.currency || 'INR')}
+                    </td>
+                    <td className="p-3">{pmt.paymentMode}</td>
+                    <td className="p-3 font-mono text-[11px]">{pmt.referenceNumber || '-'}</td>
+                    <td className="p-3">
+                      <Badge variant={isReversed ? 'red' : 'emerald'} size="sm">
+                        {isReversed ? 'REVERSED' : 'PAID'}
+                      </Badge>
+                    </td>
+                    <td className="p-3 text-slate-600">{pmt.recordedBy || 'System'}</td>
+                    <td className="p-3 text-slate-500">
+                      {isReversed && pmt.reversalReason ? `Reversed: ${pmt.reversalReason}` : (pmt.notes || '-')}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

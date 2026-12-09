@@ -19,7 +19,7 @@ export const UpdateNotificationModal: React.FC = () => {
 
   const [isOpen, setIsOpen] = useState(false);
   const [status, setStatus] = useState<UpdaterStatus>('idle');
-  const [currentVersion, setCurrentVersion] = useState<string>('1.0.2');
+  const [currentVersion, setCurrentVersion] = useState<string>('1.1.0');
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
   const [releaseChannel, setReleaseChannel] = useState<string>('https://github.com/tanish0545/msk-logisitics/releases');
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);

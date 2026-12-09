@@ -81,6 +81,7 @@ test_output*/
 # Electron Desktop Installers & Source Archives (distributed via Releases, not Git objects)
 dist-electron/
 dist-electron-test*/
+dist-electron-release*/
 MSK_ERP_SOURCE.zip
 
 # Generated Dev / Test Output Logs

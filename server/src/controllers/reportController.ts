@@ -145,7 +145,7 @@ export class ReportController {
             select: { id: true, action: true, entityType: true, details: true, userName: true, createdAt: true },
           }),
           prisma.payment.aggregate({
-            where: { paymentDate: { gte: startOfMonth } },
+            where: { status: 'POSTED', paymentDate: { gte: startOfMonth } },
             _sum: { amount: true },
           }),
         ]);

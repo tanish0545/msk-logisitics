@@ -132,10 +132,14 @@ router.post('/invoices/:id/restore', requireRole(['ADMIN']), InvoiceController.r
 router.delete('/invoices/:id', requireRole(['ADMIN']), InvoiceController.delete);
 router.get('/invoices/:id/pdf', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING']), InvoiceController.getPdf);
 router.post('/invoices/:id/email', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING', 'OPERATIONS']), InvoiceController.sendEmail);
-// Payments (Strictly restricted from Data Entry Operators)
+// Payments (Strictly restricted from Data Entry Operators; reversal & test deletion reserved for ADMIN)
 router.get('/payments/outstanding', requireRole(['ADMIN', 'ACCOUNTANT', 'ACCOUNT_MANAGER', 'BILLING']), PaymentController.getPartyOutstanding);
 router.get('/payments', requireRole(['ADMIN', 'ACCOUNTANT', 'ACCOUNT_MANAGER', 'BILLING']), PaymentController.getAll);
+router.get('/payments/:id', requireRole(['ADMIN', 'ACCOUNTANT', 'ACCOUNT_MANAGER', 'BILLING']), PaymentController.getById);
 router.post('/payments', requireRole(['ADMIN', 'ACCOUNTANT', 'ACCOUNT_MANAGER', 'BILLING']), PaymentController.record);
+router.put('/payments/:id', requireRole(['ADMIN']), PaymentController.update);
+router.post('/payments/:id/reverse', requireRole(['ADMIN']), PaymentController.reverse);
+router.delete('/payments/:id', requireRole(['ADMIN']), PaymentController.delete);
 // Reports & Dashboard (Strictly restricted from Data Entry Operators)
 router.get('/reports/dashboard', requireRole(['ADMIN', 'BILLING', 'ACCOUNT_MANAGER', 'ACCOUNTANT']), ReportController.getDashboardStats);
 router.get('/reports/party-billing', requireRole(['ADMIN', 'BILLING', 'ACCOUNT_MANAGER', 'ACCOUNTANT']), ReportController.getPartyBillingReport);

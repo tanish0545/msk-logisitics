@@ -1,6 +1,11 @@
 import type { Prisma } from '@prisma/client';
 export declare class SequenceService {
     /**
+     * Ensure PostgreSQL search_path matches the active DATABASE_URL schema inside raw-SQL transactions
+     * (prevents PgBouncer connection pooling from falling back to `public` during `$queryRaw`/`$executeRaw`).
+     */
+    private static ensureTransactionSearchPath;
+    /**
      * Determine Indian Financial Year (e.g. April 2026 - March 2027 => "2026-27")
      */
     static getFinancialYear(date?: Date): string;

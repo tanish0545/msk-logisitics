@@ -17,6 +17,7 @@ import { Modal } from '../components/common/Modal';
 import { EmailSendModal } from '../components/email/EmailSendModal';
 import { InvoicePrintView } from '../components/invoice/InvoicePrintView';
 import { getCurrencySymbol, formatCurrency } from '../utils/currency';
+import { resolveInvoiceFormat } from '../utils/invoiceFormat';
 
 interface InvoiceDetailPageProps {
   invoiceId: string;
@@ -180,6 +181,12 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
             <ArrowLeft className="w-4 h-4 text-red-600" />
             <span>Back to Invoices</span>
           </button>
+          <span className="font-mono font-bold text-xs px-2.5 py-0.5 rounded bg-slate-100 text-slate-900 border border-slate-200">
+            {invoice.invoiceNumber}
+          </span>
+          <span className="px-2.5 py-0.5 rounded text-[10.5px] font-bold uppercase bg-red-50 text-red-700 border border-red-200">
+            {resolveInvoiceFormat(invoice).label}
+          </span>
           {invoice.status === 'CANCELLED' && (
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
               VOID / CANCELLED

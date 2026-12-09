@@ -280,7 +280,14 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
           if (initialInvoice.currency) setCurrency(initialInvoice.currency);
 
           const notes = initialInvoice.notes || '';
-          if (notes.includes('[SUBTYPE:Proforma]') || notes.includes('[SUBTYPE:PERFORMO]') || initialInvoice.subtype === 'Proforma' || initialInvoice.subtype === 'PERFORMO') {
+          const upperSub = String((initialInvoice as any).subtype || '').toUpperCase();
+          if (
+            /\[SUBTYPE:(PROFORMA|PROFORMO|PERFORMO)\]/i.test(notes) ||
+            upperSub === 'PROFORMA' ||
+            upperSub === 'PROFORMO' ||
+            upperSub === 'PERFORMO' ||
+            ['PROFORMA', 'PROFORMO', 'PERFORMO'].includes(String(initialInvoice.billType || '').toUpperCase())
+          ) {
             setHtSubtype('Proforma');
           } else {
             setHtSubtype('HT_BILL');

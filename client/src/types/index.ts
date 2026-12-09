@@ -624,9 +624,21 @@ export interface Invoice {
 export interface Payment {
   id: string;
   invoiceId: string;
-  invoice?: { invoiceNumber: string; grandTotal: number; balanceAmount: number; currency?: Currency };
+  invoice?: {
+    id?: string;
+    invoiceNumber: string;
+    invoiceDate?: string;
+    billType?: string;
+    billToName?: string;
+    grandTotal: number;
+    paidAmount?: number;
+    tdsAmount?: number;
+    balanceAmount: number;
+    currency?: Currency;
+    status?: string;
+  };
   partyId: string;
-  party?: { legalName: string; gstin: string };
+  party?: { id?: string; legalName: string; tradeName?: string; gstin: string };
   amount: number;
   tdsRate?: number;
   tdsAmount?: number;
@@ -637,6 +649,13 @@ export interface Payment {
   referenceNumber?: string;
   notes?: string;
   recordedBy?: string;
+  status?: 'POSTED' | 'REVERSED' | string;
+  reversedAt?: string | null;
+  reversedBy?: string | null;
+  reversalReason?: string | null;
+  isTestRecord?: boolean;
+  isEligibleTestRecord?: boolean;
+  deleteBlockReason?: string | null;
   createdAt: string;
 }
 

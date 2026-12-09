@@ -44,8 +44,8 @@ export const SettingsPage: React.FC = () => {
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   const isDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI?.isDesktop);
-  const [currentVersion, setCurrentVersion] = useState<string>('1.0.2');
-  const [buildId, setBuildId] = useState<string>('1.0.2');
+  const [currentVersion, setCurrentVersion] = useState<string>('1.1.0');
+  const [buildId, setBuildId] = useState<string>('1.1.0');
   const [releaseChannel, setReleaseChannel] = useState<string>('https://github.com/tanish0545/msk-logisitics/releases');
   const [cloudConnectionInfo, setCloudConnectionInfo] = useState<{ mode: string; host: string; api: string } | null>(null);
   const [updateStatus, setUpdateStatus] = useState<UpdaterStatus>('idle');

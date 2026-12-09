@@ -68,9 +68,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
       fetchDashboard();
     };
     window.addEventListener('msk:invoices-updated', onInvUpdated);
+    window.addEventListener('msk:payments-updated', onInvUpdated);
     return () => {
       isMounted = false;
       window.removeEventListener('msk:invoices-updated', onInvUpdated);
+      window.removeEventListener('msk:payments-updated', onInvUpdated);
     };
   }, []);
 

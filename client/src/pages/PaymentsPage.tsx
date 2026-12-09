@@ -18,13 +18,21 @@ import {
   Square,
   ArrowRight,
   Filter,
+  Edit2,
+  RotateCcw,
+  Trash2,
+  AlertTriangle,
+  ShieldAlert,
+  X,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Payment, Invoice, Party, PartyOutstandingSummary } from '../types/index';
 import { Modal } from '../components/common/Modal';
 import { StatCard } from '../components/common/StatCard';
 import { Badge } from '../components/common/Badge';
 import { formatCurrencyWithSymbol, getCurrencySymbol } from '../utils/currency';
+import { resolveInvoiceFormat } from '../utils/invoiceFormat';
 
 interface PaymentsPageProps {
   onViewInvoice?: (id: string) => void;
@@ -46,11 +54,38 @@ interface InvoiceAllocationRow {
 }
 
 export const PaymentsPage: React.FC<PaymentsPageProps> = ({ onViewInvoice }) => {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const [activeTab, setActiveTab] = useState<'outstanding' | 'history'>('outstanding');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<'ALL' | 'POSTED' | 'REVERSED'>('ALL');
+  const [historySearch, setHistorySearch] = useState('');
   const [partiesSummary, setPartiesSummary] = useState<PartyOutstandingSummary[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [allParties, setAllParties] = useState<Party[]>([]);
   const [loading, setLoading] = useState(true);
+  const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Payment action modal states
+  const [viewingPayment, setViewingPayment] = useState<any | null>(null);
+  const [loadingPaymentDetail, setLoadingPaymentDetail] = useState(false);
+  const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
+  const [editDate, setEditDate] = useState('');
+  const [editMode, setEditMode] = useState('NEFT/RTGS');
+  const [editRef, setEditRef] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const [reversingPayment, setReversingPayment] = useState<Payment | null>(null);
+  const [reverseReason, setReverseReason] = useState('');
+  const [reversing, setReversing] = useState(false);
+  const [reverseError, setReverseError] = useState<string | null>(null);
+
+  const [deletingPayment, setDeletingPayment] = useState<any | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteBlockedCanReverse, setDeleteBlockedCanReverse] = useState(false);
 
   // Filters for Party Outstanding View
   const [searchQuery, setSearchQuery] = useState('');
@@ -351,11 +386,154 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ onViewInvoice }) => 
       });
 
       setIsModalOpen(false);
+      setFeedbackBanner({ type: 'success', text: 'Customer payment recorded and invoice balances updated cleanly.' });
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
+      window.dispatchEvent(new CustomEvent('msk:payments-updated'));
       await fetchData();
     } catch (err: any) {
-      alert(`Payment recording failed: ${err.message}`);
+      setFeedbackBanner({ type: 'error', text: `Payment recording failed: ${err.message}` });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const filteredPayments = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return payments.filter((p) => {
+      const st = (p.status || 'POSTED').toUpperCase();
+      if (historyStatusFilter !== 'ALL' && st !== historyStatusFilter) return false;
+      if (!q) return true;
+      return (
+        (p.invoice?.invoiceNumber || '').toLowerCase().includes(q) ||
+        (p.party?.legalName || '').toLowerCase().includes(q) ||
+        (p.referenceNumber || '').toLowerCase().includes(q) ||
+        (p.notes || '').toLowerCase().includes(q)
+      );
+    });
+  }, [payments, historyStatusFilter, historySearch]);
+
+  const handleOpenViewPayment = async (p: Payment) => {
+    setViewingPayment(p);
+    setLoadingPaymentDetail(true);
+    try {
+      const full = await api.getPayment(p.id);
+      setViewingPayment(full);
+    } catch {
+      // keep existing summary
+    } finally {
+      setLoadingPaymentDetail(false);
+    }
+  };
+
+  const handleOpenEditPayment = (p: Payment) => {
+    setEditingPayment(p);
+    setEditDate(new Date(p.paymentDate).toISOString().split('T')[0]);
+    setEditMode(p.paymentMode || 'NEFT/RTGS');
+    setEditRef(p.referenceNumber || '');
+    setEditNotes(p.notes || '');
+  };
+
+  const handleSubmitEditPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPayment) return;
+    setSavingEdit(true);
+    try {
+      await api.updatePayment(editingPayment.id, {
+        paymentDate: editDate,
+        paymentMode: editMode,
+        referenceNumber: editRef.trim() || null,
+        notes: editNotes.trim() || null,
+      });
+      setEditingPayment(null);
+      setFeedbackBanner({ type: 'success', text: 'Payment metadata updated cleanly.' });
+      window.dispatchEvent(new CustomEvent('msk:payments-updated'));
+      await fetchData();
+    } catch (err: any) {
+      setFeedbackBanner({ type: 'error', text: err.message || 'Failed to update payment.' });
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleOpenReverseModal = (p: Payment) => {
+    setReversingPayment(p);
+    setReverseReason('');
+    setReverseError(null);
+  };
+
+  const handleConfirmReverse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reversingPayment) return;
+    if (reverseReason.trim().length < 3) {
+      setReverseError('Please enter a valid reversal reason (at least 3 characters).');
+      return;
+    }
+    setReversing(true);
+    setReverseError(null);
+    try {
+      const res = await api.reversePayment(reversingPayment.id, reverseReason.trim());
+      setReversingPayment(null);
+      setFeedbackBanner({
+        type: 'success',
+        text: res.message || `Payment reversed and invoice ${reversingPayment.invoice?.invoiceNumber || ''} balance restored.`,
+      });
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
+      window.dispatchEvent(new CustomEvent('msk:payments-updated'));
+      await fetchData();
+    } catch (err: any) {
+      setReverseError(err.message || 'Failed to reverse payment.');
+    } finally {
+      setReversing(false);
+    }
+  };
+
+  const handleOpenDeleteTestModal = async (p: Payment) => {
+    setDeletingPayment(p);
+    setDeleteReason('');
+    setDeleteConfirmed(false);
+    setDeleteError(null);
+    setDeleteBlockedCanReverse(false);
+    try {
+      const full = await api.getPayment(p.id);
+      setDeletingPayment(full);
+    } catch {
+      // fallback to list row
+    }
+  };
+
+  const handleConfirmDeleteTest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletingPayment) return;
+    if (!deleteConfirmed) {
+      setDeleteError('Please tick the confirmation checkbox before permanent deletion.');
+      return;
+    }
+    if (deleteReason.trim().length < 3) {
+      setDeleteError('Please enter a deletion reason (at least 3 characters) for the audit trail.');
+      return;
+    }
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await api.deletePayment(deletingPayment.id, {
+        reason: deleteReason.trim(),
+        confirmPermanentDelete: true,
+      });
+      setDeletingPayment(null);
+      setFeedbackBanner({
+        type: 'success',
+        text: res.message || 'Test payment permanently deleted and invoice balance reconciled.',
+      });
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
+      window.dispatchEvent(new CustomEvent('msk:payments-updated'));
+      await fetchData();
+    } catch (err: any) {
+      setDeleteError(err.message || 'Permanent deletion blocked.');
+      if (err?.data?.canReverse) {
+        setDeleteBlockedCanReverse(true);
+      }
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -376,12 +554,33 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ onViewInvoice }) => 
         </div>
         <button
           onClick={() => handleOpenRecordPaymentModal()}
-          className="flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-red-600/20 hover:bg-red-700 transition-all hover:scale-[1.01]"
+          className="flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-red-600/20 hover:bg-red-700 transition-all hover:scale-[1.01] cursor-pointer"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
           <span>Record Customer Payment</span>
         </button>
       </div>
+
+      {feedbackBanner && (
+        <div
+          className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs font-semibold ${
+            feedbackBanner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+          data-testid="payment-feedback-banner"
+        >
+          <span>{feedbackBanner.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedbackBanner(null)}
+            className="text-slate-500 hover:text-slate-900 p-0.5 cursor-pointer"
+            aria-label="Dismiss message"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -720,28 +919,61 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ onViewInvoice }) => 
           ======================================================== */}
       {activeTab === 'history' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-              Customer Remittance & Collection Ledger
-            </h2>
-            <span className="text-xs text-slate-500">
-              Showing <strong className="text-slate-900">{payments.length}</strong> Completed Transactions
-            </span>
+          <div className="p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                Customer Remittance & Collection Ledger
+              </h2>
+              <span className="text-[11px] text-slate-500">
+                Showing <strong className="text-slate-900">{filteredPayments.length}</strong> of{' '}
+                {payments.length} transactions ({payments.filter((p) => (p.status || 'POSTED') === 'POSTED').length} active,{' '}
+                {payments.filter((p) => p.status === 'REVERSED').length} reversed)
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Search invoice, party, UTR..."
+                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 text-xs w-56 focus:border-red-500 focus:outline-none"
+                />
+              </div>
+              <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-[11px] font-bold">
+                {(['ALL', 'POSTED', 'REVERSED'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setHistoryStatusFilter(st)}
+                    className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                      historyStatusFilter === st
+                        ? 'bg-red-600 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {st === 'ALL' ? 'All' : st === 'POSTED' ? 'Paid' : 'Reversed'}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+              <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 text-[11px]">
                 <tr>
-                  <th className="p-3.5">Payment Date</th>
-                  <th className="p-3.5">Invoice No</th>
-                  <th className="p-3.5">Party / Customer</th>
-                  <th className="p-3.5 text-right">Amount Received</th>
-                  <th className="p-3.5 text-right">TDS Credited</th>
-                  <th className="p-3.5">Payment Mode</th>
-                  <th className="p-3.5">Reference / UTR</th>
-                  <th className="p-3.5">Recorded By</th>
-                  <th className="p-3.5">Notes</th>
+                  <th className="py-2.5 px-2">Date</th>
+                  <th className="py-2.5 px-2">Invoice No</th>
+                  <th className="py-2.5 px-2">Party / Customer</th>
+                  <th className="py-2.5 px-2 text-right">Amount</th>
+                  <th className="py-2.5 px-2 text-right">TDS</th>
+                  <th className="py-2.5 px-2">Mode & UTR</th>
+                  <th className="py-2.5 px-2">Status</th>
+                  <th className="py-2.5 px-2">Notes / Audit</th>
+                  <th className="py-2.5 px-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -752,57 +984,148 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ onViewInvoice }) => 
                       Loading payment transactions...
                     </td>
                   </tr>
-                ) : payments.length === 0 ? (
+                ) : filteredPayments.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="text-center py-10 text-slate-400">
                       No payment records found.
                     </td>
                   </tr>
                 ) : (
-                  payments.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="p-3.5 text-slate-600">
-                        {new Date(p.paymentDate).toLocaleDateString()}
-                      </td>
-                      <td className="p-3.5 font-mono font-bold text-red-600">
-                        {p.invoice?.invoiceNumber ? (
-                          onViewInvoice ? (
-                            <button
-                              onClick={() => onViewInvoice(p.invoiceId)}
-                              className="hover:underline text-left"
-                            >
-                              {p.invoice.invoiceNumber}
-                            </button>
+                  filteredPayments.map((p) => {
+                    const isReversed = p.status === 'REVERSED';
+                    return (
+                      <tr key={p.id} className={`hover:bg-slate-50/70 transition-colors ${isReversed ? 'bg-rose-50/25 opacity-80' : ''}`}>
+                        <td className="py-2.5 px-2 text-slate-600 whitespace-nowrap text-[11px]">
+                          {new Date(p.paymentDate).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="py-2.5 px-2 font-mono font-bold text-red-600 whitespace-nowrap text-[11px]">
+                          {p.invoice?.invoiceNumber ? (
+                            onViewInvoice ? (
+                              <button
+                                type="button"
+                                onClick={() => onViewInvoice(p.invoiceId)}
+                                className="hover:underline text-left cursor-pointer"
+                              >
+                                {p.invoice.invoiceNumber}
+                              </button>
+                            ) : (
+                              p.invoice.invoiceNumber
+                            )
                           ) : (
-                            p.invoice.invoiceNumber
-                          )
-                        ) : (
-                          'Multi-Allocation'
-                        )}
-                      </td>
-                      <td className="p-3.5">
-                        <p className="font-semibold text-slate-900">{p.party?.legalName}</p>
-                        <p className="text-[10px] font-mono text-slate-500">{p.party?.gstin}</p>
-                      </td>
-                      <td className="p-3.5 text-right font-bold text-emerald-700 text-sm">
-                        {formatCurrencyWithSymbol(p.amount, p.currency || p.invoice?.currency || 'INR')}
-                      </td>
-                      <td className="p-3.5 text-right font-medium text-indigo-700">
-                        {p.tdsAmount && p.tdsAmount > 0 ? (
-                          <span>
-                            {formatCurrencyWithSymbol(p.tdsAmount, p.currency || p.invoice?.currency || 'INR')}
-                            {p.tdsRate ? ` (${p.tdsRate}%)` : ''}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-                      <td className="p-3.5 font-medium text-slate-700">{p.paymentMode}</td>
-                      <td className="p-3.5 font-mono text-slate-600">{p.referenceNumber || '—'}</td>
-                      <td className="p-3.5 text-slate-500">{p.recordedBy || 'System'}</td>
-                      <td className="p-3.5 text-slate-500 truncate max-w-xs">{p.notes || '—'}</td>
-                    </tr>
-                  ))
+                            'Multi-Allocation'
+                          )}
+                          {p.invoice?.billType && (
+                            <p className="text-[9.5px] font-sans font-semibold text-slate-500 mt-0.5">
+                              {resolveInvoiceFormat({ billType: p.invoice.billType as any }).label}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2 max-w-[155px]">
+                          <p className="font-semibold text-slate-900 truncate text-[11px]" title={p.party?.legalName}>
+                            {p.party?.legalName}
+                          </p>
+                          <p className="text-[9.5px] font-mono text-slate-500">{p.party?.gstin}</p>
+                        </td>
+                        <td className={`py-2.5 px-2 text-right font-bold text-xs whitespace-nowrap ${isReversed ? 'line-through text-slate-400' : 'text-emerald-700'}`}>
+                          {formatCurrencyWithSymbol(p.amount, p.currency || p.invoice?.currency || 'INR')}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-medium text-indigo-700 whitespace-nowrap text-[11px]">
+                          {p.tdsAmount && p.tdsAmount > 0 ? (
+                            <span>
+                              {formatCurrencyWithSymbol(p.tdsAmount, p.currency || p.invoice?.currency || 'INR')}
+                              {p.tdsRate ? ` (${p.tdsRate}%)` : ''}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2 max-w-[115px]">
+                          <p className="font-medium text-slate-700 text-[11px]">{p.paymentMode}</p>
+                          <p className="text-[9.5px] font-mono text-slate-500 truncate" title={p.referenceNumber || ''}>{p.referenceNumber || 'No Ref'}</p>
+                        </td>
+                        <td className="py-2.5 px-2 whitespace-nowrap">
+                          <Badge variant={isReversed ? 'red' : 'emerald'} size="sm">
+                            {isReversed ? 'REVERSED' : 'PAID'}
+                          </Badge>
+                          {p.isEligibleTestRecord && (
+                            <span className="block text-[9px] font-bold text-amber-700 mt-0.5">
+                              TEST RECORD
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2 text-slate-500 max-w-[150px] text-[10.5px]">
+                          {isReversed ? (
+                            <div className="text-[10px] text-rose-700 line-clamp-2" title={`Reversed by ${p.reversedBy || 'Admin'}: ${p.reversalReason || ''}`}>
+                              <span className="font-bold">Reversed ({p.reversedBy || 'Admin'}):</span>{' '}
+                              <span>{p.reversalReason || '—'}</span>
+                            </div>
+                          ) : (
+                            <span className="truncate block" title={p.notes || ''}>
+                              {p.notes || '—'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenViewPayment(p)}
+                              data-testid={`view-payment-btn-${p.id}`}
+                              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 hover:text-blue-700 transition-colors cursor-pointer"
+                              title="View Payment Details"
+                              aria-label="View Payment Details"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            {isAdmin && !isReversed && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditPayment(p)}
+                                data-testid={`edit-payment-btn-${p.id}`}
+                                className="p-1.5 rounded-lg border border-slate-200 hover:bg-blue-50 text-slate-600 hover:text-blue-700 transition-colors cursor-pointer"
+                                title="Edit Payment Metadata"
+                                aria-label="Edit Payment Metadata"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {isAdmin && !isReversed && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenReverseModal(p)}
+                                data-testid={`reverse-payment-btn-${p.id}`}
+                                className="p-1.5 rounded-lg border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-800 transition-colors cursor-pointer"
+                                title="Reverse / Void Payment"
+                                aria-label="Reverse / Void Payment"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenDeleteTestModal(p)}
+                                data-testid={`delete-payment-btn-${p.id}`}
+                                className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+                                  p.isEligibleTestRecord
+                                    ? 'border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700'
+                                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500'
+                                }`}
+                                title={
+                                  p.isEligibleTestRecord
+                                    ? 'Permanently Delete Test Payment'
+                                    : 'Delete (Blocked for Live Accounting — Click for Details)'
+                                }
+                                aria-label="Delete Test Payment"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1123,6 +1446,391 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ onViewInvoice }) => 
             </div>
           </div>
         </form>
+      </Modal>
+
+      {/* ========================================================
+          VIEW PAYMENT DETAILS MODAL
+          ======================================================== */}
+      <Modal
+        isOpen={Boolean(viewingPayment)}
+        onClose={() => setViewingPayment(null)}
+        title="Payment Transaction Details"
+        subtitle={viewingPayment?.referenceNumber ? `UTR / Ref: ${viewingPayment.referenceNumber}` : viewingPayment?.id}
+        maxWidth="2xl"
+      >
+        {viewingPayment && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+              <div>
+                <p className="text-[10px] font-bold uppercase text-slate-400">Customer / Party</p>
+                <p className="font-bold text-slate-900 mt-0.5">{viewingPayment.party?.legalName}</p>
+                <p className="font-mono text-[11px] text-slate-500">{viewingPayment.party?.gstin}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase text-slate-400">Linked Invoice</p>
+                <p className="font-mono font-bold text-red-700 mt-0.5">{viewingPayment.invoice?.invoiceNumber || viewingPayment.invoiceId}</p>
+                <p className="text-[11px] text-slate-600">
+                  Status: <strong>{viewingPayment.status || 'POSTED'}</strong>
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase text-slate-400">Amount Received & TDS</p>
+                <p className="font-bold text-emerald-700 text-sm mt-0.5">
+                  {formatCurrencyWithSymbol(viewingPayment.amount, viewingPayment.currency || 'INR')}
+                  {Number(viewingPayment.tdsAmount || 0) > 0 && (
+                    <span className="text-xs text-indigo-700 ml-2">
+                      (+ TDS {formatCurrencyWithSymbol(viewingPayment.tdsAmount, viewingPayment.currency || 'INR')})
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase text-slate-400">Date & Mode</p>
+                <p className="font-semibold text-slate-800 mt-0.5">
+                  {new Date(viewingPayment.paymentDate).toLocaleDateString('en-IN')} — {viewingPayment.paymentMode}
+                </p>
+                <p className="font-mono text-[11px] text-slate-500">Ref: {viewingPayment.referenceNumber || 'N/A'}</p>
+              </div>
+            </div>
+
+            {viewingPayment.status === 'REVERSED' && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">
+                <p className="font-bold">Reversal Audit Record</p>
+                <p className="mt-0.5">Reversed by: <strong>{viewingPayment.reversedBy || 'Admin'}</strong></p>
+                <p>Reason: {viewingPayment.reversalReason || '—'}</p>
+              </div>
+            )}
+
+            {loadingPaymentDetail ? (
+              <div className="flex items-center gap-2 text-slate-500 py-2">
+                <Loader2 className="w-4 h-4 animate-spin" /> Loading linked batch allocations...
+              </div>
+            ) : Array.isArray(viewingPayment.batchPayments) && viewingPayment.batchPayments.length > 0 && (
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <div className="px-3 py-2 bg-slate-100 font-bold text-slate-700 text-[11px] uppercase">
+                  Batch Allocations ({viewingPayment.batchPayments.length})
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {viewingPayment.batchPayments.map((bp: any) => (
+                    <div key={bp.id} className="px-3 py-2 flex items-center justify-between">
+                      <span className="font-mono font-bold text-slate-800">{bp.invoice?.invoiceNumber || bp.invoiceId}</span>
+                      <span className="font-semibold text-emerald-700">
+                        {formatCurrencyWithSymbol(bp.amount, bp.currency || 'INR')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setViewingPayment(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold hover:bg-slate-50 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ========================================================
+          EDIT PAYMENT METADATA MODAL (ADMIN, POSTED ONLY)
+          ======================================================== */}
+      <Modal
+        isOpen={Boolean(editingPayment)}
+        onClose={() => setEditingPayment(null)}
+        title="Edit Payment Metadata"
+        subtitle="Update date, payment mode, UTR reference, or notes without altering posted amounts"
+        maxWidth="lg"
+      >
+        {editingPayment && (
+          <form onSubmit={handleSubmitEditPayment} className="space-y-4 text-xs">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+              <span className="font-mono font-bold text-red-700">{editingPayment.invoice?.invoiceNumber}</span>
+              <span className="font-bold text-emerald-700">
+                {formatCurrencyWithSymbol(editingPayment.amount, editingPayment.currency || 'INR')}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Payment Date</label>
+                <input
+                  type="date"
+                  required
+                  value={editDate}
+                  onChange={(e) => setEditDate(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 p-2 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Payment Mode</label>
+                <select
+                  value={editMode}
+                  onChange={(e) => setEditMode(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 p-2 bg-white font-semibold"
+                >
+                  <option value="NEFT/RTGS">NEFT / RTGS</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Net Banking">Net Banking / IMPS</option>
+                  <option value="Cheque">Cheque / DD</option>
+                  <option value="Cash">Cash</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Bank UTR / Reference</label>
+              <input
+                type="text"
+                value={editRef}
+                onChange={(e) => setEditRef(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 p-2 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Notes</label>
+              <input
+                type="text"
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 p-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingPayment(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="px-5 py-2 rounded-lg bg-[#0F294A] text-white font-bold hover:bg-[#183E6B] disabled:opacity-50 cursor-pointer"
+              >
+                {savingEdit ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* ========================================================
+          REVERSE / VOID PAYMENT MODAL (ADMIN SAFE ACCOUNTING)
+          ======================================================== */}
+      <Modal
+        isOpen={Boolean(reversingPayment)}
+        onClose={() => !reversing && setReversingPayment(null)}
+        title="Reverse / Void Payment Allocation"
+        subtitle="Atomically reverses invoice settlement and restores party outstanding balance while preserving audit history"
+        maxWidth="lg"
+      >
+        {reversingPayment && (
+          <form onSubmit={handleConfirmReverse} className="space-y-4 text-xs">
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1">
+              <div className="flex items-center gap-2 font-bold text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Accounting Reversal Impact</span>
+              </div>
+              <p className="text-amber-800">
+                Reversing{' '}
+                <strong>{formatCurrencyWithSymbol(reversingPayment.amount, reversingPayment.currency || 'INR')}</strong>{' '}
+                (TDS: {formatCurrencyWithSymbol(reversingPayment.tdsAmount || 0, reversingPayment.currency || 'INR')}) on{' '}
+                <strong className="font-mono">{reversingPayment.invoice?.invoiceNumber}</strong> marks this payment as{' '}
+                <strong>REVERSED</strong>, restores the unpaid invoice balance, and updates Party Outstanding &amp; Dashboard totals.
+              </p>
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-800 mb-1">
+                Mandatory Reversal Reason <span className="text-red-600">*</span>
+              </label>
+              <textarea
+                rows={3}
+                required
+                data-testid="reverse-reason-input"
+                value={reverseReason}
+                onChange={(e) => setReverseReason(e.target.value)}
+                placeholder="e.g. Cheque bounced, wrong invoice allocation, duplicate UTR entry..."
+                className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-red-500 focus:outline-none"
+              />
+            </div>
+
+            {reverseError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+                {reverseError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReversingPayment(null)}
+                disabled={reversing}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+              >
+                Keep Payment
+              </button>
+              <button
+                type="submit"
+                disabled={reversing}
+                data-testid="confirm-reverse-payment-btn"
+                className="flex items-center gap-1.5 px-5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {reversing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                <span>Confirm Reversal</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* ========================================================
+          DELETE TEST PAYMENT MODAL (ADMIN GUARDED)
+          ======================================================== */}
+      <Modal
+        isOpen={Boolean(deletingPayment)}
+        onClose={() => !deleting && setDeletingPayment(null)}
+        title="Permanently Delete Disposable Test Payment"
+        subtitle="Allowed strictly for verified test records; production payments must be reversed instead"
+        maxWidth="lg"
+      >
+        {deletingPayment && (
+          <form onSubmit={handleConfirmDeleteTest} className="space-y-4 text-xs">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 gap-2">
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase font-bold block">Payment Ref / ID</span>
+                <span className="font-mono font-bold text-slate-800 break-all">
+                  {deletingPayment.referenceNumber || deletingPayment.id}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase font-bold block">Payment Date</span>
+                <span className="font-semibold text-slate-800">
+                  {new Date(deletingPayment.paymentDate).toLocaleDateString('en-IN')}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase font-bold block">Party</span>
+                <span className="font-bold text-slate-900">{deletingPayment.party?.legalName}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-400 uppercase font-bold block">Linked Invoice & Amount</span>
+                <span className="font-mono font-bold text-red-700">{deletingPayment.invoice?.invoiceNumber}</span> —{' '}
+                <strong className="text-emerald-700">
+                  {formatCurrencyWithSymbol(deletingPayment.amount, deletingPayment.currency || 'INR')}
+                </strong>
+              </div>
+            </div>
+
+            {deletingPayment.isEligibleTestRecord === false && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 space-y-2">
+                <div className="flex items-center gap-2 font-bold">
+                  <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>Permanent Deletion Blocked — Live Accounting Protection</span>
+                </div>
+                <p>{deletingPayment.deleteBlockReason || 'This payment belongs to real accounting records.'}</p>
+                {deletingPayment.status !== 'REVERSED' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = deletingPayment;
+                      setDeletingPayment(null);
+                      handleOpenReverseModal(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reverse / Void This Payment Instead</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {deletingPayment.isEligibleTestRecord !== false && (
+              <>
+                <div className="p-3 rounded-xl bg-rose-50/80 border border-rose-200 text-rose-800">
+                  <strong>Consequences:</strong> Deleting this disposable test payment will atomically reconcile the linked
+                  invoice balance ({deletingPayment.invoice?.invoiceNumber}), update party outstanding balances, remove the test row,
+                  and write an immutable deletion snapshot to AuditLog.
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    Deletion Reason (Audit Log) <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    data-testid="delete-payment-reason-input"
+                    value={deleteReason}
+                    onChange={(e) => setDeleteReason(e.target.value)}
+                    placeholder="e.g. Clean up QA test payment allocation"
+                    className="w-full rounded-lg border border-slate-300 p-2 text-xs"
+                  />
+                </div>
+
+                <label className="flex items-start gap-2 cursor-pointer select-none p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={deleteConfirmed}
+                    onChange={(e) => setDeleteConfirmed(e.target.checked)}
+                    data-testid="delete-payment-confirm-checkbox"
+                    className="mt-0.5 rounded text-red-600"
+                  />
+                  <span className="text-slate-700 font-medium">
+                    I confirm this is a disposable test record and authorize permanent removal + invoice balance reconciliation.
+                  </span>
+                </label>
+              </>
+            )}
+
+            {deleteError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 space-y-2">
+                <p className="font-semibold">{deleteError}</p>
+                {deleteBlockedCanReverse && deletingPayment.status !== 'REVERSED' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = deletingPayment;
+                      setDeletingPayment(null);
+                      handleOpenReverseModal(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Switch to Safe Reversal</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeletingPayment(null)}
+                disabled={deleting}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              {deletingPayment.isEligibleTestRecord !== false && (
+                <button
+                  type="submit"
+                  disabled={deleting}
+                  data-testid="confirm-delete-payment-btn"
+                  className="flex items-center gap-1.5 px-5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                  <span>Permanently Delete Test Payment</span>
+                </button>
+              )}
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

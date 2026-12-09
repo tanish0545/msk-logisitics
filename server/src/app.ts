@@ -45,7 +45,7 @@ function resolveAppPackageMetadata(): { version: string; publish: { owner: strin
     } catch { }
   }
   return {
-    version: '1.0.2',
+    version: '1.1.0',
     publish: { provider: 'github', owner: 'tanish0545', repo: 'msk-logisitics' },
   };
 }

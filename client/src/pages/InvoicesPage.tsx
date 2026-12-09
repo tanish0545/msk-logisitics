@@ -41,6 +41,7 @@ import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { EmailSendModal } from '../components/email/EmailSendModal';
 import { formatCurrencyWithSymbol } from '../utils/currency';
+import { resolveInvoiceFormat, isProformoBillRecord } from '../utils/invoiceFormat';
 
 const HtBillForm = lazy(() => import('../components/ht-bill/HtBillForm').then((m) => ({ default: m.HtBillForm })));
 const EmptyContainerForm = lazy(() => import('../components/empty-container/EmptyContainerForm').then((m) => ({ default: m.EmptyContainerForm })));
@@ -198,6 +199,12 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     fetchInvoices();
   }, [fetchInvoices, refreshTrigger]);
 
+  useEffect(() => {
+    const refreshHandler = () => fetchInvoices(true);
+    window.addEventListener('msk:payments-updated', refreshHandler);
+    return () => window.removeEventListener('msk:payments-updated', refreshHandler);
+  }, [fetchInvoices]);
+
   const handleOpenEmail = (inv: Invoice) => {
     setSelectedInvoiceForEmail(inv);
     setEmailModalOpen(true);
@@ -218,13 +225,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
       });
       return;
     }
-    if (
-      inv.billType === 'HT_BILL' ||
-      (inv as any).subtype === 'Proforma' ||
-      (inv as any).subtype === 'PERFORMO' ||
-      (inv as any).billType === 'Proforma' ||
-      (inv as any).billType === 'PERFORMO'
-    ) {
+    if (inv.billType === 'HT_BILL' || isProformoBillRecord(inv)) {
       try {
         const full = await api.getInvoice(inv.id);
         setEditingFullHt(full);
@@ -564,55 +565,52 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     },
   ];
 
-  const getFormatBadge = (billType?: string) => {
-    switch (billType) {
+  const getFormatBadge = (inv: Invoice) => {
+    const fmt = resolveInvoiceFormat(inv);
+    switch (fmt.key) {
       case 'EMPTY_CONTAINER':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-teal-100 text-teal-800 border border-teal-200">
-            <Box className="w-2.5 h-2.5" /> Empty Container
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-teal-100 text-teal-800 border border-teal-200 whitespace-nowrap">
+            <Box className="w-2.5 h-2.5 shrink-0" /> {fmt.label}
           </span>
         );
       case 'CREDIT_NOTE':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-purple-100 text-purple-800 border border-purple-200">
-            <Receipt className="w-2.5 h-2.5" /> Credit Note
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-purple-100 text-purple-800 border border-purple-200 whitespace-nowrap">
+            <Receipt className="w-2.5 h-2.5 shrink-0" /> {fmt.label}
           </span>
         );
       case 'HT_BILL':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800 border border-amber-200">
-            <Truck className="w-2.5 h-2.5" /> H & T Bill
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
+            <Truck className="w-2.5 h-2.5 shrink-0" /> {fmt.label}
           </span>
         );
-      case 'PROFORMA':
+      case 'PERFORMO':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 text-indigo-800 border border-indigo-200">
-            <FileText className="w-2.5 h-2.5" /> Proforma H&amp;T Bill
+          <span
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-orange-100 text-orange-800 border border-orange-200 whitespace-nowrap"
+            title="H&T Subtype: Performo / Proformo Bill"
+          >
+            <FileText className="w-2.5 h-2.5 shrink-0" /> {fmt.label}
           </span>
         );
       case 'FORWARDING':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-blue-100 text-blue-800 border border-blue-200">
-            <Ship className="w-2.5 h-2.5" /> Forwarding Bill
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-blue-100 text-blue-800 border border-blue-200 whitespace-nowrap">
+            <Ship className="w-2.5 h-2.5 shrink-0" /> {fmt.label}
           </span>
         );
       case 'CLEARANCE_BILL':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 text-indigo-800 border border-indigo-200">
-            <FileText className="w-2.5 h-2.5" /> Clearance Bill
-          </span>
-        );
-      case 'Proforma':
-      case 'PERFORMO':
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-100 text-amber-800 border border-amber-200">
-            <Truck className="w-2.5 h-2.5" /> Proforma Invoice
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-100 text-indigo-800 border border-indigo-200 whitespace-nowrap">
+            <FileText className="w-2.5 h-2.5 shrink-0" /> {fmt.label}
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-red-100 text-red-800 border border-red-200">
-            <FileText className="w-2.5 h-2.5" /> Tax Invoice
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-red-100 text-red-800 border border-red-200 whitespace-nowrap">
+            <FileText className="w-2.5 h-2.5 shrink-0" /> {fmt.label}
           </span>
         );
     }
@@ -807,7 +805,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
             { id: 'EMPTY_CONTAINER', label: 'Empty Container' },
             { id: 'CREDIT_NOTE', label: 'Credit Notes' },
             { id: 'HT_BILL', label: 'H & T Bills' },
-            { id: 'PROFORMA', label: 'Proforma Bills' },
+            { id: 'PROFORMA', label: 'Performo Bills' },
             { id: 'FORWARDING', label: 'Forwarding' },
             { id: 'CLEARANCE_BILL', label: 'Clearance Bills' },
           ].map((tab) => (
@@ -1017,7 +1015,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                           {inv.invoiceNumber}
                         </button>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                          {getFormatBadge(inv.billType)}
+                          {getFormatBadge(inv)}
                           <span className="text-[11px] text-slate-500 font-medium">
                             {new Date(inv.invoiceDate).toLocaleDateString('en-IN')}
                           </span>
@@ -1230,7 +1228,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                           >
                             {inv.invoiceNumber}
                           </button>
-                          <div className="mt-1">{getFormatBadge(inv.billType)}</div>
+                          <div className="mt-1">{getFormatBadge(inv)}</div>
                           {inv.originalInvoiceNumber && (
                             <p className="text-[10px] text-purple-700 font-normal mt-0.5">
                               Adj: <span className="font-mono font-bold">{inv.originalInvoiceNumber}</span>
