@@ -6,6 +6,7 @@ export declare class InvoiceController {
     static getNextInvoiceNumber(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static calculate(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     private static buildContainerRecords;
+    private static buildShippingBillRecords;
     private static buildItemRecords;
     static create(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
     static update(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>> | undefined>;

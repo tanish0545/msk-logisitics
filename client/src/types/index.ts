@@ -530,15 +530,22 @@ export interface InvoiceWaraiVehicle {
 export interface InvoiceContainer {
   id?: string;
   invoiceId?: string;
+  srNo?: number;
   containerId?: string | null;
   containerNumber: string;
   size: string;
   containerSize?: string;
   type: string;
+  cargoType?: string;
+  packages?: string;
+  grossWeight?: string;
   cartingDate?: string;
   emptyGateInDate?: string;
   stuffingDate?: string;
+  movementDate?: string;
   lddOutDate?: string;
+  bookingRef?: string;
+  workNumber?: string;
   emptyGroundDays: number;
   daysAfterCarting?: number;
   loadedGroundDays: number;
@@ -547,6 +554,23 @@ export interface InvoiceContainer {
   emptyTransportCharges?: number;
   mtInCfs?: string;
   mtOutCfs?: string;
+}
+
+export interface InvoiceShippingBill {
+  id?: string;
+  invoiceId?: string;
+  srNo: number;
+  sbNumber: string;
+  sbDate?: string;
+  packages?: string;
+  cartingWeight?: string;
+  area?: string;
+  cartingDate?: string;
+  stuffingDate?: string;
+  cargoDescription?: string;
+  storageDays?: number | string;
+  vehicleNumber?: string;
+  amount?: number | string;
 }
 
 export interface Invoice {
@@ -616,6 +640,7 @@ export interface Invoice {
   waraiVehicles?: InvoiceWaraiVehicle[];
   items?: InvoiceItem[];
   containers?: InvoiceContainer[];
+  shippingBills?: InvoiceShippingBill[];
   payments?: Payment[];
   whatsAppMessages?: WhatsAppMessage[];
   _count?: { items: number; payments: number };
@@ -776,6 +801,8 @@ export interface UpdateInfo {
   releaseName?: string;
   releaseNotes?: string | any[];
   releaseDate?: string;
+  fileSize?: number;
+  releaseUrl?: string;
 }
 
 export interface DownloadProgress {

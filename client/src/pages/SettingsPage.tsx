@@ -24,7 +24,8 @@ import {
 } from 'lucide-react';
 import { api, API_BASE } from '../services/api';
 import { CompanySettings, UpdaterStatus, UpdateInfo, DownloadProgress } from '../types/index';
-import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_GOOGLE_MAPS_URL } from '../constants/company';
+import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_GOOGLE_MAPS_URL, resolveStandardInvoiceTermsLines } from '../constants/company';
+import { WhatsNewPanel } from '../components/common/WhatsNewPanel';
 
 const compareSemver = (a: string, b: string): number => {
   const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -65,7 +66,10 @@ export const SettingsPage: React.FC = () => {
           api.getHealth().catch(() => null),
           window.electronAPI?.getRuntimeInfo?.().catch(() => null) ?? Promise.resolve(null),
         ]);
-        setSettings(data);
+        setSettings(data ? {
+          ...data,
+          termsAndConditions: resolveStandardInvoiceTermsLines(data.termsAndConditions).join('\n'),
+        } : data);
         if (verRes?.version) {
           setCurrentVersion(verRes.version);
         }
@@ -149,6 +153,7 @@ export const SettingsPage: React.FC = () => {
         if (res.releaseChannel) setReleaseChannel(res.releaseChannel);
         if (!res.success || res.error) {
           setLatestVersion(null);
+          if (res.info) setUpdateInfo(res.info);
           setUpdateError(res.error || 'Failed to check GitHub Releases for updates.');
           setUpdateStatus('error');
         } else if (res.updateAvailable) {
@@ -157,6 +162,7 @@ export const SettingsPage: React.FC = () => {
         } else {
           setUpdateStatus('not-available');
           setLatestVersion(res.latestVersion || res.version || currentVersion);
+          if (res.info) setUpdateInfo(res.info);
           setUpdateNote(res.message || 'You are running the latest published release.');
         }
       } catch (err: any) {
@@ -189,25 +195,29 @@ export const SettingsPage: React.FC = () => {
       }
       const release = await ghRes.json();
       const assets = Array.isArray(release?.assets) ? release.assets : [];
+      const exeAsset = assets.find((a: any) => String(a?.name || '').toLowerCase().endsWith('.exe'));
       const hasUpdaterManifest = assets.some((a: any) => String(a?.name || '').toLowerCase() === 'latest.yml');
-      const hasInstaller = assets.some((a: any) => String(a?.name || '').toLowerCase().endsWith('.exe'));
-      if (!hasUpdaterManifest || !hasInstaller) {
-        setLatestVersion(String(release?.tag_name || '').replace(/^v/i, '') || null);
+      const tag = String(release?.tag_name || '').replace(/^v/i, '');
+      const cur = verRes?.version || currentVersion;
+      const realInfo: UpdateInfo = {
+        version: tag || cur,
+        releaseDate: release.published_at,
+        releaseName: release.name || `MSK Logistics ERP v${tag || cur}`,
+        releaseNotes: typeof release.body === 'string' ? release.body : '',
+        fileSize: exeAsset?.size ? Number(exeAsset.size) : undefined,
+        releaseUrl: release.html_url || `https://github.com/${owner}/${repo}/releases`,
+      };
+      setUpdateInfo(realInfo);
+
+      if (!hasUpdaterManifest || !exeAsset) {
+        setLatestVersion(tag || null);
         setUpdateStatus('error');
         setUpdateError(`GitHub Release ${release?.tag_name || ''} is missing desktop updater artifacts (latest.yml / Setup .exe).`);
         return;
       }
-      const tag = String(release?.tag_name || '').replace(/^v/i, '');
-      const cur = verRes?.version || currentVersion;
       setLatestVersion(tag || cur);
       if (tag && compareSemver(tag, cur) > 0) {
         setUpdateStatus('available');
-        setUpdateInfo({
-          version: tag,
-          releaseDate: release.published_at,
-          releaseName: release.name || `v${tag}`,
-          releaseNotes: release.body || '',
-        });
       } else {
         setUpdateStatus('not-available');
         setUpdateNote(`Published desktop release v${tag || cur} matches or precedes current runtime v${cur}.`);
@@ -384,7 +394,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Latest Published</span>
+            <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Available Version</span>
             <span className="font-mono font-bold text-slate-900 text-sm mt-0.5 block">
               {latestVersion ? `v${latestVersion}` : '—'}
             </span>
@@ -474,34 +484,32 @@ export const SettingsPage: React.FC = () => {
         )}
 
         {updateStatus === 'available' && updateInfo && (
-          <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3 text-amber-950">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="font-bold text-xs">New Release Available: v{updateInfo.version}</p>
-                <p className="text-[11px] text-amber-800">
-                  {updateInfo.releaseNotes || 'A newer official build is ready for download over HTTPS.'}
-                </p>
-              </div>
-              {isDesktop ? (
-                <button
-                  type="button"
-                  onClick={handleDownloadUpdate}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Download Update</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => window.open(releaseChannel, '_blank', 'noopener,noreferrer')}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open Desktop Release</span>
-                </button>
-              )}
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-amber-950">
+            <div>
+              <p className="font-bold text-xs">New Release Available: v{updateInfo.version}</p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                A newer official desktop release is published on GitHub Releases and ready for HTTPS download.
+              </p>
             </div>
+            {isDesktop ? (
+              <button
+                type="button"
+                onClick={handleDownloadUpdate}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download Update</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => window.open(updateInfo.releaseUrl || releaseChannel, '_blank', 'noopener,noreferrer')}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open Desktop Release</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -538,9 +546,21 @@ export const SettingsPage: React.FC = () => {
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5" />
-              <span>Restart &amp; Install Update</span>
+              <span>Restart &amp; Apply</span>
             </button>
           </div>
+        )}
+
+        {updateInfo && (
+          <WhatsNewPanel
+            version={updateInfo.version}
+            releaseDate={updateInfo.releaseDate}
+            releaseNotes={updateInfo.releaseNotes}
+            releaseUrl={updateInfo.releaseUrl || releaseChannel}
+            fileSize={updateInfo.fileSize}
+            defaultExpanded={updateStatus === 'available' || updateStatus === 'downloaded' || updateStatus === 'not-available'}
+            isAvailableUpdate={updateStatus === 'available' || updateStatus === 'downloaded'}
+          />
         )}
 
         {updateError && (

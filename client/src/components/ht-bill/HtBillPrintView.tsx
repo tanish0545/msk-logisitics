@@ -24,6 +24,7 @@ import {
   MSK_GSTIN,
   MSK_PAN,
   MSK_TAN,
+  resolveStandardInvoiceTermsLines,
 } from '../../constants/company';
 
 interface HtBillPrintViewProps {
@@ -144,9 +145,33 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
     return formatted ? formatted.replace(/\//g, '.') : '';
   };
 
-  // Dynamic containers & line items strictly from actual saved invoice data (no demo fallbacks)
+  // Dynamic containers, shipping bills & line items strictly from actual saved invoice data
   const containers = Array.isArray(invoice.containers) ? invoice.containers : [];
   const displayItems = Array.isArray(invoice.items) ? invoice.items : [];
+  const shippingBills: any[] = (() => {
+    if (Array.isArray((invoice as any).shippingBills) && (invoice as any).shippingBills.length > 0) {
+      return (invoice as any).shippingBills;
+    }
+    const notesStr = invoice.notes || '';
+    const sbMatch = notesStr.match(/\[SHIPPING_BILLS:(\[.*?\])\]/s);
+    if (sbMatch?.[1]) {
+      try {
+        const parsed = JSON.parse(sbMatch[1]);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } catch { }
+    }
+    if (invoice.sbNumbers || (invoice as any).shippingBillNo) {
+      return String(invoice.sbNumbers || (invoice as any).shippingBillNo)
+        .split(',')
+        .map((s: string) => s.trim())
+        .filter(Boolean)
+        .map((part: string, idx: number) => {
+          const [num, dt] = part.split('/').map((x: string) => x.trim());
+          return { srNo: idx + 1, sbNumber: num || part, sbDate: dt || '' };
+        });
+    }
+    return [];
+  })();
 
   // Tax calculations
   const isInterState = Boolean(invoice.isInterState || (invoice.igstAmount && invoice.igstAmount > 0));
@@ -393,29 +418,37 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
         {/* ============================================================ */}
         {/* 4. CONTAINER DETAILS — CONTINUOUS 12-COLUMN TABLE */}
         {/* ============================================================ */}
+        {/* ============================================================ */}
+        {/* 4A. CONTAINER DETAILS TABLE (EXACT 14 COLUMNS IN ORDER) */}
+        {/* ============================================================ */}
         <div className="border-b-2 border-[#0F294A] overflow-hidden bg-transparent">
-          <table className="w-full text-center border-collapse text-[8px] leading-tight invoice-table-repeat bg-transparent">
+          <div className="bg-[#EEF3F8] border-b border-[#0F294A] px-2.5 py-1 text-[9px] font-black text-[#0F294A] uppercase tracking-wide">
+            Container Details:
+          </div>
+          <table className="w-full text-center border-collapse text-[7.5px] leading-tight invoice-table-repeat bg-transparent">
             <thead>
-              <tr className="bg-[#0F294A] text-white font-bold text-[7.5px] uppercase divide-x divide-[#1E3A5F]">
-                <th className="py-1.5 px-1 w-[4%] text-center">Sr. No.</th>
-                <th className="py-1.5 px-1.5 w-[13%] text-left">Container No.</th>
-                <th className="py-1.5 px-1 w-[5%] text-center">Size</th>
-                <th className="py-1.5 px-1 w-[5%] text-center">Type</th>
-                <th className="py-1.5 px-1 w-[8%] text-center">Empty In</th>
-                <th className="py-1.5 px-1 w-[8%] text-center">Carting Date</th>
-                <th className="py-1.5 px-1 w-[8%] text-center">Stuffing Date</th>
-                <th className="py-1.5 px-1 w-[9%] text-center">Loaded Container Out</th>
-                <th className="py-1.5 px-1 w-[8%] text-center">No. of Carting Days</th>
-                <th className="py-1.5 px-1 w-[6%] text-center">Empty GR</th>
-                <th className="py-1.5 px-1 w-[6%] text-center">Loaded GR</th>
-                <th className="py-1.5 px-1.5 w-[20%] text-left">Logistic Service</th>
+              <tr className="bg-[#0F294A] text-white font-bold text-[7px] uppercase divide-x divide-[#1E3A5F]">
+                <th className="py-1.5 px-1 w-[3.5%] text-center">Sr. No.</th>
+                <th className="py-1.5 px-1 w-[10%] text-left">Container No</th>
+                <th className="py-1.5 px-1 w-[4.5%] text-center">Size</th>
+                <th className="py-1.5 px-1 w-[4.5%] text-center">Type</th>
+                <th className="py-1.5 px-1 w-[7%] text-center">Cargo Type</th>
+                <th className="py-1.5 px-1 w-[5.5%] text-center">PKGS</th>
+                <th className="py-1.5 px-1 w-[7%] text-center">Gross Weight</th>
+                <th className="py-1.5 px-1 w-[7.5%] text-center">In Date</th>
+                <th className="py-1.5 px-1 w-[7.5%] text-center">Stuffing Date</th>
+                <th className="py-1.5 px-1 w-[7.5%] text-center">Movement Date</th>
+                <th className="py-1.5 px-1 w-[7.5%] text-center">Gate Out Date</th>
+                <th className="py-1.5 px-1 w-[16%] text-left">PO/Ref/Booking No</th>
+                <th className="py-1.5 px-1 w-[6%] text-center">Empty Days</th>
+                <th className="py-1.5 px-1 w-[6%] text-center">Loaded Days</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-300">
               {containers.length === 0 ? (
                 <tr className="bg-transparent">
-                  <td colSpan={12} className="py-2 px-2 text-center text-[8.5px] text-slate-400 italic">
-                    No container movement entries recorded for this invoice
+                  <td colSpan={14} className="py-2 px-2 text-center text-[8px] text-slate-400 italic">
+                    No container entries recorded for this invoice
                   </td>
                 </tr>
               ) : (
@@ -423,64 +456,110 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
                   const cCoNo = c.containerNumber || '';
                   const cSize = c.size || '';
                   const cType = c.type || '';
-                  const cEmptyIn = formatDate(c.emptyGateInDate);
-                  const cCarting = formatDate(c.cartingDate);
+                  const cCargoType = c.cargoType || '';
+                  const cPkgs = c.packages ?? '';
+                  const cWeight = c.grossWeight ?? '';
+                  const cInDate = formatDate(c.emptyGateInDate || c.cartingDate);
                   const cStuffing = formatDate(c.stuffingDate);
-                  const cLoadedOut = formatDate(c.lddOutDate);
-                  const cService = c.logisticsService || (invoice as any).logisticsService || '';
+                  const cMovement = formatDate(c.movementDate);
+                  const cGateOut = formatDate(c.lddOutDate);
+                  const cBooking = c.bookingRef || c.workNumber || '';
 
-                  let cCartingDays = Number(c.daysAfterCarting || c.cartingDays || 0);
-                  if (!cCartingDays && c.cartingDate && c.stuffingDate) {
-                    const d1 = new Date(c.cartingDate);
+                  let cEmptyDays = Number(c.emptyGroundDays ?? c.emptyGr ?? 0) || 0;
+                  if (!cEmptyDays && (c.emptyGateInDate || c.cartingDate) && c.stuffingDate) {
+                    const d1 = new Date(c.emptyGateInDate || c.cartingDate);
                     const d2 = new Date(c.stuffingDate);
                     if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
-                      cCartingDays = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+                      cEmptyDays = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
                     }
                   }
 
-                  let cEmptyGr: any = c.emptyGroundDays || c.emptyGr || 0;
-                  if (!cEmptyGr && c.emptyGateInDate && c.stuffingDate) {
-                    const d1 = new Date(c.emptyGateInDate);
-                    const d2 = new Date(c.stuffingDate);
-                    if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
-                      cEmptyGr = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-                    }
+                  let cLoadedDays = Number(c.loadedGroundDays || 0) || 0;
+                  if (!cLoadedDays && c.loadedGr && /^\d+/.test(String(c.loadedGr).trim())) {
+                    cLoadedDays = Number(String(c.loadedGr).trim().match(/^(\d+)/)?.[1] || 0);
                   }
-                  const emptyGrStr = typeof cEmptyGr === 'number'
-                    ? (cEmptyGr > 0 ? `${cEmptyGr} Days` : '')
-                    : (String(cEmptyGr || '').trim() === '0 Days' ? '' : String(cEmptyGr || ''));
-
-                  let cLoadedGr = c.loadedGr || '';
-                  if (!cLoadedGr) {
-                    if (Number(c.loadedGroundDays) > 0) {
-                      cLoadedGr = `${c.loadedGroundDays} Days`;
-                    } else if (c.stuffingDate && c.lddOutDate) {
-                      const d1 = new Date(c.stuffingDate);
-                      const d2 = new Date(c.lddOutDate);
-                      if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
-                        const lDays = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-                        if (lDays > 0) cLoadedGr = `${lDays} Days`;
-                      }
+                  if (!cLoadedDays && c.stuffingDate && (c.lddOutDate || c.movementDate)) {
+                    const d1 = new Date(c.stuffingDate);
+                    const d2 = new Date(c.lddOutDate || c.movementDate);
+                    if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
+                      cLoadedDays = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
                     }
                   }
 
                   return (
-                    <tr key={i} className={`divide-x divide-slate-200 ${i % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'}`}>
-                      <td className="py-1 px-1 font-mono text-center text-slate-700">{i + 1}</td>
-                      <td className="py-1 px-1.5 font-bold font-mono text-slate-950 text-left truncate">{cCoNo}</td>
+                    <tr key={i} className={`divide-x divide-slate-200 print:break-inside-avoid ${i % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'}`}>
+                      <td className="py-1 px-1 font-mono text-center text-slate-700">{c.srNo || i + 1}</td>
+                      <td className="py-1 px-1 font-bold font-mono text-slate-950 text-left break-words">{cCoNo}</td>
                       <td className="py-1 px-1 text-slate-800">{cSize}</td>
                       <td className="py-1 px-1 text-slate-800">{cType}</td>
-                      <td className="py-1 px-1 text-slate-700">{cEmptyIn}</td>
-                      <td className="py-1 px-1 text-slate-700">{cCarting}</td>
+                      <td className="py-1 px-1 text-slate-700 break-words">{cCargoType}</td>
+                      <td className="py-1 px-1 text-slate-800 font-mono">{cPkgs}</td>
+                      <td className="py-1 px-1 text-slate-800 font-mono">{cWeight}</td>
+                      <td className="py-1 px-1 text-slate-700">{cInDate}</td>
                       <td className="py-1 px-1 text-slate-700">{cStuffing}</td>
-                      <td className="py-1 px-1 text-slate-700">{cLoadedOut}</td>
-                      <td className="py-1 px-1 font-bold text-slate-900">{cCartingDays > 0 ? `${cCartingDays} Days` : ''}</td>
-                      <td className="py-1 px-1 text-slate-700">{emptyGrStr}</td>
-                      <td className="py-1 px-1 text-slate-700">{cLoadedGr}</td>
-                      <td className="py-1 px-1.5 font-medium text-slate-900 text-left truncate">{cService}</td>
+                      <td className="py-1 px-1 text-slate-700">{cMovement}</td>
+                      <td className="py-1 px-1 text-slate-700">{cGateOut}</td>
+                      <td className="py-1 px-1 font-semibold text-slate-900 text-left break-words">{cBooking}</td>
+                      <td className="py-1 px-1 font-bold text-slate-900">{cEmptyDays > 0 ? cEmptyDays : ''}</td>
+                      <td className="py-1 px-1 font-bold text-slate-900">{cLoadedDays > 0 ? cLoadedDays : ''}</td>
                     </tr>
                   );
                 })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* ============================================================ */}
+        {/* 4B. SHIPPING BILL DETAILS TABLE (EXACT 12 COLUMNS IN ORDER) */}
+        {/* ============================================================ */}
+        <div className="border-b-2 border-[#0F294A] overflow-hidden bg-transparent">
+          <div className="bg-[#EEF3F8] border-b border-[#0F294A] px-2.5 py-1 text-[9px] font-black text-[#0F294A] uppercase tracking-wide">
+            Shipping Bill Details:
+          </div>
+          <table className="w-full text-center border-collapse text-[7.5px] leading-tight invoice-table-repeat bg-transparent">
+            <thead>
+              <tr className="bg-[#0F294A] text-white font-bold text-[7px] uppercase divide-x divide-[#1E3A5F]">
+                <th className="py-1.5 px-1 w-[3.5%] text-center">Sr. No.</th>
+                <th className="py-1.5 px-1 w-[9%] text-left">SB No.</th>
+                <th className="py-1.5 px-1 w-[7.5%] text-center">SB Date</th>
+                <th className="py-1.5 px-1 w-[5.5%] text-center">PKGS</th>
+                <th className="py-1.5 px-1 w-[8%] text-center">Carting Weight</th>
+                <th className="py-1.5 px-1 w-[6.5%] text-center">Area</th>
+                <th className="py-1.5 px-1 w-[7.5%] text-center">Carting Date</th>
+                <th className="py-1.5 px-1 w-[7.5%] text-center">Stuffing Date</th>
+                <th className="py-1.5 px-1 w-[21%] text-left">Cargo Descriptions</th>
+                <th className="py-1.5 px-1 w-[6%] text-center">Storage Days</th>
+                <th className="py-1.5 px-1 w-[10%] text-left">Vehicle No</th>
+                <th className="py-1.5 px-1 w-[8%] text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-300">
+              {shippingBills.length === 0 ? (
+                <tr className="bg-transparent">
+                  <td colSpan={12} className="py-2 px-2 text-center text-[8px] text-slate-400 italic">
+                    No shipping bill entries recorded for this invoice
+                  </td>
+                </tr>
+              ) : (
+                shippingBills.map((sb: any, i: number) => (
+                  <tr key={i} className={`divide-x divide-slate-200 print:break-inside-avoid ${i % 2 === 1 ? 'bg-[#EEF3F8]/45' : 'bg-transparent'}`}>
+                    <td className="py-1 px-1 font-mono text-center text-slate-700">{sb.srNo || i + 1}</td>
+                    <td className="py-1 px-1 font-bold font-mono text-slate-950 text-left break-words">{sb.sbNumber || ''}</td>
+                    <td className="py-1 px-1 text-slate-700">{formatDate(sb.sbDate)}</td>
+                    <td className="py-1 px-1 text-slate-800 font-mono">{sb.packages ?? ''}</td>
+                    <td className="py-1 px-1 text-slate-800 font-mono">{sb.cartingWeight ?? ''}</td>
+                    <td className="py-1 px-1 text-slate-700 break-words">{sb.area || ''}</td>
+                    <td className="py-1 px-1 text-slate-700">{formatDate(sb.cartingDate)}</td>
+                    <td className="py-1 px-1 text-slate-700">{formatDate(sb.stuffingDate)}</td>
+                    <td className="py-1 px-1 text-slate-900 text-left break-words whitespace-pre-wrap">{sb.cargoDescription || ''}</td>
+                    <td className="py-1 px-1 font-bold text-slate-900">{Number(sb.storageDays || 0) > 0 ? sb.storageDays : ''}</td>
+                    <td className="py-1 px-1 font-mono text-slate-800 text-left break-words">{sb.vehicleNumber || ''}</td>
+                    <td className="py-1 px-1 font-mono font-bold text-slate-950 text-right">
+                      {Number(sb.amount || 0) > 0 ? formatCurrency(Number(sb.amount), invoice.currency) : ''}
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
@@ -609,15 +688,14 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
         {/* ============================================================ */}
         <div className="mt-auto print-avoid-break">
           <div className="grid grid-cols-12 border-b-2 border-[#0F294A] text-[9px] bg-transparent">
-            {/* LEFT: Terms & Conditions with 4th point */}
+            {/* LEFT: Common Statutory Terms & Conditions */}
             <div className="col-span-7 p-2.5 sm:p-3 border-r-2 border-[#0F294A] space-y-1.5 bg-transparent">
-              <h4 className="font-black text-[#0F294A] uppercase text-[9.5px]">Terms &amp; Conditions:</h4>
-              <ol className="list-decimal list-inside space-y-1 text-slate-700 text-[8.5px] leading-relaxed">
-                <li>Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.</li>
-                <li>All business is transacted subject to standard Freight Forwarders Association Conditions.</li>
-                <li>No claims for discrepancies will be entertained unless notified in writing within 7 days.</li>
-                <li className="font-semibold text-slate-900">Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.</li>
-              </ol>
+              <h4 className="font-black text-[#0F294A] uppercase text-[9.5px]">TERMS &amp; CONDITIONS</h4>
+              <div className="space-y-1 text-slate-700 text-[8px] leading-relaxed">
+                {resolveStandardInvoiceTermsLines(invoice.terms).map((line, i) => (
+                  <p key={i} className={i === 3 ? 'font-semibold text-slate-900' : ''}>{line}</p>
+                ))}
+              </div>
             </div>
 
             {/* RIGHT: Bank Remittance Details */}

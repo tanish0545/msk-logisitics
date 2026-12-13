@@ -20,6 +20,7 @@ import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard
 import { ChargeMaster, CompanySettings, Exporter, Invoice, Job, Party } from '../../types/index';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
 import { WaraiVehicleRow, normalizeWaraiVehicles } from '../../utils/warai';
+import { STANDARD_INVOICE_TERMS_TEXT, resolveStandardInvoiceTermsLines } from '../../constants/company';
 import { InvoicePrintView } from './InvoicePrintView';
 
 interface TaxInvoiceFormProps {
@@ -40,11 +41,7 @@ interface TaxLineItem {
   rate: number;
 }
 
-const DEFAULT_TERMS =
-  '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.\n' +
-  '2. All business is transacted subject to standard Freight Forwarders Association Conditions.\n' +
-  '3. No claims for discrepancies will be entertained unless notified in writing within 7 days.\n' +
-  '4. Delivery is contingent upon completion of customs and other statutory formalities.';
+const DEFAULT_TERMS = STANDARD_INVOICE_TERMS_TEXT;
 
 const toInputDate = (raw?: string | Date | null): string => {
   if (!raw) return '';
@@ -253,7 +250,9 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
           setSgstRate(Number(initialInvoice.sgstRate ?? sRes?.sgstDefaultRate ?? 9));
           setIgstRate(Number(initialInvoice.igstRate ?? sRes?.igstDefaultRate ?? 18));
           setRoundOff(Number(initialInvoice.roundOff || 0));
-          if (initialInvoice.terms) setTerms(initialInvoice.terms);
+          if (initialInvoice.terms !== undefined) {
+            setTerms(resolveStandardInvoiceTermsLines(initialInvoice.terms).join('\n'));
+          }
           const cleanedNotes = String(initialInvoice.notes || '')
             .replace(/\n?\[TEMPLATE:[^\]]*\]/g, '')
             .replace(/\n?\[SHIPPING_BILLS:[^\]]*\]/g, '')
@@ -277,7 +276,7 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
             setCgstRate(Number(sRes.cgstDefaultRate ?? 9));
             setSgstRate(Number(sRes.sgstDefaultRate ?? 9));
             setIgstRate(Number(sRes.igstDefaultRate ?? 18));
-            if (sRes.termsAndConditions) setTerms(sRes.termsAndConditions);
+            setTerms(resolveStandardInvoiceTermsLines(sRes.termsAndConditions).join('\n'));
           }
           if (initialParty?.id && pRes) {
             const matched = pRes.find((p) => p.id === initialParty.id);

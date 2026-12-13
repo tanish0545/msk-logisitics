@@ -8,7 +8,7 @@ import { SequenceService } from '../services/sequenceService.js';
 import { DocumentService } from '../services/documentService.js';
 import { invalidateDashboardCache } from './reportController.js';
 import { normalizeWaraiVehicles } from '../utils/warai.js';
-import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_EMAIL, MSK_WEBSITE, MSK_PHONE, MSK_TAN, } from '../constants/company.js';
+import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_EMAIL, MSK_WEBSITE, MSK_PHONE, MSK_TAN, resolveStandardInvoiceTermsLines, } from '../constants/company.js';
 const STANDARD_HT_OPTIONS_NORMALIZED = new Set([
     'EXPORT DOCKSTUFF H&T CHARGES',
     'LOGISTICS SERVICE CHARGES',
@@ -147,23 +147,41 @@ function enrichInvoiceWithMetadata(inv) {
         }
         catch { }
     }
-    const sbMatch = notes.match(/\[SHIPPING_BILLS:(\[.*?\])\]/s);
-    if (sbMatch && sbMatch[1]) {
-        try {
-            inv.shippingBills = JSON.parse(sbMatch[1]);
-        }
-        catch { }
+    if (Array.isArray(inv.containers)) {
+        inv.containers = [...inv.containers].sort((a, b) => (Number(a.srNo || 0) - Number(b.srNo || 0)));
     }
-    else if (inv.sbNumbers) {
-        const parts = String(inv.sbNumbers).split(',').map((p) => p.trim()).filter(Boolean);
-        inv.shippingBills = parts.map((part, idx) => {
-            const [num, dt] = part.split('/').map((s) => s.trim());
-            return {
-                id: `sb-${idx + 1}`,
-                sbNumber: num || part,
-                sbDate: dt || '',
-            };
-        });
+    if (Array.isArray(inv.shippingBills) && inv.shippingBills.length > 0) {
+        inv.shippingBills = [...inv.shippingBills]
+            .sort((a, b) => (Number(a.srNo || 0) - Number(b.srNo || 0)))
+            .map((s, idx) => ({
+            ...s,
+            srNo: s.srNo || idx + 1,
+            sbNumber: s.sbNumber || '',
+            cargoDescription: s.cargoDescription || '',
+            storageDays: Number(s.storageDays || 0),
+            amount: Number(s.amount || 0),
+        }));
+    }
+    else {
+        const sbMatch = notes.match(/\[SHIPPING_BILLS:(\[.*?\])\]/s);
+        if (sbMatch && sbMatch[1]) {
+            try {
+                inv.shippingBills = JSON.parse(sbMatch[1]);
+            }
+            catch { }
+        }
+        else if (inv.sbNumbers) {
+            const parts = String(inv.sbNumbers).split(',').map((p) => p.trim()).filter(Boolean);
+            inv.shippingBills = parts.map((part, idx) => {
+                const [num, dt] = part.split('/').map((s) => s.trim());
+                return {
+                    id: `sb-${idx + 1}`,
+                    srNo: idx + 1,
+                    sbNumber: num || part,
+                    sbDate: dt || '',
+                };
+            });
+        }
     }
     const cMetaMatch = notes.match(/\[CONTAINER_META:(\[.*?\])\]/s);
     if (cMetaMatch && cMetaMatch[1] && Array.isArray(inv.containers)) {
@@ -177,7 +195,8 @@ function enrichInvoiceWithMetadata(inv) {
                         return c;
                     return {
                         ...c,
-                        workNumber: matchedMeta.workNumber || c.workNumber || '',
+                        bookingRef: c.bookingRef || matchedMeta.bookingRef || matchedMeta.workNumber || c.workNumber || '',
+                        workNumber: matchedMeta.workNumber || c.workNumber || c.bookingRef || '',
                         emptyOutDate: matchedMeta.emptyOutDate || c.emptyOutDate || null,
                         loadedGr: matchedMeta.loadedGr || c.loadedGr || '',
                         stuffingRelatedDate: matchedMeta.stuffingRelatedDate || c.stuffingRelatedDate || null,
@@ -337,7 +356,12 @@ export class InvoiceController {
                         party: { select: { id: true, legalName: true, gstin: true, mobile: true, email: true } },
                         exporter: { select: { id: true, name: true } },
                         job: { select: { id: true, jobNumber: true, port: true, createdAt: true } },
-                        containers: true,
+                        containers: {
+                            orderBy: { srNo: 'asc' },
+                        },
+                        shippingBills: {
+                            orderBy: { srNo: 'asc' },
+                        },
                         items: {
                             orderBy: { srNo: 'asc' },
                         },
@@ -375,7 +399,12 @@ export class InvoiceController {
                     party: true,
                     exporter: true,
                     job: true,
-                    containers: true,
+                    containers: {
+                        orderBy: { srNo: 'asc' },
+                    },
+                    shippingBills: {
+                        orderBy: { srNo: 'asc' },
+                    },
                     items: {
                         orderBy: { srNo: 'asc' },
                     },
@@ -442,19 +471,25 @@ export class InvoiceController {
         }
     }
     static buildContainerRecords(containers) {
-        return containers.map((c) => ({
+        return containers.map((c, idx) => ({
             id: crypto.randomUUID(),
+            srNo: Number(c.srNo || idx + 1),
             containerId: c.containerId || null,
-            containerNumber: String(c.containerNumber || '').trim(),
+            containerNumber: String(c.containerNumber || '').trim().toUpperCase(),
             size: c.size || '20 FT',
             type: c.type || 'DRY',
+            cargoType: c.cargoType ? String(c.cargoType).trim() : null,
+            packages: c.packages !== undefined && c.packages !== null && String(c.packages).trim() !== '' ? String(c.packages).trim() : null,
+            grossWeight: c.grossWeight !== undefined && c.grossWeight !== null && String(c.grossWeight).trim() !== '' ? String(c.grossWeight).trim() : null,
             cartingDate: c.cartingDate ? new Date(c.cartingDate) : null,
             emptyGateInDate: c.emptyGateInDate ? new Date(c.emptyGateInDate) : null,
             stuffingDate: c.stuffingDate ? new Date(c.stuffingDate) : null,
+            movementDate: c.movementDate ? new Date(c.movementDate) : null,
             lddOutDate: c.lddOutDate ? new Date(c.lddOutDate) : null,
-            emptyGroundDays: Number(c.emptyGroundDays || c.emptyGroundRentDays || 0),
-            daysAfterCarting: Number(c.daysAfterCarting || 0),
-            loadedGroundDays: Number(c.loadedGroundDays || 0),
+            bookingRef: c.bookingRef ? String(c.bookingRef).trim() : (c.workNumber ? String(c.workNumber).trim() : null),
+            emptyGroundDays: Number(c.emptyGroundDays ?? c.emptyGroundRentDays ?? 0) || 0,
+            daysAfterCarting: Number(c.daysAfterCarting || 0) || 0,
+            loadedGroundDays: Number(c.loadedGroundDays || 0) || 0,
             htCharges: Number(c.htCharges || 0),
             logisticsCharges: Number(c.logisticsCharges || 0),
             emptyTransportCharges: Number(c.emptyTransportCharges || 0),
@@ -462,6 +497,25 @@ export class InvoiceController {
             emptyOutSfs: c.emptyOutSfs
                 ? String(c.emptyOutSfs).trim()
                 : (c.emptyOutCfs ? String(c.emptyOutCfs).trim() : (c.toCfs ? String(c.toCfs).trim() : null)),
+        }));
+    }
+    static buildShippingBillRecords(shippingBills) {
+        return shippingBills
+            .filter((s) => s && (String(s.sbNumber || '').trim() || String(s.cargoDescription || '').trim() || String(s.vehicleNumber || '').trim() || Number(s.amount || 0) > 0))
+            .map((s, idx) => ({
+            id: crypto.randomUUID(),
+            srNo: Number(s.srNo || idx + 1),
+            sbNumber: String(s.sbNumber || '').trim(),
+            sbDate: s.sbDate ? new Date(s.sbDate) : null,
+            packages: s.packages !== undefined && s.packages !== null && String(s.packages).trim() !== '' ? String(s.packages).trim() : null,
+            cartingWeight: s.cartingWeight !== undefined && s.cartingWeight !== null && String(s.cartingWeight).trim() !== '' ? String(s.cartingWeight).trim() : null,
+            area: s.area ? String(s.area).trim() : null,
+            cartingDate: s.cartingDate ? new Date(s.cartingDate) : null,
+            stuffingDate: s.stuffingDate ? new Date(s.stuffingDate) : null,
+            cargoDescription: s.cargoDescription ? String(s.cargoDescription).trim() : null,
+            storageDays: Number(s.storageDays || 0) || 0,
+            vehicleNumber: s.vehicleNumber ? String(s.vehicleNumber).trim().toUpperCase() : null,
+            amount: Number(s.amount || 0) || 0,
         }));
     }
     static buildItemRecords(items, taxCalc, options) {
@@ -644,8 +698,8 @@ export class InvoiceController {
                     ? notesWithTemplate.replace(/\[SUBTYPE:[A-Za-z_]+\]/i, `[SUBTYPE:${cleanSubtype}]`)
                     : `${notesWithTemplate}\n[SUBTYPE:${cleanSubtype}]`;
             }
-            if (Array.isArray(shippingBills) && shippingBills.length > 10) {
-                return res.status(400).json({ error: 'Maximum 10 shipping bill entries are allowed per invoice.' });
+            if (Array.isArray(shippingBills) && shippingBills.length > 50) {
+                return res.status(400).json({ error: 'Maximum 50 shipping bill entries are allowed per invoice.' });
             }
             let effectiveSbNumbers = sbNumbers;
             if (Array.isArray(shippingBills) && shippingBills.length > 0) {
@@ -710,8 +764,9 @@ export class InvoiceController {
             let requestedInvoiceNumber = (req.body.customInvoiceNumber || req.body.invoiceNumber ? String(req.body.customInvoiceNumber || req.body.invoiceNumber).trim() : '') || undefined;
             const isProformoCreate = billType === 'HT_BILL' && cleanSubtype === 'PERFORMO';
             const seqBillType = isProformoCreate ? 'PROFORMA' : billType;
-            // Pre-build container & line-item batch payloads outside the database transaction
+            // Pre-build container, shipping bill & line-item batch payloads outside the database transaction
             const containerRecords = InvoiceController.buildContainerRecords(Array.isArray(containers) ? containers : []);
+            const shippingBillRecords = InvoiceController.buildShippingBillRecords(Array.isArray(shippingBills) ? shippingBills : []);
             const itemRecords = InvoiceController.buildItemRecords(Array.isArray(items) ? items : [], taxCalc, {
                 uppercaseDescriptions: billType === 'HT_BILL' && !isProformoCreate,
                 defaultHsn: billType === 'HT_BILL' ? '' : '996719',
@@ -797,7 +852,9 @@ export class InvoiceController {
                                 amountInWords: taxCalc.amountInWords,
                                 paidAmount: isClearanceCreate ? (taxCalc.advanceReceived || 0) : 0,
                                 balanceAmount: isClearanceCreate ? Math.max(0, taxCalc.netPayable ?? taxCalc.grandTotal) : taxCalc.grandTotal,
-                                terms: terms || settings?.termsAndConditions,
+                                terms: billType === 'CREDIT_NOTE'
+                                    ? (terms || '')
+                                    : resolveStandardInvoiceTermsLines(terms || settings?.termsAndConditions).join('\n'),
                                 notes: notesWithTemplate || settings?.invoiceNotes,
                                 finalizedAt: status === 'FINALIZED' ? new Date() : null,
                                 finalizedBy: status === 'FINALIZED' ? req.user?.name : null,
@@ -806,6 +863,11 @@ export class InvoiceController {
                         if (containerRecords.length > 0) {
                             await tx.invoiceContainer.createMany({
                                 data: containerRecords.map((c) => ({ ...c, invoiceId: newInv.id })),
+                            });
+                        }
+                        if (shippingBillRecords.length > 0) {
+                            await tx.invoiceShippingBill.createMany({
+                                data: shippingBillRecords.map((sb) => ({ ...sb, invoiceId: newInv.id })),
                             });
                         }
                         if (itemRecords.length > 0) {
@@ -851,7 +913,8 @@ export class InvoiceController {
                             include: {
                                 party: { select: { id: true, legalName: true, gstin: true } },
                                 job: { select: { id: true, jobNumber: true } },
-                                containers: true,
+                                containers: { orderBy: { srNo: 'asc' } },
+                                shippingBills: { orderBy: { srNo: 'asc' } },
                                 items: { orderBy: { srNo: 'asc' } },
                                 payments: { orderBy: { paymentDate: 'desc' } },
                             },
@@ -887,6 +950,7 @@ export class InvoiceController {
                 party: { id: party.id, legalName: party.legalName, gstin: party.gstin },
                 job: jobRecord || null,
                 containers: containerRecords.map((c) => ({ ...c, invoiceId: invoice.id })),
+                shippingBills: shippingBillRecords.map((sb) => ({ ...sb, invoiceId: invoice.id })),
                 items: itemRecords.map((it) => ({ ...it, invoiceId: invoice.id })),
                 waraiVehicles: waraiRecords.map((w) => ({ ...w, invoiceId: invoice.id })),
             };
@@ -938,7 +1002,12 @@ export class InvoiceController {
             const { id } = req.params;
             const existing = await prisma.invoice.findUnique({
                 where: { id },
-                include: { items: true, containers: true, waraiVehicles: { orderBy: { srNo: 'asc' } } },
+                include: {
+                    items: { orderBy: { srNo: 'asc' } },
+                    containers: { orderBy: { srNo: 'asc' } },
+                    shippingBills: { orderBy: { srNo: 'asc' } },
+                    waraiVehicles: { orderBy: { srNo: 'asc' } },
+                },
             });
             if (!existing)
                 return res.status(404).json({ error: 'Invoice not found' });
@@ -970,11 +1039,11 @@ export class InvoiceController {
                 }
             }
             if (shippingBills !== undefined) {
-                if (Array.isArray(shippingBills) && shippingBills.length > 10) {
-                    return res.status(400).json({ error: 'Maximum 10 shipping bill entries are allowed per invoice.' });
+                if (Array.isArray(shippingBills) && shippingBills.length > 50) {
+                    return res.status(400).json({ error: 'Maximum 50 shipping bill entries are allowed per invoice.' });
                 }
                 if (activeNotes) {
-                    activeNotes = activeNotes.replace(/\n?\[SHIPPING_BILLS:[^\]]*\]/g, '').trim();
+                    activeNotes = activeNotes.replace(/\n?\[SHIPPING_BILLS:[\s\S]*?\]/g, '').trim();
                 }
                 if (Array.isArray(shippingBills) && shippingBills.length > 0) {
                     activeNotes = activeNotes ? `${activeNotes}\n[SHIPPING_BILLS:${JSON.stringify(shippingBills)}]` : `[SHIPPING_BILLS:${JSON.stringify(shippingBills)}]`;
@@ -1182,6 +1251,9 @@ export class InvoiceController {
             const containerRecords = (containers && Array.isArray(containers))
                 ? InvoiceController.buildContainerRecords(containers)
                 : null;
+            const shippingBillRecords = (shippingBills !== undefined && Array.isArray(shippingBills))
+                ? InvoiceController.buildShippingBillRecords(shippingBills)
+                : null;
             // Atomically update invoice header, replace items and containers in a single batch transaction
             const updatedHeader = await prisma.$transaction(async (tx) => {
                 if (itemRecords) {
@@ -1197,6 +1269,14 @@ export class InvoiceController {
                     if (containerRecords.length > 0) {
                         await tx.invoiceContainer.createMany({
                             data: containerRecords.map((c) => ({ ...c, invoiceId: id })),
+                        });
+                    }
+                }
+                if (shippingBillRecords) {
+                    await tx.invoiceShippingBill.deleteMany({ where: { invoiceId: id } });
+                    if (shippingBillRecords.length > 0) {
+                        await tx.invoiceShippingBill.createMany({
+                            data: shippingBillRecords.map((sb) => ({ ...sb, invoiceId: id })),
                         });
                     }
                 }
@@ -1224,6 +1304,7 @@ export class InvoiceController {
                 ...updatedHeader,
                 items: itemRecords ? itemRecords.map((it) => ({ ...it, invoiceId: id })) : existing.items,
                 containers: containerRecords ? containerRecords.map((c) => ({ ...c, invoiceId: id })) : existing.containers,
+                shippingBills: shippingBillRecords ? shippingBillRecords.map((sb) => ({ ...sb, invoiceId: id })) : existing.shippingBills,
                 waraiVehicles: normalizedWaraiUpdate !== null
                     ? normalizedWaraiUpdate.map((w) => ({ ...w, invoiceId: id }))
                     : existing.waraiVehicles,
@@ -1343,7 +1424,12 @@ export class InvoiceController {
                     party: true,
                     exporter: true,
                     job: true,
-                    containers: true,
+                    containers: {
+                        orderBy: { srNo: 'asc' },
+                    },
+                    shippingBills: {
+                        orderBy: { srNo: 'asc' },
+                    },
                     items: { orderBy: { srNo: 'asc' } },
                     waraiVehicles: { orderBy: { srNo: 'asc' } },
                 },
@@ -1394,7 +1480,12 @@ export class InvoiceController {
                     party: true,
                     exporter: true,
                     job: true,
-                    containers: true,
+                    containers: {
+                        orderBy: { srNo: 'asc' },
+                    },
+                    shippingBills: {
+                        orderBy: { srNo: 'asc' },
+                    },
                     items: { orderBy: { srNo: 'asc' } },
                     waraiVehicles: { orderBy: { srNo: 'asc' } },
                 },
@@ -1434,6 +1525,7 @@ export class InvoiceController {
                 prisma.invoiceWaraiVehicle.deleteMany({ where: { invoiceId: id } }),
                 prisma.invoiceItem.deleteMany({ where: { invoiceId: id } }),
                 prisma.invoiceContainer.deleteMany({ where: { invoiceId: id } }),
+                prisma.invoiceShippingBill.deleteMany({ where: { invoiceId: id } }),
                 prisma.document.deleteMany({ where: { entityType: 'INVOICE', entityId: id } }),
                 prisma.invoice.delete({ where: { id } }),
             ]);
@@ -1533,7 +1625,10 @@ export class InvoiceController {
                     job: true,
                     containers: {
                         include: { container: true },
-                        orderBy: { containerNumber: 'asc' },
+                        orderBy: { srNo: 'asc' },
+                    },
+                    shippingBills: {
+                        orderBy: { srNo: 'asc' },
                     },
                     items: {
                         orderBy: { srNo: 'asc' },
@@ -1627,20 +1722,27 @@ export class InvoiceController {
                 } : null,
                 containersCount: invoice.containers.length,
                 itemsCount: invoice.items.length,
-                containers: invoice.containers.map((c) => ({
+                containers: (enrichedVerified.containers || invoice.containers).map((c, idx) => ({
                     id: c.id,
+                    srNo: c.srNo || idx + 1,
                     containerNumber: c.containerNumber,
                     size: c.size,
                     type: c.type,
+                    cargoType: c.cargoType || null,
+                    packages: c.packages || null,
+                    grossWeight: c.grossWeight || null,
                     sealNumber: c.sealNumber || null,
                     cartingDate: c.cartingDate,
                     emptyGateInDate: c.emptyGateInDate,
                     stuffingDate: c.stuffingDate,
+                    movementDate: c.movementDate || null,
                     lddOutDate: c.lddOutDate,
+                    bookingRef: c.bookingRef || c.workNumber || null,
                     emptyGroundDays: c.emptyGroundDays,
                     daysAfterCarting: c.daysAfterCarting,
                     loadedGroundDays: c.loadedGroundDays,
                 })),
+                shippingBills: Array.isArray(enrichedVerified.shippingBills) ? enrichedVerified.shippingBills : [],
                 items: invoice.items.map((i) => ({
                     id: i.id,
                     srNo: i.srNo,
@@ -1790,6 +1892,10 @@ export class InvoiceController {
                         exporter: { select: { id: true, name: true } },
                         party: { select: { id: true, legalName: true } },
                         job: { select: { id: true, jobNumber: true } },
+                        shippingBills: {
+                            select: { sbNumber: true, sbDate: true },
+                            orderBy: { srNo: 'asc' },
+                        },
                     },
                     orderBy: { createdAt: 'desc' },
                     take: 250,
@@ -1844,6 +1950,26 @@ export class InvoiceController {
                     polSet.add(inv.portOfLoading.trim());
                 if (inv.portOfDischarge?.trim())
                     podSet.add(inv.portOfDischarge.trim());
+                if (Array.isArray(inv.shippingBills)) {
+                    for (const sbRow of inv.shippingBills) {
+                        const num = String(sbRow?.sbNumber || '').trim();
+                        if (!num)
+                            continue;
+                        const key = num.toUpperCase();
+                        if (!sbMap.has(key)) {
+                            sbMap.set(key, {
+                                sbNumber: num,
+                                sbDate: toIsoDate(sbRow?.sbDate ? String(sbRow.sbDate) : ''),
+                                jobNumber: inv.job?.jobNumber || undefined,
+                                exporterId: inv.exporterId || undefined,
+                                exporterName: inv.exporter?.name || undefined,
+                                partyId: inv.partyId || undefined,
+                                partyName: inv.party?.legalName || undefined,
+                                source: inv.invoiceNumber,
+                            });
+                        }
+                    }
+                }
                 const sbTag = notes.match(/\[SHIPPING_BILLS:(\[.*?\])\]/s);
                 if (sbTag) {
                     try {

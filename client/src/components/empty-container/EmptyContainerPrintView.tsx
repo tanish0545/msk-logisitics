@@ -24,6 +24,7 @@ import {
   MSK_GSTIN,
   MSK_PAN,
   MSK_TAN,
+  resolveStandardInvoiceTermsLines,
 } from '../../constants/company';
 
 interface EmptyContainerPrintViewProps {
@@ -439,13 +440,13 @@ export const EmptyContainerPrintView: React.FC<EmptyContainerPrintViewProps> = (
           {/* Terms & Conditions (Left) */}
           <div className="col-span-7 p-2.5 border-r border-[#0F294A] space-y-1 bg-transparent">
             <div className="font-bold text-[#0F294A] uppercase tracking-tight text-[9.5px]">
-              Terms &amp; Conditions:
+              TERMS &amp; CONDITIONS
             </div>
-            <ol className="list-decimal pl-3 space-y-0.5 text-slate-700 text-[9px] leading-relaxed">
-              <li>EIR verification and physical container condition inspection must be acknowledged prior to gate-out.</li>
-              <li>Storage slab calculations and yard demurrage accrue according to standard empty depot tariff rules.</li>
-              <li>No claims for discrepancies or damaged equipment will be entertained unless notified in writing within 7 days.</li>
-            </ol>
+            <div className="space-y-0.5 text-slate-700 text-[8.5px] leading-relaxed">
+              {resolveStandardInvoiceTermsLines(invoice.terms).map((line, i) => (
+                <p key={i} className={i === 3 ? 'font-semibold text-slate-900' : ''}>{line}</p>
+              ))}
+            </div>
           </div>
 
           {/* Bank Remittance Details (Right) */}

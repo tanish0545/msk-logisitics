@@ -27,6 +27,10 @@ import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard
 import { Invoice, Party, Job, Container, CONTAINER_SIZES, CONTAINER_TYPES } from '../../types/index';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
 import {
+  STANDARD_INVOICE_TERMS_TEXT,
+  resolveStandardInvoiceTermsLines,
+} from '../../constants/company';
+import {
   DEFAULT_HT_SERVICE_DESCRIPTIONS,
   HT_DEFAULT_SAC_CODE,
   isStandardHtServiceDescription,
@@ -37,6 +41,15 @@ export interface ShippingBillRow {
   id: string;
   sbNumber: string;
   sbDate: string;
+  packages: string;
+  cartingWeight: string;
+  area: string;
+  cartingDate: string;
+  stuffingDate: string;
+  cargoDescription: string;
+  storageDays: string;
+  vehicleNumber: string;
+  amount: string;
 }
 
 interface HtBillFormProps {
@@ -50,20 +63,19 @@ interface HtBillFormProps {
 interface ContainerRow {
   id: string;
   containerNumber: string;
-  // Exactly 11 Operational Points from Handwritten Reference:
-  workNumber: string;          // 1. Work Number
-  size: string;                // 2. Container Size
-  type: string;                // 3. Container Type
-  emptyGateInDate: string;     // 4. Empty In
-  cartingDate: string;         // 5. Carting Date
-  stuffingDate: string;        // 6. Stuffing Date
-  emptyOutDate: string;        // 7. Empty Out / Empty Out Date
-  loadedGr: string;            // 8. Loaded GR / Loaded Ground Reference
-  stuffingRelatedDate: string; // 9. Stuffing Date / Stuffing-related date
-  lddOutDate: string;          // 10. Loaded Out
-  logisticsService: string;    // 11. Logistic Service
-  daysAfterCarting?: number;
-  emptyGroundDays?: number;
+  size: string;
+  type: string;
+  cargoType: string;
+  packages: string;
+  grossWeight: string;
+  emptyGateInDate: string;
+  cartingDate: string;
+  stuffingDate: string;
+  movementDate: string;
+  lddOutDate: string;
+  bookingRef: string;
+  emptyGroundDays: string;
+  loadedGroundDays: string;
 }
 
 interface ChargeRow {
@@ -81,7 +93,7 @@ interface ChargeRow {
   gstRate?: number;
 }
 
-const MAX_SHIPPING_BILLS = 10;
+const MAX_SHIPPING_BILLS = 50;
 
 const toInputDate = (val?: string | Date | null): string => {
   if (!val) return '';
@@ -111,17 +123,34 @@ const createBlankHtCharge = (srNo = 1): ChargeRow => ({
 const createBlankHtContainer = (index = 1): ContainerRow => ({
   id: `c-${Date.now()}-${index}`,
   containerNumber: '',
-  workNumber: '',
   size: '40 FT',
   type: 'HC',
+  cargoType: 'General',
+  packages: '',
+  grossWeight: '',
   emptyGateInDate: '',
   cartingDate: '',
   stuffingDate: '',
-  emptyOutDate: '',
-  loadedGr: '',
-  stuffingRelatedDate: '',
+  movementDate: '',
   lddOutDate: '',
-  logisticsService: '',
+  bookingRef: '',
+  emptyGroundDays: '',
+  loadedGroundDays: '',
+});
+
+const createBlankHtShippingBill = (index = 1): ShippingBillRow => ({
+  id: `sb-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+  sbNumber: '',
+  sbDate: '',
+  packages: '',
+  cartingWeight: '',
+  area: '',
+  cartingDate: '',
+  stuffingDate: '',
+  cargoDescription: '',
+  storageDays: '',
+  vehicleNumber: '',
+  amount: '',
 });
 
 export const HtBillForm: React.FC<HtBillFormProps> = ({
@@ -149,9 +178,9 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
   const [jobNo, setJobNo] = useState('');
   const [jobDate, setJobDate] = useState('');
 
-  // Shipping Bills (Multiple Entries with dynamic add/remove, supports 12+ rows)
+  // Shipping Bills (Section 2 Table — supports multiple rows dynamically)
   const [shippingBills, setShippingBills] = useState<ShippingBillRow[]>([
-    { id: 'sb-1', sbNumber: '', sbDate: '' },
+    createBlankHtShippingBill(1),
   ]);
 
   // Exporter & CHA Details
@@ -190,7 +219,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
 
   const [sbLimitMsg, setSbLimitMsg] = useState<string>('');
 
-  // Shipping Bill Handlers (Max 10 entries per invoice, pure functional updater cap)
+  // Shipping Bill Handlers (Dynamic add/edit/remove for Table 2)
   const handleAddShippingBill = () => {
     if (shippingBills.length >= MAX_SHIPPING_BILLS) {
       setSbLimitMsg(`Maximum ${MAX_SHIPPING_BILLS} shipping bill entries are allowed per invoice.`);
@@ -199,23 +228,28 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
     setSbLimitMsg('');
     setShippingBills((prev) => {
       if (prev.length >= MAX_SHIPPING_BILLS) return prev;
-      const newId = `sb-${Date.now()}-${prev.length + 1}-${Math.random().toString(36).slice(2, 6)}`;
-      return [...prev, { id: newId, sbNumber: '', sbDate: '' }];
+      return [...prev, createBlankHtShippingBill(prev.length + 1)];
     });
   };
 
-  const handleUpdateShippingBill = (id: string, field: 'sbNumber' | 'sbDate', value: string) => {
+  const handleUpdateShippingBill = (id: string, field: keyof ShippingBillRow, value: string) => {
     setShippingBills((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        const next: ShippingBillRow = { ...item, [field]: value };
+        if (field === 'cartingDate' || field === 'stuffingDate') {
+          const calcStorage = calculateInclusiveDays(next.cartingDate, next.stuffingDate);
+          if (calcStorage > 0) {
+            next.storageDays = String(calcStorage);
+          }
+        }
+        return next;
+      })
     );
   };
 
   const handleRemoveShippingBill = (id: string) => {
     setSbLimitMsg('');
-    if (shippingBills.length <= 1) {
-      setShippingBills([{ id: `sb-${Date.now()}`, sbNumber: '', sbDate: '' }]);
-      return;
-    }
     setShippingBills((prev) => prev.filter((item) => item.id !== id));
   };
 
@@ -231,10 +265,8 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
   const [sgstRate, setSgstRate] = useState(9);
   const [igstRate, setIgstRate] = useState(18);
 
-  // Terms & Notes with statutory customs delivery clause
-  const [terms, setTerms] = useState(
-    '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.\n2. All business is transacted subject to standard Freight Forwarders Association Conditions.\n3. No claims for discrepancies will be entertained unless notified in writing within 7 days.\n4. Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.'
-  );
+  // Terms & Notes with approved statutory wording
+  const [terms, setTerms] = useState(STANDARD_INVOICE_TERMS_TEXT);
 
   // Submission / Loading
   const [saving, setSaving] = useState(false);
@@ -245,21 +277,152 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
     initialInvoice?.id
   );
 
-  // Load parties, jobs, and settings on open
+  // Load parties, jobs, and settings on open; hydrate initialInvoice immediately
   useEffect(() => {
     if (!isOpen) return;
+    let active = true;
+
+    const hydrateInitialInvoice = (inv: any) => {
+      if (inv.partyId) setPartyId(inv.partyId);
+      if (inv.invoiceNumber) setInvoiceNumber(inv.invoiceNumber);
+      if (inv.invoiceDate) setInvoiceDate(new Date(inv.invoiceDate).toISOString().split('T')[0]);
+      if (inv.currency) setCurrency(inv.currency);
+
+      const notes = inv.notes || '';
+      const upperSub = String((inv as any).subtype || '').toUpperCase();
+      if (
+        /\[SUBTYPE:(PROFORMA|PROFORMO|PERFORMO)\]/i.test(notes) ||
+        upperSub === 'PROFORMA' ||
+        upperSub === 'PROFORMO' ||
+        upperSub === 'PERFORMO' ||
+        ['PROFORMA', 'PROFORMO', 'PERFORMO'].includes(String(inv.billType || '').toUpperCase())
+      ) {
+        setHtSubtype('Proforma');
+      } else {
+        setHtSubtype('HT_BILL');
+      }
+
+      const jNo = inv.jobNumber || inv.job?.jobNumber;
+      if (jNo) setJobNo(jNo);
+
+      const jDate = inv.jobDate || (inv.job?.createdAt ? new Date(inv.job.createdAt).toISOString().split('T')[0] : null);
+      if (jDate) setJobDate(toInputDate(jDate));
+
+      if (inv.terms !== undefined) {
+        setTerms(resolveStandardInvoiceTermsLines(inv.terms).join('\n'));
+      }
+
+      if (inv.shippingBills && Array.isArray(inv.shippingBills) && inv.shippingBills.length > 0) {
+        setShippingBills(
+          inv.shippingBills.slice(0, MAX_SHIPPING_BILLS).map((s: any, idx: number) => ({
+            id: s.id || `sb-${idx + 1}`,
+            sbNumber: s.sbNumber || '',
+            sbDate: toInputDate(s.sbDate),
+            packages: s.packages !== undefined && s.packages !== null ? String(s.packages) : '',
+            cartingWeight: s.cartingWeight !== undefined && s.cartingWeight !== null ? String(s.cartingWeight) : '',
+            area: s.area || '',
+            cartingDate: toInputDate(s.cartingDate),
+            stuffingDate: toInputDate(s.stuffingDate),
+            cargoDescription: s.cargoDescription || '',
+            storageDays: s.storageDays !== undefined && s.storageDays !== null && Number(s.storageDays) > 0 ? String(s.storageDays) : '',
+            vehicleNumber: s.vehicleNumber || '',
+            amount: s.amount !== undefined && s.amount !== null && Number(s.amount) > 0 ? String(s.amount) : '',
+          }))
+        );
+      } else if (inv.sbNumbers) {
+        const parts = String(inv.sbNumbers).split(',').map((p: string) => p.trim()).filter(Boolean).slice(0, MAX_SHIPPING_BILLS);
+        if (parts.length > 0) {
+          setShippingBills(parts.map((p: string, idx: number) => {
+            const [num, dt] = p.split('/').map((s: string) => s.trim());
+            return {
+              ...createBlankHtShippingBill(idx + 1),
+              id: `sb-${idx + 1}`,
+              sbNumber: num || p,
+              sbDate: toInputDate(dt),
+            };
+          }));
+        }
+      } else {
+        setShippingBills([]);
+      }
+
+      if (inv.exporterId) setExporterId(inv.exporterId);
+      if (inv.exporterName || inv.exporter?.name) {
+        setExporterName(inv.exporterName || inv.exporter?.name);
+      }
+      if (inv.chaName) setChaName(inv.chaName);
+
+      if (inv.billToName) setBillToName(inv.billToName);
+      if (inv.billToAddress) setBillToAddress(inv.billToAddress);
+      if (inv.billToGstin) setBillToGstin(inv.billToGstin);
+      if (inv.billToState) setBillToState(inv.billToState);
+      if (inv.billToStateCode) setBillToStateCode(inv.billToStateCode);
+      if (inv.isInterState !== undefined) setIsInterState(Boolean(inv.isInterState));
+      if (inv.cgstRate !== undefined) setCgstRate(Number(inv.cgstRate));
+      if (inv.sgstRate !== undefined) setSgstRate(Number(inv.sgstRate));
+      if (inv.igstRate !== undefined) setIgstRate(Number(inv.igstRate));
+
+      if (inv.vesselVoyage) setVesselVoyage(inv.vesselVoyage);
+      if (inv.mblHbl) setMblHbl(inv.mblHbl);
+      if (inv.portOfLoading) setPortOfLoading(inv.portOfLoading);
+      if (inv.portOfDischarge) setPortOfDischarge(inv.portOfDischarge);
+
+      if (inv.containers && inv.containers.length > 0) {
+        setContainers(inv.containers.map((c: any, idx: number) => ({
+          id: c.id || `c-${idx + 1}`,
+          containerNumber: c.containerNumber || '',
+          size: c.size || '40 FT',
+          type: c.type || 'HC',
+          cargoType: c.cargoType || 'General',
+          packages: c.packages !== undefined && c.packages !== null ? String(c.packages) : '',
+          grossWeight: c.grossWeight !== undefined && c.grossWeight !== null ? String(c.grossWeight) : '',
+          emptyGateInDate: toInputDate(c.emptyGateInDate || c.cartingDate),
+          cartingDate: toInputDate(c.cartingDate),
+          stuffingDate: toInputDate(c.stuffingDate),
+          movementDate: toInputDate(c.movementDate),
+          lddOutDate: toInputDate(c.lddOutDate),
+          bookingRef: c.bookingRef || c.workNumber || '',
+          emptyGroundDays: c.emptyGroundDays !== undefined && c.emptyGroundDays !== null && Number(c.emptyGroundDays) > 0 ? String(c.emptyGroundDays) : '',
+          loadedGroundDays: c.loadedGroundDays !== undefined && c.loadedGroundDays !== null && Number(c.loadedGroundDays) > 0 ? String(c.loadedGroundDays) : '',
+        })));
+      } else {
+        setContainers([]);
+      }
+
+      if (inv.items && inv.items.length > 0) {
+        setCharges(inv.items.map((it: any, idx: number) => ({
+          id: it.id || `ch-${idx + 1}`,
+          chargeMasterId: it.chargeMasterId || null,
+          code: it.code || undefined,
+          srNo: it.srNo || idx + 1,
+          description: it.description,
+          hsnSacCode: it.hsnSacCode || '',
+          unit: it.unit || 'PER_CONTAINER',
+          rate: Number(it.rate || 0),
+          quantity: Number(it.quantity || 1),
+          discount: Number(it.discount || 0),
+          amount: Number(it.amount || 0),
+          gstRate: it.gstRate,
+        })));
+      }
+    };
+
+    if (initialInvoice) {
+      hydrateInitialInvoice(initialInvoice);
+    }
 
     const fetchMasters = async () => {
       setLoadingMasters(true);
       try {
         const [partiesRes, jobsRes, settingsRes, exportersRes, masterChargesRes, sugRes] = await Promise.all([
-          api.getParties(),
-          api.getJobs(),
-          api.getSettings(),
+          api.getParties().catch(() => []),
+          api.getJobs().catch(() => []),
+          api.getSettings().catch(() => null),
           api.getExporters().catch(() => []),
           api.getCharges(true).catch(() => []),
           api.getInvoiceSuggestions().catch(() => null),
         ]);
+        if (!active) return;
         setParties(partiesRes || []);
         setJobs(jobsRes || []);
         setSettings(settingsRes);
@@ -270,105 +433,10 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
           setChaSuggestions(sugRes.chaNames || []);
         }
 
-        // Preselect initial party or restore from initialInvoice
         if (initialInvoice) {
-          if (initialInvoice.partyId) {
-            handleSelectParty(initialInvoice.partyId, partiesRes || [], Boolean(initialInvoice.items && initialInvoice.items.length > 0));
-          }
-          if (initialInvoice.invoiceNumber) setInvoiceNumber(initialInvoice.invoiceNumber);
-          if (initialInvoice.invoiceDate) setInvoiceDate(new Date(initialInvoice.invoiceDate).toISOString().split('T')[0]);
-          if (initialInvoice.currency) setCurrency(initialInvoice.currency);
-
-          const notes = initialInvoice.notes || '';
-          const upperSub = String((initialInvoice as any).subtype || '').toUpperCase();
-          if (
-            /\[SUBTYPE:(PROFORMA|PROFORMO|PERFORMO)\]/i.test(notes) ||
-            upperSub === 'PROFORMA' ||
-            upperSub === 'PROFORMO' ||
-            upperSub === 'PERFORMO' ||
-            ['PROFORMA', 'PROFORMO', 'PERFORMO'].includes(String(initialInvoice.billType || '').toUpperCase())
-          ) {
-            setHtSubtype('Proforma');
-          } else {
-            setHtSubtype('HT_BILL');
-          }
-
-          const jNo = initialInvoice.jobNumber || initialInvoice.job?.jobNumber;
-          if (jNo) setJobNo(jNo);
-
-          const jDate = initialInvoice.jobDate || (initialInvoice.job?.createdAt ? new Date(initialInvoice.job.createdAt).toISOString().split('T')[0] : null);
-          if (jDate) setJobDate(jDate);
-
-          if (initialInvoice.shippingBills && Array.isArray(initialInvoice.shippingBills) && initialInvoice.shippingBills.length > 0) {
-            setShippingBills(
-              initialInvoice.shippingBills.slice(0, MAX_SHIPPING_BILLS).map((s: any, idx: number) => ({
-                id: s.id || `sb-${idx + 1}`,
-                sbNumber: s.sbNumber || '',
-                sbDate: toInputDate(s.sbDate),
-              }))
-            );
-          } else if (initialInvoice.sbNumbers) {
-            const parts = String(initialInvoice.sbNumbers).split(',').map((p: string) => p.trim()).filter(Boolean).slice(0, MAX_SHIPPING_BILLS);
-            if (parts.length > 0) {
-              setShippingBills(parts.map((p: string, idx: number) => {
-                const [num, dt] = p.split('/').map((s: string) => s.trim());
-                return { id: `sb-${idx + 1}`, sbNumber: num || p, sbDate: toInputDate(dt) };
-              }));
-            }
-          }
-
-          if (initialInvoice.exporterId) setExporterId(initialInvoice.exporterId);
-          if (initialInvoice.exporterName || initialInvoice.exporter?.name) {
-            setExporterName(initialInvoice.exporterName || initialInvoice.exporter?.name);
-          }
-          if (initialInvoice.chaName) setChaName(initialInvoice.chaName);
-
-          if (initialInvoice.billToName) setBillToName(initialInvoice.billToName);
-          if (initialInvoice.billToAddress) setBillToAddress(initialInvoice.billToAddress);
-          if (initialInvoice.billToGstin) setBillToGstin(initialInvoice.billToGstin);
-          if (initialInvoice.billToState) setBillToState(initialInvoice.billToState);
-          if (initialInvoice.billToStateCode) setBillToStateCode(initialInvoice.billToStateCode);
-
-          if (initialInvoice.vesselVoyage) setVesselVoyage(initialInvoice.vesselVoyage);
-          if (initialInvoice.mblHbl) setMblHbl(initialInvoice.mblHbl);
-          if (initialInvoice.portOfLoading) setPortOfLoading(initialInvoice.portOfLoading);
-          if (initialInvoice.portOfDischarge) setPortOfDischarge(initialInvoice.portOfDischarge);
-
-          if (initialInvoice.containers && initialInvoice.containers.length > 0) {
-            setContainers(initialInvoice.containers.map((c: any, idx: number) => ({
-              id: c.id || `c-${idx + 1}`,
-              containerNumber: c.containerNumber || '',
-              workNumber: c.workNumber || '',
-              size: c.size || '40 FT',
-              type: c.type || 'HC',
-              emptyGateInDate: c.emptyGateInDate ? new Date(c.emptyGateInDate).toISOString().split('T')[0] : '',
-              cartingDate: c.cartingDate ? new Date(c.cartingDate).toISOString().split('T')[0] : '',
-              stuffingDate: c.stuffingDate ? new Date(c.stuffingDate).toISOString().split('T')[0] : '',
-              emptyOutDate: c.emptyOutDate ? new Date(c.emptyOutDate).toISOString().split('T')[0] : '',
-              loadedGr: c.loadedGr || '',
-              stuffingRelatedDate: c.stuffingRelatedDate ? new Date(c.stuffingRelatedDate).toISOString().split('T')[0] : '',
-              lddOutDate: c.lddOutDate ? new Date(c.lddOutDate).toISOString().split('T')[0] : '',
-              logisticsService: c.logisticsService || '',
-            })));
-          } else {
-            setContainers([]);
-          }
-
-          if (initialInvoice.items && initialInvoice.items.length > 0) {
-            setCharges(initialInvoice.items.map((it: any, idx: number) => ({
-              id: it.id || `ch-${idx + 1}`,
-              chargeMasterId: it.chargeMasterId || null,
-              code: it.code || undefined,
-              srNo: it.srNo || idx + 1,
-              description: it.description,
-              hsnSacCode: it.hsnSacCode || '',
-              unit: it.unit || 'PER_CONTAINER',
-              rate: Number(it.rate || 0),
-              quantity: Number(it.quantity || 1),
-              discount: Number(it.discount || 0),
-              amount: Number(it.amount || 0),
-              gstRate: it.gstRate,
-            })));
+          if (initialInvoice.partyId && Array.isArray(partiesRes)) {
+            const matchedParty = partiesRes.find((p: Party) => p.id === initialInvoice.partyId);
+            if (matchedParty?.email) setBillToEmail(matchedParty.email);
           }
         } else if (initialParty?.id) {
           handleSelectParty(initialParty.id, partiesRes || []);
@@ -378,11 +446,12 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
       } catch (err: any) {
         console.error('Error fetching masters for H&T form:', err);
       } finally {
-        setLoadingMasters(false);
+        if (active) setLoadingMasters(false);
       }
     };
 
     fetchMasters();
+    return () => { active = false; };
   }, [isOpen, initialInvoice]);
 
   // Refresh live auto invoice number preview whenever H&T date or subtype changes
@@ -527,7 +596,10 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         setMblHbl(j.sbNumber);
         setShippingBills((prev) => {
           if (prev.length === 1 && !prev[0].sbNumber) {
-            return [{ id: prev[0].id, sbNumber: j.sbNumber!, sbDate: invoiceDate }];
+            return [{ ...prev[0], sbNumber: j.sbNumber!, sbDate: invoiceDate }];
+          }
+          if (prev.length === 0) {
+            return [{ ...createBlankHtShippingBill(1), sbNumber: j.sbNumber!, sbDate: invoiceDate }];
           }
           return prev;
         });
@@ -549,31 +621,30 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
     return Math.floor((utc2 - utc1) / (1000 * 60 * 60 * 24)) + 1;
   };
 
-  // Calculate container days (Client business rules):
-  // 1. Empty Ground Rent Days = Stuffing Date - Empty Container In Date + 1 (inclusive)
-  // 2. Carting Days = Stuffing Date - Carting Date + 1 (inclusive)
-  // 3. Loaded Container Ground Rent Days = Loaded Container Out Date - Stuffing Date + 1 (inclusive)
+  // Calculate container days (with manual override support):
   const getContainerDays = (c: ContainerRow) => {
-    const emptyDays = calculateInclusiveDays(c.emptyGateInDate, c.stuffingDate);
-    const cargoDays = calculateInclusiveDays(c.cartingDate, c.stuffingDate);
-    const loadedDays = calculateInclusiveDays(c.stuffingDate, c.lddOutDate);
+    const calcEmpty = calculateInclusiveDays(c.emptyGateInDate, c.stuffingDate);
+    const calcLoaded = calculateInclusiveDays(c.stuffingDate, c.lddOutDate || c.movementDate);
+    const emptyDays = c.emptyGroundDays.trim() !== '' ? (Number(c.emptyGroundDays) || 0) : calcEmpty;
+    const loadedDays = c.loadedGroundDays.trim() !== '' ? (Number(c.loadedGroundDays) || 0) : calcLoaded;
+    const cargoDays = shippingBills.reduce((s, sb) => s + (Number(sb.storageDays) || 0), 0);
     return { emptyDays, cargoDays, loadedDays };
   };
 
-  // Calculate totals across all containers
+  // Calculate totals across all containers & shipping bills
   const totalContainerDays = containers.reduce(
     (acc, c) => {
-      const { emptyDays, cargoDays, loadedDays } = getContainerDays(c);
+      const { emptyDays, loadedDays } = getContainerDays(c);
       return {
         emptyDays: acc.emptyDays + emptyDays,
-        cargoDays: acc.cargoDays + cargoDays,
+        cargoDays: shippingBills.reduce((s, sb) => s + (Number(sb.storageDays) || 0), 0),
         loadedDays: acc.loadedDays + loadedDays,
       };
     },
     { emptyDays: 0, cargoDays: 0, loadedDays: 0 }
   );
 
-  // Container row handlers (Supporting 0 or multiple containers with 11 operational points)
+  // Container row handlers (Dynamic Section 1 Container Details Table)
   const handleAddContainer = () => {
     const newId = `c-${Date.now()}-${containers.length + 1}`;
     setContainers((prev) => {
@@ -582,8 +653,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         {
           ...createBlankHtContainer(prev.length + 1),
           id: newId,
-          workNumber: workNumber || '',
-          logisticsService: logisticsService || '',
+          bookingRef: workNumber || '',
         },
       ];
       updateChargesForContainerCount(next.length);
@@ -593,7 +663,19 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
 
   const handleUpdateContainer = (id: string, field: keyof ContainerRow, value: string) => {
     setContainers((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, [field]: value } : c))
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const next: ContainerRow = { ...c, [field]: value };
+        if (field === 'emptyGateInDate' || field === 'stuffingDate') {
+          const calcEmpty = calculateInclusiveDays(next.emptyGateInDate, next.stuffingDate);
+          if (calcEmpty > 0) next.emptyGroundDays = String(calcEmpty);
+        }
+        if (field === 'stuffingDate' || field === 'lddOutDate' || field === 'movementDate') {
+          const calcLoaded = calculateInclusiveDays(next.stuffingDate, next.lddOutDate || next.movementDate);
+          if (calcLoaded > 0) next.loadedGroundDays = String(calcLoaded);
+        }
+        return next;
+      })
     );
   };
 
@@ -894,26 +976,51 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
       // Map entered containers cleanly (allow 0 containers when none entered)
       const mappedContainers = containers
         .filter((c) => c.containerNumber && c.containerNumber.trim().length > 0)
-        .map((c) => {
-          const { emptyDays, cargoDays, loadedDays } = getContainerDays(c);
+        .map((c, idx) => {
+          const { emptyDays, loadedDays } = getContainerDays(c);
           return {
+            srNo: idx + 1,
             containerNumber: c.containerNumber.trim().toUpperCase(),
             size: c.size,
             type: c.type,
-            workNumber: (c.workNumber || workNumber || '').trim(),
+            cargoType: c.cargoType.trim() || null,
+            packages: c.packages.trim() || null,
+            grossWeight: c.grossWeight.trim() || null,
             emptyGateInDate: c.emptyGateInDate ? new Date(c.emptyGateInDate).toISOString() : null,
             cartingDate: c.cartingDate ? new Date(c.cartingDate).toISOString() : null,
             stuffingDate: c.stuffingDate ? new Date(c.stuffingDate).toISOString() : null,
-            emptyOutDate: c.emptyOutDate ? new Date(c.emptyOutDate).toISOString() : null,
-            loadedGr: (c.loadedGr || (loadedDays > 0 ? `${loadedDays} Days` : '')).trim(),
-            stuffingRelatedDate: c.stuffingRelatedDate ? new Date(c.stuffingRelatedDate).toISOString() : null,
+            movementDate: c.movementDate ? new Date(c.movementDate).toISOString() : null,
             lddOutDate: c.lddOutDate ? new Date(c.lddOutDate).toISOString() : null,
-            logisticsService: (c.logisticsService || logisticsService || '').trim(),
+            bookingRef: (c.bookingRef || workNumber || '').trim() || null,
+            workNumber: (c.bookingRef || workNumber || '').trim(),
             emptyGroundDays: emptyDays,
-            daysAfterCarting: cargoDays,
             loadedGroundDays: loadedDays,
+            loadedGr: loadedDays > 0 ? `${loadedDays} Days` : '',
           };
         });
+
+      const mappedShippingBills = shippingBills
+        .filter((s) =>
+          s.sbNumber.trim().length > 0 ||
+          s.cargoDescription.trim().length > 0 ||
+          s.vehicleNumber.trim().length > 0 ||
+          Number(s.amount || 0) > 0
+        )
+        .map((s, idx) => ({
+          id: s.id,
+          srNo: idx + 1,
+          sbNumber: s.sbNumber.trim().toUpperCase(),
+          sbDate: s.sbDate ? new Date(s.sbDate).toISOString() : null,
+          packages: s.packages.trim() || null,
+          cartingWeight: s.cartingWeight.trim() || null,
+          area: s.area.trim() || null,
+          cartingDate: s.cartingDate ? new Date(s.cartingDate).toISOString() : null,
+          stuffingDate: s.stuffingDate ? new Date(s.stuffingDate).toISOString() : null,
+          cargoDescription: s.cargoDescription.trim() || null,
+          storageDays: Number(s.storageDays || 0) || 0,
+          vehicleNumber: s.vehicleNumber.trim().toUpperCase() || null,
+          amount: Number(s.amount || 0) || 0,
+        }));
 
       // Map charge items (editable descriptions, reorderable, discount, master tariff link)
       const mappedItems = activeCharges.map((ch, idx) => ({
@@ -938,9 +1045,9 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
       ].filter(Boolean);
       const notesWithSubtype = metaLines.join('\n');
 
-      const validSbs = shippingBills.filter((s) => s.sbNumber && s.sbNumber.trim().length > 0);
+      const validSbs = mappedShippingBills.filter((s) => s.sbNumber.length > 0);
       const effectiveSb = validSbs.length > 0
-        ? validSbs.map(s => s.sbDate ? `${s.sbNumber.trim()} / ${new Date(s.sbDate).toLocaleDateString('en-GB')}` : s.sbNumber.trim()).join(', ')
+        ? validSbs.map(s => s.sbDate ? `${s.sbNumber} / ${new Date(s.sbDate).toLocaleDateString('en-GB')}` : s.sbNumber).join(', ')
         : '';
 
       const editTargetId = initialInvoice?.id || createdInvoiceIdRef.current;
@@ -961,7 +1068,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         jobId: selectedJobId || undefined,
         jobNumber: jobNo.trim() || undefined,
         jobDate: jobDate ? new Date(jobDate).toISOString() : undefined,
-        shippingBills: validSbs,
+        shippingBills: mappedShippingBills,
         sbNumbers: effectiveSb || undefined,
         exporterId: exporterId || undefined,
         exporterName: exporterName.trim() || undefined,
@@ -1359,79 +1466,39 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                   </div>
                 </div>
 
-                {/* Subsection B: Shipping Bill Details */}
+                {/* Subsection B: Shipping Bill Summary (Editable rows in Section 2 Table below) */}
                 <div className="space-y-1.5 bg-white p-2.5 rounded-lg border border-slate-200">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider truncate">
-                        2. Shipping Bill Entries ({shippingBills.length}/{MAX_SHIPPING_BILLS})
-                      </span>
-                    </div>
+                    <span className="text-[10px] font-bold text-slate-700 uppercase tracking-wider truncate">
+                      2. Shipping Bill Summary ({shippingBills.filter((s) => s.sbNumber.trim()).length} entered)
+                    </span>
                     <button
                       type="button"
                       onClick={handleAddShippingBill}
                       disabled={shippingBills.length >= MAX_SHIPPING_BILLS}
-                      title={shippingBills.length >= MAX_SHIPPING_BILLS ? `Maximum ${MAX_SHIPPING_BILLS} shipping bill entries allowed` : 'Add Shipping Bill'}
-                      className={`px-2 py-0.5 border rounded text-[10px] font-bold flex items-center gap-1 transition-colors shrink-0 ${shippingBills.length >= MAX_SHIPPING_BILLS
-                          ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
-                          : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 cursor-pointer'
-                        }`}
+                      className="px-2 py-0.5 border rounded text-[10px] font-bold flex items-center gap-1 bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
-                      <span>{shippingBills.length >= MAX_SHIPPING_BILLS ? 'Max 10 S/B' : 'Add S/B'}</span>
+                      <span>Add Shipping Bill</span>
                     </button>
                   </div>
-                  {(sbLimitMsg || shippingBills.length >= MAX_SHIPPING_BILLS) && (
-                    <p className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
-                      {sbLimitMsg || `Maximum ${MAX_SHIPPING_BILLS} shipping bill entries reached for this H&T invoice.`}
+                  {shippingBills.filter((s) => s.sbNumber.trim()).length === 0 ? (
+                    <p className="text-[10.5px] text-slate-500">
+                      Enter complete Shipping Bill No., dates, weights, cargo descriptions &amp; amounts in Section 2 below.
                     </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {shippingBills
+                        .filter((s) => s.sbNumber.trim())
+                        .map((sb, i) => (
+                          <span key={sb.id} className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 border border-slate-200 rounded text-[10px] font-mono text-slate-800">
+                            <span className="font-bold text-slate-500">{i + 1}.</span>
+                            <span className="font-bold">{sb.sbNumber}</span>
+                            {sb.sbDate && <span className="text-slate-500">({sb.sbDate})</span>}
+                          </span>
+                        ))}
+                    </div>
                   )}
-
-                  <div className="max-h-40 overflow-y-auto overflow-x-hidden space-y-1.5 pr-0.5">
-                    {shippingBills.map((sb, idx) => (
-                      <div key={sb.id} className="grid grid-cols-12 items-center gap-1.5 bg-slate-50 p-1.5 rounded border border-slate-200">
-                        <span className="col-span-1 text-[10px] font-mono font-bold text-slate-500 text-center">
-                          #{idx + 1}
-                        </span>
-                        <input
-                          type="text"
-                          list="ht-sb-suggestions"
-                          value={sb.sbNumber}
-                          onChange={(e) => {
-                            const val = e.target.value.toUpperCase();
-                            handleUpdateShippingBill(sb.id, 'sbNumber', val);
-                            const match = sbSuggestions.find((s) => s.sbNumber.toUpperCase() === val.trim());
-                            if (match?.sbDate && !sb.sbDate) {
-                              handleUpdateShippingBill(sb.id, 'sbDate', match.sbDate);
-                            }
-                          }}
-                          placeholder="Shipping Bill No."
-                          className="col-span-6 min-w-0 px-2 py-1 bg-white border border-slate-300 rounded font-mono font-bold text-slate-900 text-[11px] focus:ring-1 focus:ring-blue-500"
-                        />
-                        <input
-                          type="date"
-                          value={sb.sbDate}
-                          onChange={(e) => handleUpdateShippingBill(sb.id, 'sbDate', e.target.value)}
-                          className="col-span-4 min-w-0 px-1.5 py-1 bg-white border border-slate-300 rounded text-slate-800 text-[11px] focus:ring-1 focus:ring-blue-500"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveShippingBill(sb.id)}
-                          className="col-span-1 flex justify-center p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors cursor-pointer"
-                          title="Remove Shipping Bill"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                    <datalist id="ht-sb-suggestions">
-                      {sbSuggestions.map((s) => (
-                        <option key={s.sbNumber} value={s.sbNumber}>
-                          {s.sbDate ? `${s.sbNumber} (${s.sbDate})` : s.sbNumber}{s.exporterName ? ` — ${s.exporterName}` : ''}
-                        </option>
-                      ))}
-                    </datalist>
-                  </div>
                 </div>
 
                 {/* Subsection C: Exporter and CHA Details */}
@@ -1572,16 +1639,16 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
             </div>
           </div>
 
-          {/* 3. Section 1: Container Details — Exactly 11 Operational Points */}
+          {/* 3. Section 1: Container Details (14-Column Structure Matching Final Invoice) */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
               <div>
                 <h3 className="font-bold text-slate-900 uppercase text-xs flex items-center gap-1.5">
                   <Box className="w-4 h-4 text-red-600" />
-                  <span>1. Container Details — Exactly 11 Operational Points</span>
+                  <span>1. Container Details ({containers.length} Rows)</span>
                 </h3>
                 <p className="text-[10px] text-slate-500">
-                  Container operational details mapped to 11 specific points (supports multiple containers).
+                  Matches Table 1 on the H&amp;T Invoice: Sr. No., Container No, Size, Type, Cargo Type, PKGS, Gross Weight, In/Stuffing/Movement/Gate Out Dates, PO/Ref/Booking No, Empty &amp; Loaded Days.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1605,55 +1672,53 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
               </div>
             </div>
 
-            {/* Container Cards: 0 or more containers */}
             <div className="space-y-3">
               {containers.length === 0 ? (
                 <div className="p-4 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-center text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-center gap-3">
-                  <span>No containers attached to this invoice yet (optional).</span>
+                  <span>No containers attached to this invoice yet.</span>
                   <button
                     type="button"
                     onClick={handleAddContainer}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold text-[11px] hover:bg-slate-800 transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Add Container Row</span>
+                    <span>Add Container</span>
                   </button>
                 </div>
               ) : (
                 containers.map((c, idx) => {
-                  const { emptyDays, cargoDays, loadedDays } = getContainerDays(c);
+                  const { emptyDays, loadedDays } = getContainerDays(c);
                   return (
                     <div key={c.id} className="p-3.5 bg-slate-50/70 border border-slate-200 rounded-xl space-y-2.5 shadow-2xs">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
                         <div className="flex items-center gap-2">
-                          <span className="w-5 h-5 rounded-full bg-blue-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                          <span className="w-5 h-5 rounded-full bg-[#0F294A] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
                             {idx + 1}
                           </span>
                           <span className="font-bold text-slate-900 text-xs">
-                            Container #{idx + 1} Specifications
+                            Container Row #{idx + 1}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-[10px] font-mono text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded font-semibold">
-                            Empty: {emptyDays}d | Carting: {cargoDays}d | Loaded: {loadedDays}d
+                            Empty Days: {emptyDays} | Loaded Days: {loadedDays}
                           </span>
                           <button
                             type="button"
                             onClick={() => handleRemoveContainer(c.id)}
-                            className="p-1 text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded border border-red-200 transition-colors cursor-pointer"
                             title="Remove Container"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3 h-3" />
+                            <span>Remove Container</span>
                           </button>
                         </div>
                       </div>
 
-                      {/* 11 Points Operational Matrix Grid - Exact Final 12-Col Sequence */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 text-[10.5px]">
-                        {/* 1. Container No. */}
-                        <div className="min-w-0 sm:col-span-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2.5 text-[10.5px]">
+                        <div className="min-w-0 lg:col-span-2">
                           <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">1.</span> Container No.
+                            Container No
                           </label>
                           <input
                             type="text"
@@ -1664,10 +1729,9 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           />
                         </div>
 
-                        {/* 2. Size */}
                         <div className="min-w-0">
                           <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">2.</span> Size
+                            Size
                           </label>
                           <select
                             value={c.size}
@@ -1680,26 +1744,67 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           </select>
                         </div>
 
-                        {/* 3. Type */}
                         <div className="min-w-0">
                           <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">3.</span> Type
+                            Type
                           </label>
                           <select
                             value={c.type}
                             onChange={(e) => handleUpdateContainer(c.id, 'type', e.target.value)}
                             className="w-full min-w-0 px-2 py-1.5 border border-slate-300 rounded text-xs bg-white font-bold text-slate-900"
                           >
+                            {!CONTAINER_TYPES.includes(c.type as any) && c.type && (
+                              <option value={c.type}>{c.type}</option>
+                            )}
                             {CONTAINER_TYPES.map((tp) => (
                               <option key={tp} value={tp}>{tp}</option>
                             ))}
                           </select>
                         </div>
 
-                        {/* 4. Empty In */}
                         <div className="min-w-0">
                           <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">4.</span> Empty In
+                            Cargo Type
+                          </label>
+                          <input
+                            type="text"
+                            list="ht-cargo-type-suggestions"
+                            value={c.cargoType}
+                            onChange={(e) => handleUpdateContainer(c.id, 'cargoType', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900"
+                            placeholder="e.g. General / HAZ"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            PKGS
+                          </label>
+                          <input
+                            type="text"
+                            value={c.packages}
+                            onChange={(e) => handleUpdateContainer(c.id, 'packages', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono text-slate-900"
+                            placeholder="e.g. 450 Pkgs"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            Gross Weight
+                          </label>
+                          <input
+                            type="text"
+                            value={c.grossWeight}
+                            onChange={(e) => handleUpdateContainer(c.id, 'grossWeight', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono text-slate-900"
+                            placeholder="e.g. 18.50 MT"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            In Date
                           </label>
                           <input
                             type="date"
@@ -1709,23 +1814,9 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           />
                         </div>
 
-                        {/* 5. Carting Date */}
                         <div className="min-w-0">
                           <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">5.</span> Carting Date
-                          </label>
-                          <input
-                            type="date"
-                            value={c.cartingDate}
-                            onChange={(e) => handleUpdateContainer(c.id, 'cartingDate', e.target.value)}
-                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
-                          />
-                        </div>
-
-                        {/* 6. Stuffing Date */}
-                        <div className="min-w-0">
-                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">6.</span> Stuffing Date
+                            Stuffing Date
                           </label>
                           <input
                             type="date"
@@ -1735,10 +1826,21 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           />
                         </div>
 
-                        {/* 7. Loaded Container Out */}
                         <div className="min-w-0">
                           <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">7.</span> Loaded Container Out
+                            Movement Date
+                          </label>
+                          <input
+                            type="date"
+                            value={c.movementDate}
+                            onChange={(e) => handleUpdateContainer(c.id, 'movementDate', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                          />
+                        </div>
+
+                        <div className="min-w-0">
+                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                            Gate Out Date
                           </label>
                           <input
                             type="date"
@@ -1748,59 +1850,44 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           />
                         </div>
 
-                        {/* 8. No. of Carting Days */}
-                        <div className="min-w-0">
+                        <div className="min-w-0 sm:col-span-2">
                           <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">8.</span> No. of Carting Days
+                            PO/Ref/Booking No
                           </label>
                           <input
                             type="text"
-                            value={cargoDays > 0 ? `${cargoDays} Days` : ''}
-                            readOnly
-                            placeholder="Auto on dates"
-                            className="w-full min-w-0 px-2 py-1.5 bg-slate-100 border border-slate-300 rounded font-bold text-xs text-slate-800"
+                            value={c.bookingRef}
+                            onChange={(e) => handleUpdateContainer(c.id, 'bookingRef', e.target.value)}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono text-slate-900"
+                            placeholder="Booking / PO / Ref No."
                           />
                         </div>
 
-                        {/* 9. Empty GR */}
                         <div className="min-w-0">
                           <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">9.</span> Empty GR
+                            Empty Days
                           </label>
                           <input
-                            type="text"
-                            value={emptyDays > 0 ? `${emptyDays} Days` : ''}
-                            readOnly
-                            placeholder="Auto on dates"
-                            className="w-full min-w-0 px-2 py-1.5 bg-slate-100 border border-slate-300 rounded font-bold text-xs text-slate-800"
+                            type="number"
+                            min="0"
+                            value={c.emptyGroundDays}
+                            onChange={(e) => handleUpdateContainer(c.id, 'emptyGroundDays', e.target.value)}
+                            placeholder={emptyDays > 0 ? String(emptyDays) : '0'}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded font-bold font-mono text-xs text-slate-900"
                           />
                         </div>
 
-                        {/* 10. Loaded GR */}
                         <div className="min-w-0">
                           <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">10.</span> Loaded GR
+                            Loaded Days
                           </label>
                           <input
-                            type="text"
-                            value={c.loadedGr || ''}
-                            onChange={(e) => handleUpdateContainer(c.id, 'loadedGr', e.target.value)}
-                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold text-slate-900"
-                            placeholder={loadedDays > 0 ? `${loadedDays} Days` : 'Optional'}
-                          />
-                        </div>
-
-                        {/* 11. Logistic Service */}
-                        <div className="min-w-0">
-                          <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
-                            <span className="text-blue-700 font-mono font-bold">11.</span> Logistic Service
-                          </label>
-                          <input
-                            type="text"
-                            value={c.logisticsService || ''}
-                            onChange={(e) => handleUpdateContainer(c.id, 'logisticsService', e.target.value)}
-                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900"
-                            placeholder="e.g. H&T Haulage"
+                            type="number"
+                            min="0"
+                            value={c.loadedGroundDays}
+                            onChange={(e) => handleUpdateContainer(c.id, 'loadedGroundDays', e.target.value)}
+                            placeholder={loadedDays > 0 ? String(loadedDays) : '0'}
+                            className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded font-bold font-mono text-xs text-slate-900"
                           />
                         </div>
                       </div>
@@ -1808,16 +1895,255 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                   );
                 })
               )}
+              <datalist id="ht-cargo-type-suggestions">
+                <option value="General" />
+                <option value="HAZ" />
+                <option value="Reefer" />
+                <option value="ODC / OOG" />
+                <option value="Agro / Perishable" />
+                <option value="Engineering Goods" />
+              </datalist>
             </div>
           </div>
 
-          {/* 4. Section 2: Itemised Financial Charges */}
+          {/* 3B. Section 2: Shipping Bill Details (12-Column Structure Matching Final Invoice) */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+              <div>
+                <h3 className="font-bold text-slate-900 uppercase text-xs flex items-center gap-1.5">
+                  <FileText className="w-4 h-4 text-red-600" />
+                  <span>2. Shipping Bill Details ({shippingBills.length} Rows)</span>
+                </h3>
+                <p className="text-[10px] text-slate-500">
+                  Matches Table 2 on the H&amp;T Invoice: Sr. No., SB No., SB Date, PKGS, Carting Weight, Area, Carting Date, Stuffing Date, Cargo Descriptions, Storage Days, Vehicle No &amp; Amount.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddShippingBill}
+                disabled={shippingBills.length >= MAX_SHIPPING_BILLS}
+                className="flex items-center gap-1 text-[11px] font-bold px-3 py-1 bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Shipping Bill</span>
+              </button>
+            </div>
+
+            {sbLimitMsg && (
+              <p className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
+                {sbLimitMsg}
+              </p>
+            )}
+
+            <datalist id="ht-sb-suggestions">
+              {sbSuggestions.map((s) => (
+                <option key={s.sbNumber} value={s.sbNumber}>
+                  {s.sbDate ? `${s.sbNumber} (${s.sbDate})` : s.sbNumber}{s.exporterName ? ` — ${s.exporterName}` : ''}
+                </option>
+              ))}
+            </datalist>
+
+            <div className="space-y-3">
+              {shippingBills.length === 0 ? (
+                <div className="p-4 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-center text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-center gap-3">
+                  <span>No shipping bills added yet.</span>
+                  <button
+                    type="button"
+                    onClick={handleAddShippingBill}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white font-bold text-[11px] hover:bg-slate-800 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Shipping Bill</span>
+                  </button>
+                </div>
+              ) : (
+                shippingBills.map((sb, idx) => (
+                  <div key={sb.id} className="p-3.5 bg-slate-50/70 border border-slate-200 rounded-xl space-y-2.5 shadow-2xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 h-5 rounded-full bg-[#0F294A] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="font-bold text-slate-900 text-xs">
+                          Shipping Bill Row #{idx + 1}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveShippingBill(sb.id)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded border border-red-200 transition-colors cursor-pointer"
+                        title="Remove Shipping Bill"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Remove Shipping Bill</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2.5 text-[10.5px]">
+                      <div className="min-w-0">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          SB No.
+                        </label>
+                        <input
+                          type="text"
+                          list="ht-sb-suggestions"
+                          value={sb.sbNumber}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase();
+                            handleUpdateShippingBill(sb.id, 'sbNumber', val);
+                            const match = sbSuggestions.find((s) => s.sbNumber.toUpperCase() === val.trim());
+                            if (match?.sbDate && !sb.sbDate) {
+                              handleUpdateShippingBill(sb.id, 'sbDate', match.sbDate);
+                            }
+                          }}
+                          className="w-full min-w-0 font-mono font-bold text-slate-950 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                          placeholder="e.g. 9821045"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          SB Date
+                        </label>
+                        <input
+                          type="date"
+                          value={sb.sbDate}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'sbDate', e.target.value)}
+                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          PKGS
+                        </label>
+                        <input
+                          type="text"
+                          value={sb.packages}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'packages', e.target.value)}
+                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono"
+                          placeholder="e.g. 300"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          Carting Weight
+                        </label>
+                        <input
+                          type="text"
+                          value={sb.cartingWeight}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'cartingWeight', e.target.value)}
+                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono"
+                          placeholder="e.g. 12.40 MT"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          Area
+                        </label>
+                        <input
+                          type="text"
+                          value={sb.area}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'area', e.target.value)}
+                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                          placeholder="e.g. 420 Sq.ft"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          Carting Date
+                        </label>
+                        <input
+                          type="date"
+                          value={sb.cartingDate}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'cartingDate', e.target.value)}
+                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          Stuffing Date
+                        </label>
+                        <input
+                          type="date"
+                          value={sb.stuffingDate}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'stuffingDate', e.target.value)}
+                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                        />
+                      </div>
+
+                      <div className="min-w-0 sm:col-span-2">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          Cargo Descriptions
+                        </label>
+                        <input
+                          type="text"
+                          value={sb.cargoDescription}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'cargoDescription', e.target.value)}
+                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900"
+                          placeholder="Cargo commodity / description"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          Storage Days
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={sb.storageDays}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'storageDays', e.target.value)}
+                          className="w-full min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded font-bold font-mono text-xs"
+                          placeholder="0"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          Vehicle No
+                        </label>
+                        <input
+                          type="text"
+                          value={sb.vehicleNumber}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'vehicleNumber', e.target.value.toUpperCase())}
+                          className="w-full min-w-0 font-mono px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                          placeholder="MH 46 XX 1234"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
+                          Amount
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={sb.amount}
+                          onChange={(e) => handleUpdateShippingBill(sb.id, 'amount', e.target.value)}
+                          className="w-full min-w-0 font-mono font-bold text-right px-2 py-1.5 bg-white border border-slate-300 rounded text-xs"
+                          placeholder="0.00"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* 4. Section 3: Itemised Financial Charges */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
               <div>
                 <h3 className="font-bold text-slate-900 uppercase text-xs flex items-center gap-1.5">
                   <Layers className="w-4 h-4 text-red-600" />
-                  <span>2. Financial Charges Table</span>
+                  <span>3. Financial Charges Table</span>
                 </h3>
                 <p className="text-[10px] text-slate-500">
                   Synchronized with Tariff Master &amp; Party-Specific Rates. Edit descriptions, rates, quantities, or append tariff rows.

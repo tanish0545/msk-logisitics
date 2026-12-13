@@ -4,8 +4,16 @@ import prisma from '../prisma.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { MSK_COMPANY_NAME, MSK_REGISTERED_OFFICE_ADDRESS, MSK_PHONE, MSK_EMAIL, MSK_GSTIN, MSK_PAN, MSK_TAN, normalizeCompanyWebsite, } from '../constants/company.js';
+import { MSK_COMPANY_NAME, MSK_REGISTERED_OFFICE_ADDRESS, MSK_PHONE, MSK_EMAIL, MSK_GSTIN, MSK_PAN, MSK_TAN, normalizeCompanyWebsite, resolveStandardInvoiceTermsLines, } from '../constants/company.js';
 import { buildTaxInvoiceDisplayRows } from '../utils/warai.js';
+function measureTermsBlockHeight(doc, lines, width, fontSize, lineGap, itemSpacing, headerOffset, bottomPad) {
+    doc.font('Helvetica').fontSize(fontSize);
+    let total = headerOffset + bottomPad;
+    for (const line of lines) {
+        total += doc.heightOfString(line, { width, lineGap }) + itemSpacing;
+    }
+    return Math.ceil(total);
+}
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 // In-memory cache for static assets to eliminate redundant disk reads across PDF generations
@@ -463,13 +471,13 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
     const exporterName = invoice.exporter?.name || invoice.exporterName || (expMatch ? expMatch[1].trim() : '') || '';
     let rawShippingBills = [];
     if (Array.isArray(invoice.shippingBills) && invoice.shippingBills.length > 0) {
-        rawShippingBills = invoice.shippingBills.filter((s) => s && s.sbNumber && String(s.sbNumber).trim());
+        rawShippingBills = invoice.shippingBills.filter(Boolean);
     }
     else {
         const sbMatch = notes.match(/\[SHIPPING_BILLS:(\[.*?\])\]/s);
         if (sbMatch && sbMatch[1]) {
             try {
-                rawShippingBills = JSON.parse(sbMatch[1]).filter((s) => s && s.sbNumber && String(s.sbNumber).trim());
+                rawShippingBills = JSON.parse(sbMatch[1]).filter(Boolean);
             }
             catch { }
         }
@@ -483,7 +491,9 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
         });
     }
     // Calculate dynamic Details box height based on number of shipping bills (supports up to 10 clearly)
-    const displaySbs = rawShippingBills.slice(0, 10);
+    const displaySbs = rawShippingBills
+        .filter((s) => s && s.sbNumber && String(s.sbNumber).trim())
+        .slice(0, 10);
     const numSbs = displaySbs.length;
     let sbSectionH = 14;
     if (numSbs >= 2) {
@@ -636,139 +646,262 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
     }
     y += shipRowH;
     // ==========================================
-    // 5. CONTINUOUS 12-COLUMN CONTAINER & OPERATIONAL TABLE (MULTI-PAGE SAFE)
+    // 5A. CONTAINER DETAILS TABLE (14 EXACT COLUMNS, MULTI-PAGE + WRAP SAFE)
     // ==========================================
-    const cColW = [22, 68, 28, 26, 42, 42, 42, 48, 43, 36, 36, 118]; // Sum = 551 pt
+    const cColW = [20, 56, 24, 24, 38, 30, 40, 41, 41, 41, 41, 91, 32, 32]; // Sum = 551 pt
     const cHeaders = [
-        'Sr. No.',
-        'Container No.',
+        'Sr.\nNo.',
+        'Container No',
         'Size',
         'Type',
-        'Empty In',
-        'Carting Date',
-        'Stuffing Date',
-        'Loaded\nContainer Out',
-        'No. of\nCarting Days',
-        'Empty GR',
-        'Loaded GR',
-        'Logistic Service',
+        'Cargo\nType',
+        'PKGS',
+        'Gross\nWeight',
+        'In Date',
+        'Stuffing\nDate',
+        'Movement\nDate',
+        'Gate Out\nDate',
+        'PO/Ref/\nBooking No',
+        'Empty\nDays',
+        'Loaded\nDays',
     ];
-    const cHeaderH = 20;
+    const secTitleH = 14;
+    const cHeaderH = 22;
     const pageLimitY = 812;
+    const drawTableTitleBar = (title, startY) => {
+        drawTranslucentRect(doc, leftX, startY, contentWidth, secTitleH, tintBlueGrey, 0.9, borderDark);
+        doc.font('Helvetica-Bold').fontSize(7.2).fillColor(headerNavy)
+            .text(title, leftX + 6, startY + 3.2, { width: contentWidth - 12 });
+        return startY + secTitleH;
+    };
     const drawExportContainerHeader = (startY) => {
         doc.rect(leftX, startY, contentWidth, cHeaderH).fillAndStroke(headerNavy, borderDark);
         let hx = leftX;
-        doc.font('Helvetica-Bold').fontSize(5.5).fillColor('#ffffff');
-        for (let i = 0; i < 12; i++) {
+        doc.font('Helvetica-Bold').fontSize(5.1).fillColor('#ffffff');
+        for (let i = 0; i < 14; i++) {
             if (i > 0)
                 doc.moveTo(hx, startY).lineTo(hx, startY + cHeaderH).stroke('#1E3A5F');
             const align = i === 1 || i === 11 ? 'left' : 'center';
-            const padX = i === 1 || i === 11 ? hx + 3 : hx;
-            const padW = i === 1 || i === 11 ? cColW[i] - 6 : cColW[i];
-            const textY = cHeaders[i].includes('\n') ? startY + 3 : startY + 7;
+            const padX = i === 1 || i === 11 ? hx + 2.5 : hx + 1;
+            const padW = i === 1 || i === 11 ? cColW[i] - 5 : cColW[i] - 2;
+            const textY = cHeaders[i].includes('\n') ? startY + 4 : startY + 8;
             doc.text(cHeaders[i], padX, textY, { width: padW, align });
             hx += cColW[i];
         }
         return startY + cHeaderH;
     };
+    y = drawTableTitleBar('Container Details:', y);
     let containerSectionStartY = y;
     y = drawExportContainerHeader(y);
     if (rawContainers.length === 0) {
         const emptyCH = 18;
         doc.rect(leftX, y, contentWidth, emptyCH).stroke(borderDark);
         doc.font('Helvetica-Oblique').fontSize(7).fillColor(textMuted)
-            .text('No container movement entries recorded for this invoice', leftX, y + 5, { width: contentWidth, align: 'center' });
+            .text('No container entries recorded for this invoice', leftX, y + 5, { width: contentWidth, align: 'center' });
         y += emptyCH;
     }
     else {
-        const cRowH = rawContainers.length <= 2 ? 19 : (rawContainers.length <= 4 ? 16 : 15);
         for (let i = 0; i < rawContainers.length; i++) {
+            const c = rawContainers[i] || {};
+            const coNo = String(c.containerNumber || invoice.containerNumber || '').trim();
+            const cSize = String(c.size || '').trim();
+            const cType = String(c.type || '').trim();
+            const cargoType = String(c.cargoType || '').trim();
+            const pkgs = c.packages !== undefined && c.packages !== null ? String(c.packages).trim() : '';
+            const grossWt = c.grossWeight !== undefined && c.grossWeight !== null ? String(c.grossWeight).trim() : '';
+            const inDate = formatDate(c.emptyGateInDate || c.cartingDate);
+            const stuffingDate = formatDate(c.stuffingDate);
+            const movementDate = formatDate(c.movementDate);
+            const gateOutDate = formatDate(c.lddOutDate);
+            const bookingRef = String(c.bookingRef || c.workNumber || '').trim();
+            let emptyDaysNum = Number(c.emptyGroundDays ?? c.emptyGr ?? 0) || 0;
+            if (!emptyDaysNum && (c.emptyGateInDate || c.cartingDate) && c.stuffingDate) {
+                const d1 = new Date(c.emptyGateInDate || c.cartingDate);
+                const d2 = new Date(c.stuffingDate);
+                if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
+                    emptyDaysNum = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+                }
+            }
+            let loadedDaysNum = Number(c.loadedGroundDays || 0) || 0;
+            if (!loadedDaysNum && c.loadedGr && /^\d+/.test(String(c.loadedGr).trim())) {
+                loadedDaysNum = Number(String(c.loadedGr).trim().match(/^(\d+)/)?.[1] || 0);
+            }
+            if (!loadedDaysNum && c.stuffingDate && (c.lddOutDate || c.movementDate)) {
+                const d1 = new Date(c.stuffingDate);
+                const d2 = new Date(c.lddOutDate || c.movementDate);
+                if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
+                    loadedDaysNum = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+                }
+            }
+            doc.font('Helvetica').fontSize(5.7);
+            const hCo = doc.heightOfString(coNo || ' ', { width: cColW[1] - 5, lineGap: 0.8 });
+            const hCargo = doc.heightOfString(cargoType || ' ', { width: cColW[4] - 3, lineGap: 0.8 });
+            const hPkgs = doc.heightOfString(pkgs || ' ', { width: cColW[5] - 3, lineGap: 0.8 });
+            const hWt = doc.heightOfString(grossWt || ' ', { width: cColW[6] - 3, lineGap: 0.8 });
+            const hBook = doc.heightOfString(bookingRef || ' ', { width: cColW[11] - 5, lineGap: 0.8 });
+            const cRowH = Math.max(16, Math.ceil(Math.max(hCo, hCargo, hPkgs, hWt, hBook) + 7));
             if (y + cRowH > pageLimitY - 18) {
                 doc.rect(leftX, containerSectionStartY, contentWidth, y - containerSectionStartY).stroke(borderDark);
                 doc.addPage();
                 y = 24;
+                y = drawTableTitleBar('Container Details (contd.):', y);
                 containerSectionStartY = y;
                 y = drawExportContainerHeader(y);
             }
-            const c = rawContainers[i] || {};
             if (i % 2 === 1) {
                 drawTranslucentRect(doc, leftX, y, contentWidth, cRowH, tintBlueGrey, 0.5);
             }
             let curColX = leftX;
-            for (let col = 0; col < 12; col++) {
+            for (let col = 0; col < 14; col++) {
                 doc.rect(curColX, y, cColW[col], cRowH).stroke(borderLight);
                 curColX += cColW[col];
             }
-            const coNo = c.containerNumber || invoice.containerNumber || '';
-            const cSize = c.size || '';
-            const cType = c.type || '';
-            const emptyIn = formatDate(c.emptyGateInDate);
-            const cartingDate = formatDate(c.cartingDate);
-            const stuffingDate = formatDate(c.stuffingDate);
-            const loadedOut = formatDate(c.lddOutDate);
-            const logisticsService = c.logisticsService || invoice.logisticsService || '';
-            let cartingDays = Number(c.daysAfterCarting || c.cartingDays || 0);
-            if (!cartingDays && c.cartingDate && c.stuffingDate) {
-                const d1 = new Date(c.cartingDate);
-                const d2 = new Date(c.stuffingDate);
-                if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
-                    cartingDays = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-                }
-            }
-            let emptyGr = c.emptyGroundDays || c.emptyGr || 0;
-            if (!emptyGr && c.emptyGateInDate && c.stuffingDate) {
-                const d1 = new Date(c.emptyGateInDate);
-                const d2 = new Date(c.stuffingDate);
-                if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
-                    emptyGr = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-                }
-            }
-            const emptyGrStr = typeof emptyGr === 'number'
-                ? (emptyGr > 0 ? `${emptyGr} Days` : '')
-                : (String(emptyGr || '').trim() === '0 Days' ? '' : String(emptyGr || ''));
-            let loadedGr = c.loadedGr || '';
-            if (!loadedGr) {
-                if (Number(c.loadedGroundDays) > 0) {
-                    loadedGr = `${c.loadedGroundDays} Days`;
-                }
-                else if (c.stuffingDate && c.lddOutDate) {
-                    const d1 = new Date(c.stuffingDate);
-                    const d2 = new Date(c.lddOutDate);
-                    if (!isNaN(d1.getTime()) && !isNaN(d2.getTime()) && d2 >= d1) {
-                        const lDays = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-                        if (lDays > 0)
-                            loadedGr = `${lDays} Days`;
-                    }
-                }
-            }
-            const textYOffset = (cRowH / 2) - 3.5;
+            const cellTop = y + 4;
             let cx = leftX;
-            doc.font('Helvetica').fontSize(6.5).fillColor(textDark).text(String(i + 1), cx, y + textYOffset, { width: cColW[0], align: 'center' });
+            doc.font('Helvetica').fontSize(5.7).fillColor(textDark).text(String(c.srNo || i + 1), cx, cellTop, { width: cColW[0], align: 'center' });
             cx += cColW[0];
-            doc.font('Helvetica-Bold').fontSize(6.7).fillColor(textDark).text(coNo, cx + 3, y + textYOffset, { width: cColW[1] - 5, align: 'left', ellipsis: true });
+            doc.font('Helvetica-Bold').fontSize(5.7).fillColor(textDark).text(coNo, cx + 2.5, cellTop, { width: cColW[1] - 5, align: 'left', lineGap: 0.8 });
             cx += cColW[1];
-            doc.font('Helvetica').fontSize(6.5).fillColor(textDark).text(cSize, cx, y + textYOffset, { width: cColW[2], align: 'center' });
+            doc.font('Helvetica').fontSize(5.7).text(cSize, cx + 1, cellTop, { width: cColW[2] - 2, align: 'center' });
             cx += cColW[2];
-            doc.text(cType, cx, y + textYOffset, { width: cColW[3], align: 'center' });
+            doc.text(cType, cx + 1, cellTop, { width: cColW[3] - 2, align: 'center' });
             cx += cColW[3];
-            doc.text(emptyIn, cx, y + textYOffset, { width: cColW[4], align: 'center' });
+            doc.text(cargoType, cx + 1.5, cellTop, { width: cColW[4] - 3, align: 'center', lineGap: 0.8 });
             cx += cColW[4];
-            doc.text(cartingDate, cx, y + textYOffset, { width: cColW[5], align: 'center' });
+            doc.text(pkgs, cx + 1.5, cellTop, { width: cColW[5] - 3, align: 'center', lineGap: 0.8 });
             cx += cColW[5];
-            doc.text(stuffingDate, cx, y + textYOffset, { width: cColW[6], align: 'center' });
+            doc.text(grossWt, cx + 1.5, cellTop, { width: cColW[6] - 3, align: 'center', lineGap: 0.8 });
             cx += cColW[6];
-            doc.text(loadedOut, cx, y + textYOffset, { width: cColW[7], align: 'center' });
+            doc.text(inDate, cx + 1, cellTop, { width: cColW[7] - 2, align: 'center' });
             cx += cColW[7];
-            doc.font('Helvetica-Bold').text(cartingDays > 0 ? `${cartingDays} Days` : '', cx, y + textYOffset, { width: cColW[8], align: 'center' });
+            doc.text(stuffingDate, cx + 1, cellTop, { width: cColW[8] - 2, align: 'center' });
             cx += cColW[8];
-            doc.font('Helvetica').text(emptyGrStr, cx, y + textYOffset, { width: cColW[9], align: 'center' });
+            doc.text(movementDate, cx + 1, cellTop, { width: cColW[9] - 2, align: 'center' });
             cx += cColW[9];
-            doc.text(loadedGr ? String(loadedGr) : '', cx, y + textYOffset, { width: cColW[10], align: 'center' });
+            doc.text(gateOutDate, cx + 1, cellTop, { width: cColW[10] - 2, align: 'center' });
             cx += cColW[10];
-            doc.font('Helvetica-Bold').fontSize(6.5).text(logisticsService, cx + 3, y + textYOffset, { width: cColW[11] - 5, align: 'left', ellipsis: true });
+            doc.font('Helvetica-Bold').text(bookingRef, cx + 2.5, cellTop, { width: cColW[11] - 5, align: 'left', lineGap: 0.8 });
+            cx += cColW[11];
+            doc.font('Helvetica-Bold').text(emptyDaysNum > 0 ? String(emptyDaysNum) : '', cx + 1, cellTop, { width: cColW[12] - 2, align: 'center' });
+            cx += cColW[12];
+            doc.font('Helvetica-Bold').text(loadedDaysNum > 0 ? String(loadedDaysNum) : '', cx + 1, cellTop, { width: cColW[13] - 2, align: 'center' });
             y += cRowH;
         }
         doc.rect(leftX, containerSectionStartY, contentWidth, y - containerSectionStartY).stroke(borderDark);
+    }
+    // ==========================================
+    // 5B. SHIPPING BILL DETAILS TABLE (12 EXACT COLUMNS, MULTI-PAGE + WRAP SAFE)
+    // ==========================================
+    const sbColW = [20, 52, 41, 30, 44, 34, 41, 41, 114, 34, 54, 46]; // Sum = 551 pt
+    const sbHeaders = [
+        'Sr.\nNo.',
+        'SB No.',
+        'SB Date',
+        'PKGS',
+        'Carting\nWeight',
+        'Area',
+        'Carting\nDate',
+        'Stuffing\nDate',
+        'Cargo Descriptions',
+        'Storage\nDays',
+        'Vehicle No',
+        'Amount',
+    ];
+    const sbHeaderH = 22;
+    const drawExportShippingBillHeader = (startY) => {
+        doc.rect(leftX, startY, contentWidth, sbHeaderH).fillAndStroke(headerNavy, borderDark);
+        let hx = leftX;
+        doc.font('Helvetica-Bold').fontSize(5.2).fillColor('#ffffff');
+        for (let i = 0; i < 12; i++) {
+            if (i > 0)
+                doc.moveTo(hx, startY).lineTo(hx, startY + sbHeaderH).stroke('#1E3A5F');
+            const align = i === 1 || i === 8 || i === 10 ? 'left' : (i === 11 ? 'right' : 'center');
+            const padX = align === 'left' ? hx + 2.5 : (align === 'right' ? hx : hx + 1);
+            const padW = align === 'left' ? sbColW[i] - 5 : (align === 'right' ? sbColW[i] - 3 : sbColW[i] - 2);
+            const textY = sbHeaders[i].includes('\n') ? startY + 4 : startY + 8;
+            doc.text(sbHeaders[i], padX, textY, { width: padW, align });
+            hx += sbColW[i];
+        }
+        return startY + sbHeaderH;
+    };
+    if (y + secTitleH + sbHeaderH + 18 > pageLimitY - 12) {
+        doc.addPage();
+        y = 24;
+    }
+    y = drawTableTitleBar('Shipping Bill Details:', y);
+    let sbSectionStartY = y;
+    y = drawExportShippingBillHeader(y);
+    if (rawShippingBills.length === 0) {
+        const emptySbH = 18;
+        doc.rect(leftX, y, contentWidth, emptySbH).stroke(borderDark);
+        doc.font('Helvetica-Oblique').fontSize(7).fillColor(textMuted)
+            .text('No shipping bill entries recorded for this invoice', leftX, y + 5, { width: contentWidth, align: 'center' });
+        y += emptySbH;
+    }
+    else {
+        for (let i = 0; i < rawShippingBills.length; i++) {
+            const sb = rawShippingBills[i] || {};
+            const sbNo = String(sb.sbNumber || '').trim();
+            const sbDt = formatDate(sb.sbDate);
+            const sbPkgs = sb.packages !== undefined && sb.packages !== null ? String(sb.packages).trim() : '';
+            const sbWt = sb.cartingWeight !== undefined && sb.cartingWeight !== null ? String(sb.cartingWeight).trim() : '';
+            const sbArea = String(sb.area || '').trim();
+            const sbCartDt = formatDate(sb.cartingDate);
+            const sbStuffDt = formatDate(sb.stuffingDate);
+            const sbDesc = String(sb.cargoDescription || '').trim();
+            const sbDays = Number(sb.storageDays || 0) || 0;
+            const sbVeh = String(sb.vehicleNumber || '').trim().toUpperCase();
+            const sbAmt = Number(sb.amount || 0) || 0;
+            doc.font('Helvetica').fontSize(5.7);
+            const hSbNo = doc.heightOfString(sbNo || ' ', { width: sbColW[1] - 5, lineGap: 0.8 });
+            const hArea = doc.heightOfString(sbArea || ' ', { width: sbColW[5] - 3, lineGap: 0.8 });
+            const hDesc = doc.heightOfString(sbDesc || ' ', { width: sbColW[8] - 5, lineGap: 0.8 });
+            const hVeh = doc.heightOfString(sbVeh || ' ', { width: sbColW[10] - 5, lineGap: 0.8 });
+            const sbRowH = Math.max(16, Math.ceil(Math.max(hSbNo, hArea, hDesc, hVeh) + 7));
+            if (y + sbRowH > pageLimitY - 18) {
+                doc.rect(leftX, sbSectionStartY, contentWidth, y - sbSectionStartY).stroke(borderDark);
+                doc.addPage();
+                y = 24;
+                y = drawTableTitleBar('Shipping Bill Details (contd.):', y);
+                sbSectionStartY = y;
+                y = drawExportShippingBillHeader(y);
+            }
+            if (i % 2 === 1) {
+                drawTranslucentRect(doc, leftX, y, contentWidth, sbRowH, tintBlueGrey, 0.5);
+            }
+            let curColX = leftX;
+            for (let col = 0; col < 12; col++) {
+                doc.rect(curColX, y, sbColW[col], sbRowH).stroke(borderLight);
+                curColX += sbColW[col];
+            }
+            const cellTop = y + 4;
+            let sxCol = leftX;
+            doc.font('Helvetica').fontSize(5.7).fillColor(textDark).text(String(sb.srNo || i + 1), sxCol, cellTop, { width: sbColW[0], align: 'center' });
+            sxCol += sbColW[0];
+            doc.font('Helvetica-Bold').fontSize(5.7).text(sbNo, sxCol + 2.5, cellTop, { width: sbColW[1] - 5, align: 'left', lineGap: 0.8 });
+            sxCol += sbColW[1];
+            doc.font('Helvetica').text(sbDt, sxCol + 1, cellTop, { width: sbColW[2] - 2, align: 'center' });
+            sxCol += sbColW[2];
+            doc.text(sbPkgs, sxCol + 1, cellTop, { width: sbColW[3] - 2, align: 'center' });
+            sxCol += sbColW[3];
+            doc.text(sbWt, sxCol + 1, cellTop, { width: sbColW[4] - 2, align: 'center' });
+            sxCol += sbColW[4];
+            doc.text(sbArea, sxCol + 1.5, cellTop, { width: sbColW[5] - 3, align: 'center', lineGap: 0.8 });
+            sxCol += sbColW[5];
+            doc.text(sbCartDt, sxCol + 1, cellTop, { width: sbColW[6] - 2, align: 'center' });
+            sxCol += sbColW[6];
+            doc.text(sbStuffDt, sxCol + 1, cellTop, { width: sbColW[7] - 2, align: 'center' });
+            sxCol += sbColW[7];
+            doc.text(sbDesc, sxCol + 2.5, cellTop, { width: sbColW[8] - 5, align: 'left', lineGap: 0.8 });
+            sxCol += sbColW[8];
+            doc.font('Helvetica-Bold').text(sbDays > 0 ? String(sbDays) : '', sxCol + 1, cellTop, { width: sbColW[9] - 2, align: 'center' });
+            sxCol += sbColW[9];
+            doc.font('Helvetica').text(sbVeh, sxCol + 2.5, cellTop, { width: sbColW[10] - 5, align: 'left', lineGap: 0.8 });
+            sxCol += sbColW[10];
+            doc.font('Helvetica-Bold').text(sbAmt > 0 ? formatCurrency(sbAmt, invoice.currency) : '', sxCol, cellTop, { width: sbColW[11] - 3, align: 'right' });
+            y += sbRowH;
+        }
+        doc.rect(leftX, sbSectionStartY, contentWidth, y - sbSectionStartY).stroke(borderDark);
     }
     // ==========================================
     // 6. MAIN FINANCIAL TABLE (EXACT 10 COLUMNS IN ORDER, WRAPPING + MULTI-PAGE SAFE)
@@ -897,11 +1030,14 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
         });
     }
     // Reserve structured blank filler rows when items finish high on the page so footer anchors cleanly at bottom
+    const termsW = 316;
+    const exportTermsList = resolveStandardInvoiceTermsLines(invoice.terms);
+    const measuredExportTermsH = measureTermsBlockHeight(doc, exportTermsList, termsW - 16, 6.0, 1.0, 2, 16, 6);
     const totalsBoxH = 100;
-    const footerBoxH = 74;
+    const footerBoxH = Math.max(76, measuredExportTermsH);
     const signH = 48;
-    const combinedBottomH = totalsBoxH + footerBoxH + signH; // 222 pt
-    const targetBottomStartY = pageLimitY - combinedBottomH; // 590 pt
+    const combinedBottomH = totalsBoxH + footerBoxH + signH;
+    const targetBottomStartY = pageLimitY - combinedBottomH;
     if (y <= targetBottomStartY - 18) {
         const emptyRowH = 20;
         while (y + emptyRowH <= targetBottomStartY) {
@@ -990,23 +1126,16 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
     // ==========================================
     // 8. FOOTER — TERMS & CONDITIONS (LEFT) + BANK DETAILS (RIGHT)
     // ==========================================
-    const termsW = 316;
     const bankW = contentWidth - termsW;
     const bankX = leftX + termsW;
     doc.rect(leftX, y, termsW, footerBoxH).stroke(borderDark);
     doc.font('Helvetica-Bold').fontSize(7.8).fillColor(headerNavy)
-        .text('Terms & Conditions:', leftX + 8, y + 5);
-    const termsList = [
-        '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.',
-        '2. All business is transacted subject to standard Freight Forwarders Association Conditions.',
-        '3. No claims for discrepancies will be entertained unless notified in writing within 7 days.',
-        '4. Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.',
-    ];
+        .text('TERMS & CONDITIONS', leftX + 8, y + 5);
     let tY = y + 16;
-    doc.font('Helvetica').fontSize(6.4).fillColor(textDark);
-    termsList.forEach((t) => {
-        doc.text(t, leftX + 8, tY, { width: termsW - 16, lineGap: 1.1 });
-        const itemH = doc.heightOfString(t, { width: termsW - 16, lineGap: 1.1 });
+    doc.font('Helvetica').fontSize(6.0).fillColor(textDark);
+    exportTermsList.forEach((t) => {
+        doc.text(t, leftX + 8, tY, { width: termsW - 16, lineGap: 1.0 });
+        const itemH = doc.heightOfString(t, { width: termsW - 16, lineGap: 1.0 });
         tY += itemH + 2;
     });
     drawTranslucentRect(doc, bankX, y, bankW, footerBoxH, tintBlueGrey, 0.55, borderDark);
@@ -1231,9 +1360,17 @@ function renderCommonTaxInvoiceLayout(doc, invoice, settings, qrBuffer) {
                 break measuredRowsLoop;
         }
     }
-    // Reserve structured horizontal filler rows down to bottom-anchored Totals/Terms/Signatory block (200pt)
-    const footerHeight = 68 + 72 + 52 + 8; // Totals + Terms/Bank + Signature = 200pt
-    const targetFooterTopY = 812 - footerHeight; // 612 pt
+    // Reserve structured horizontal filler rows down to bottom-anchored Totals/Terms/Signatory block
+    const totalsLeftW = 363;
+    const totalsRightW = contentWidth - totalsLeftW;
+    const totalsMidX = leftX + totalsLeftW;
+    const taxTermsLines = resolveStandardInvoiceTermsLines(invoice.terms);
+    const measuredTaxTermsH = measureTermsBlockHeight(doc, taxTermsLines, totalsLeftW - 16, 5.8, 0.8, 1.8, 16, 6);
+    const termsBoxH = Math.max(76, measuredTaxTermsH);
+    const totalsBoxH = 68;
+    const bottomBoxH = 52;
+    const footerHeight = totalsBoxH + termsBoxH + bottomBoxH + 8;
+    const targetFooterTopY = 812 - footerHeight;
     if (curRowY <= targetFooterTopY - 18) {
         while (curRowY + 20 <= targetFooterTopY) {
             curRowY += 20;
@@ -1248,10 +1385,6 @@ function renderCommonTaxInvoiceLayout(doc, invoice, settings, qrBuffer) {
         y = 24;
     }
     // 5. TOTALS AND AMOUNT IN WORDS
-    const totalsBoxH = 68;
-    const totalsLeftW = 363;
-    const totalsRightW = contentWidth - totalsLeftW;
-    const totalsMidX = leftX + totalsLeftW;
     drawTranslucentRect(doc, totalsMidX, y, totalsRightW, totalsBoxH - 17, tintBlueGrey, 0.45);
     doc.rect(leftX, y, contentWidth, totalsBoxH).stroke(borderDark);
     doc.moveTo(totalsMidX, y).lineTo(totalsMidX, y + totalsBoxH).stroke(borderDark);
@@ -1318,27 +1451,17 @@ function renderCommonTaxInvoiceLayout(doc, invoice, settings, qrBuffer) {
     drawTotRow('GRAND TOTAL', grandTotalVal, true);
     y += totalsBoxH;
     // 6. TERMS & CONDITIONS AND BANK DETAILS
-    const termsBoxH = 72;
     drawTranslucentRect(doc, totalsMidX, y, totalsRightW, termsBoxH, tintBlueGrey, 0.5);
     doc.rect(leftX, y, contentWidth, termsBoxH).stroke(borderDark);
     doc.moveTo(totalsMidX, y).lineTo(totalsMidX, y + termsBoxH).stroke(borderDark);
     const tPad = leftX + 8;
     const tW = totalsLeftW - 16;
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(headerNavy).text('TERMS & CONDITIONS:', tPad, y + 6);
-    const defaultTermsLines = [
-        '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.',
-        '2. All business is transacted subject to standard Freight Forwarders Association Conditions.',
-        '3. No claims for discrepancies will be entertained unless notified in writing within 7 days.',
-        '4. Delivery is contingent upon completion of customs and other statutory formalities.',
-    ];
-    const tLines = invoice.terms && String(invoice.terms).trim()
-        ? String(invoice.terms).split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 6)
-        : defaultTermsLines;
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(headerNavy).text('TERMS & CONDITIONS', tPad, y + 6);
     let tY = y + 16;
-    tLines.forEach((tl) => {
+    taxTermsLines.forEach((tl) => {
         doc.font('Helvetica').fontSize(5.8).fillColor(textDark).text(tl, tPad, tY, { width: tW, lineGap: 0.8 });
         const lineH = doc.heightOfString(tl, { width: tW, lineGap: 0.8 });
-        tY += lineH + 1.5;
+        tY += lineH + 1.8;
     });
     const bPad = totalsMidX + 8;
     const bW = totalsRightW - 16;
@@ -1357,7 +1480,6 @@ function renderCommonTaxInvoiceLayout(doc, invoice, settings, qrBuffer) {
     drawBankRow('Branch:', settings?.bankBranch || 'Dronagiri Node (Nhava Sheva)');
     y += termsBoxH;
     // 7. BOTTOM BAR: DOCUMENT REF & AUTHORISED SIGNATURE
-    const bottomBoxH = 52;
     doc.rect(leftX, y, contentWidth, bottomBoxH).stroke(borderDark);
     doc.moveTo(totalsMidX, y).lineTo(totalsMidX, y + bottomBoxH).stroke(borderDark);
     const stampPad = leftX + 8;
@@ -1397,7 +1519,8 @@ export class PDFService {
                     party: true,
                     exporter: true,
                     job: true,
-                    containers: true,
+                    containers: { orderBy: { srNo: 'asc' } },
+                    shippingBills: { orderBy: { srNo: 'asc' } },
                     items: { orderBy: { srNo: 'asc' } },
                     waraiVehicles: { orderBy: { srNo: 'asc' } },
                 },
@@ -1433,7 +1556,7 @@ export class PDFService {
                 if (m?.[1])
                     invoice.exporterName = m[1].trim();
             }
-            if (!invoice.shippingBills) {
+            if (!Array.isArray(invoice.shippingBills) || invoice.shippingBills.length === 0) {
                 const m = n.match(/\[SHIPPING_BILLS:(\[.*?\])\]/s);
                 if (m?.[1]) {
                     try {
@@ -2128,9 +2251,12 @@ export class PDFService {
             const sgstAmt = invoice.sgstAmount !== undefined ? invoice.sgstAmount : (isInterState ? 0 : Math.round(subtotalTaxable * (sgstRate / 100) * 100) / 100);
             const igstAmt = invoice.igstAmount !== undefined ? invoice.igstAmount : (isInterState ? Math.round(subtotalTaxable * (igstRate / 100) * 100) / 100 : 0);
             const grandTotal = invoice.grandTotal ?? (subtotalTaxable + cgstAmt + sgstAmt + igstAmt);
+            const termsW = 310;
+            const ecTermsList = resolveStandardInvoiceTermsLines(invoice.terms);
+            const measuredEcTermsH = measureTermsBlockHeight(doc, ecTermsList, termsW - 12, 5.6, 0.8, 1.8, 15, 6);
             const totalRowsH = (isInterState ? 2 : 3) * 13 + 16; // Subtotal + GST rows + Grand Total
             const wordsH = 15;
-            const bottomColsH = 54;
+            const bottomColsH = Math.max(64, measuredEcTermsH);
             const signFooterH = 50;
             const combinedEcFooterH = totalRowsH + 5 + wordsH + 4 + bottomColsH + 4 + signFooterH;
             const targetEcFooterTop = pageLimitY - combinedEcFooterH;
@@ -2198,21 +2324,15 @@ export class PDFService {
                 .text(`Amount in words: ${wordsText.toUpperCase()}`, leftX + 6, y + 4, { width: contentWidth - 12 });
             y += wordsH + 4;
             // 9. TERMS & CONDITIONS AND BANK REMITTANCE
-            const termsW = 310;
             const bankW = contentWidth - termsW;
             const bankX = leftX + termsW;
             doc.rect(leftX, y, termsW, bottomColsH).stroke(borderDark);
-            doc.font('Helvetica-Bold').fontSize(7.0).fillColor(headerNavy).text('Terms & Conditions:', leftX + 6, y + 4.5);
-            const termsList = [
-                '1. EIR verification and physical condition inspection must be acknowledged before gate-out.',
-                '2. Storage slab calculations and demurrage accrue according to the standard empty depot tariff.',
-                '3. No claims for discrepancies or damaged equipment will be entertained unless notified in writing within 7 days.',
-            ];
+            doc.font('Helvetica-Bold').fontSize(7.0).fillColor(headerNavy).text('TERMS & CONDITIONS', leftX + 6, y + 4.5);
             let termY = y + 15;
-            doc.font('Helvetica').fontSize(5.8).fillColor(textDark);
-            termsList.forEach((t) => {
-                doc.text(t, leftX + 6, termY, { width: termsW - 12, lineGap: 1 });
-                termY += 11;
+            doc.font('Helvetica').fontSize(5.6).fillColor(textDark);
+            ecTermsList.forEach((t) => {
+                doc.text(t, leftX + 6, termY, { width: termsW - 12, lineGap: 0.8 });
+                termY += doc.heightOfString(t, { width: termsW - 12, lineGap: 0.8 }) + 1.8;
             });
             drawTranslucentRect(doc, bankX, y, bankW, bottomColsH, tintBlueGrey, 0.5, borderDark);
             doc.font('Helvetica-Bold').fontSize(7.0).fillColor(headerNavy).text('Bank Remittance Details:', bankX + 6, y + 4.5);
@@ -2530,11 +2650,13 @@ export class PDFService {
                     y += rowHeight;
                 });
             }
-            // Reserve structured blank rows down to bottom-anchored Totals/Words/Bank/Signature block
+            // Reserve structured blank rows down to bottom-anchored Totals/Words/Bank/Terms/Signature block
             const totRowH = 14;
             const gtH = 18;
             const totalsBlockH = (isInterState ? 2 : 3) * totRowH + gtH;
-            const combinedFwdBottomH = totalsBlockH + 4 + 16 + 4 + 16 + 4 + 46 + 14; // Exact block height starting right at Totals top
+            const fwdTermsLines = resolveStandardInvoiceTermsLines(invoice.terms);
+            const fwdTermsH = measureTermsBlockHeight(doc, fwdTermsLines, contentWidth - 12, 5.7, 0.8, 1.5, 14, 5);
+            const combinedFwdBottomH = totalsBlockH + 4 + 16 + 4 + 16 + 4 + fwdTermsH + 4 + 46 + 14;
             const targetFwdBottomStart = pageLimitY - combinedFwdBottomH;
             if (y <= targetFwdBottomStart - 16) {
                 while (y + 18 <= targetFwdBottomStart) {
@@ -2595,7 +2717,17 @@ export class PDFService {
             doc.font('Helvetica-Bold').fontSize(6.5).fillColor(textDark)
                 .text(`Bank Name: ${bankName}     |     A/C No.: ${bankAccountNo}     |     IFSC: ${bankIfsc}     |     Branch: ${bankBranch}`, leftX + 6, y + 4.5, { width: contentWidth - 12, align: 'center' });
             y += bankH + 4;
-            // 10. SIGNATURES
+            // 10. TERMS & CONDITIONS
+            doc.rect(leftX, y, contentWidth, fwdTermsH).stroke(borderDark);
+            doc.font('Helvetica-Bold').fontSize(6.8).fillColor(headerNavy).text('TERMS & CONDITIONS', leftX + 6, y + 4);
+            let fwdTY = y + 14;
+            doc.font('Helvetica').fontSize(5.7).fillColor(textDark);
+            fwdTermsLines.forEach((line) => {
+                doc.text(line, leftX + 6, fwdTY, { width: contentWidth - 12, lineGap: 0.8 });
+                fwdTY += doc.heightOfString(line, { width: contentWidth - 12, lineGap: 0.8 }) + 1.5;
+            });
+            y += fwdTermsH + 4;
+            // 11. SIGNATURES
             const signH = 46;
             doc.rect(leftX, y, contentWidth, signH).stroke(borderDark);
             doc.moveTo(leftX + 20, y + 33).lineTo(leftX + 160, y + 33).stroke(borderLight);
@@ -3032,11 +3164,13 @@ export class PDFService {
                 });
             }
             // Reserve bottom block cleanly
+            const clrTermsLines = resolveStandardInvoiceTermsLines(invoice.terms);
+            const measuredClrTermsH = measureTermsBlockHeight(doc, clrTermsLines, 348, 5.5, 0.8, 1.4, 13, 14);
             const legendH = 15;
             const finH = 98;
             const wordsRowH = 15;
             const remRowH = 15;
-            const termsFooterH = 54;
+            const termsFooterH = Math.max(64, measuredClrTermsH);
             const totalBottomH = legendH + finH + wordsRowH + remRowH + termsFooterH;
             const targetBottomY = pageLimitY - totalBottomH;
             if (y <= targetBottomY - 14) {
@@ -3161,11 +3295,14 @@ export class PDFService {
             y += remRowH;
             // 9. Footer (Terms & Conditions + E. & O.E. + Authorised Signatory)
             doc.rect(leftX, y, contentWidth, termsFooterH).stroke(borderDark);
-            doc.font('Helvetica-Bold').fontSize(6.2).fillColor(headerNavy).text('Terms & Conditions :', leftX + 5, y + 4);
-            const termsText = invoice.terms ||
-                '1. In case of any discrepancy in the invoice, please bring the same to our attention within 7 days.\n2. Interest @ 18% p.a. will be charged on delayed payments.\n3. All disputes subject to Navi Mumbai Jurisdiction.';
-            doc.font('Helvetica').fontSize(5.6).fillColor(textMuted).text(termsText, leftX + 5, y + 13, { width: 350, height: 30, lineGap: 0.8 });
-            doc.font('Helvetica-Bold').fontSize(6.5).fillColor(textDark).text('E. & O.E.', leftX + 5, y + 45);
+            doc.font('Helvetica-Bold').fontSize(6.2).fillColor(headerNavy).text('TERMS & CONDITIONS', leftX + 5, y + 4);
+            let clrTY = y + 13;
+            doc.font('Helvetica').fontSize(5.5).fillColor(textMuted);
+            clrTermsLines.forEach((line) => {
+                doc.text(line, leftX + 5, clrTY, { width: 348, lineGap: 0.8 });
+                clrTY += doc.heightOfString(line, { width: 348, lineGap: 0.8 }) + 1.4;
+            });
+            doc.font('Helvetica-Bold').fontSize(6.5).fillColor(textDark).text('E. & O.E.', leftX + 5, y + termsFooterH - 11);
             const sigBoxX = rightX - 180;
             doc.font('Helvetica-Bold').fontSize(6.6).fillColor(headerNavy).text(`For ${companyName}`, sigBoxX, y + 5, { width: 174, align: 'center' });
             const clrSigAsset = resolveImageAsset(settings?.signatureUrl);

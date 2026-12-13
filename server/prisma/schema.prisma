@@ -310,6 +310,7 @@ model Invoice {
   idempotencyKey         String?            @unique
 
   containers     InvoiceContainer[]
+  shippingBills  InvoiceShippingBill[]
   items          InvoiceItem[]
   waraiVehicles  InvoiceWaraiVehicle[]
   payments       Payment[]
@@ -331,18 +332,24 @@ model Invoice {
 }
 
 model InvoiceContainer {
-  id                String    @id @default(uuid())
-  invoiceId         String
-  invoice           Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  containerId       String?
-  container         Container? @relation(fields: [containerId], references: [id])
-  containerNumber   String
-  size              String
-  type              String
-  cartingDate       DateTime?
-  emptyGateInDate   DateTime?
-  stuffingDate      DateTime?
-  lddOutDate        DateTime?
+  id                    String    @id @default(uuid())
+  invoiceId             String
+  invoice               Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  containerId           String?
+  container             Container? @relation(fields: [containerId], references: [id])
+  srNo                  Int       @default(1)
+  containerNumber       String
+  size                  String
+  type                  String
+  cargoType             String?
+  packages              String?
+  grossWeight           String?
+  cartingDate           DateTime?
+  emptyGateInDate       DateTime?
+  stuffingDate          DateTime?
+  movementDate          DateTime?
+  lddOutDate            DateTime?
+  bookingRef            String?
   emptyGroundDays       Int       @default(0)
   daysAfterCarting      Int       @default(0)
   loadedGroundDays      Int       @default(0)
@@ -355,6 +362,28 @@ model InvoiceContainer {
   @@index([invoiceId])
   @@index([containerId])
   @@index([containerNumber])
+}
+
+model InvoiceShippingBill {
+  id               String    @id @default(uuid())
+  invoiceId        String
+  invoice          Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  srNo             Int       @default(1)
+  sbNumber         String
+  sbDate           DateTime?
+  packages         String?
+  cartingWeight    String?
+  area             String?
+  cartingDate      DateTime?
+  stuffingDate     DateTime?
+  cargoDescription String?
+  storageDays      Int       @default(0)
+  vehicleNumber    String?
+  amount           Float     @default(0)
+  createdAt        DateTime  @default(now())
+
+  @@index([invoiceId])
+  @@index([sbNumber])
 }
 
 model InvoiceItem {

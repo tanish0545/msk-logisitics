@@ -28,3 +28,22 @@ export const MSK_BANK_DETAILS = {
     ifsc: 'ICIC0005740',
     branch: 'Dronagiri Node (Nhava Sheva)',
 };
+export const STANDARD_INVOICE_TERMS_LIST = [
+    '1. Payment must be made within the agreed credit period of 30 days from the invoice date. In case of delay, interest at 18% per annum will be applicable as per Section 16 of the MSMED Act, 2006, subject to applicable MSME provisions.',
+    '2. GST will be charged as applicable under prevailing GST laws.',
+    '3. Any discrepancy in the invoice must be reported within 5 days of receipt.',
+    '4. Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.',
+];
+export const STANDARD_INVOICE_TERMS_TEXT = STANDARD_INVOICE_TERMS_LIST.join('\n\n');
+const LEGACY_BOILERPLATE_PATTERN = /within 14 credit days|within 15 days of invoice date|freight forwarders association conditions|unless notified in writing within 7 days|attention within 7 days|all disputes.*mumbai jurisdiction|eir verification and physical condition/i;
+export function resolveStandardInvoiceTermsLines(rawTerms) {
+    const cleaned = String(rawTerms || '').trim();
+    if (!cleaned || LEGACY_BOILERPLATE_PATTERN.test(cleaned)) {
+        return [...STANDARD_INVOICE_TERMS_LIST];
+    }
+    const lines = cleaned
+        .split(/\r?\n+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    return lines.length > 0 ? lines : [...STANDARD_INVOICE_TERMS_LIST];
+}

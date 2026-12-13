@@ -22,6 +22,7 @@ import {
   MSK_GSTIN,
   MSK_PAN,
   MSK_TAN,
+  resolveStandardInvoiceTermsLines,
 } from '../../constants/company';
 
 interface InvoicePrintViewProps {
@@ -405,19 +406,12 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
           <div className="grid grid-cols-12 border-b-2 border-[#0F294A] text-[9px] bg-transparent">
             {/* LEFT: Terms & Conditions */}
             <div className="col-span-7 p-2.5 sm:p-3 border-r-2 border-[#0F294A] space-y-1.5 bg-transparent">
-              <h4 className="font-black text-[#0F294A] uppercase text-[9.5px]">Terms &amp; Conditions:</h4>
-              {invoice.terms ? (
-                <div className="space-y-1 text-slate-700 text-[8.5px] leading-relaxed whitespace-pre-line">
-                  {invoice.terms}
-                </div>
-              ) : (
-                <ol className="list-decimal list-inside space-y-1 text-slate-700 text-[8.5px] leading-relaxed">
-                  <li>Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.</li>
-                  <li>All business is transacted subject to standard Freight Forwarders Association Conditions.</li>
-                  <li>No claims for discrepancies will be entertained unless notified in writing within 7 days.</li>
-                  <li className="font-semibold text-slate-900">Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.</li>
-                </ol>
-              )}
+              <h4 className="font-black text-[#0F294A] uppercase text-[9.5px]">TERMS &amp; CONDITIONS</h4>
+              <div className="space-y-1 text-slate-700 text-[8px] leading-relaxed">
+                {resolveStandardInvoiceTermsLines(invoice.terms).map((line, i) => (
+                  <p key={i} className={i === 3 ? 'font-semibold text-slate-900' : ''}>{line}</p>
+                ))}
+              </div>
             </div>
 
             {/* RIGHT: Bank Remittance Details */}

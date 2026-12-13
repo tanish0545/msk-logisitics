@@ -9,6 +9,7 @@ import { InvoiceWatermark } from '../common/InvoiceWatermark';
 import { StandardInvoiceHeader } from '../common/StandardInvoiceHeader';
 import {
   MSK_COMPANY_NAME,
+  resolveStandardInvoiceTermsLines,
 } from '../../constants/company';
 
 interface ForwardingBillPrintViewProps {
@@ -364,6 +365,18 @@ export const ForwardingBillPrintView: React.FC<ForwardingBillPrintViewProps> = (
             &nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;
             <span className="font-bold text-[#0F294A]">Branch: </span>
             <span className="font-semibold text-slate-900">{bankBranch}</span>
+          </div>
+
+          {/* TERMS & CONDITIONS */}
+          <div className="border-b border-[#0F294A] px-3 py-2 text-[8.5px] bg-transparent space-y-1">
+            <div className="font-black text-[#0F294A] uppercase tracking-tight text-[9px]">
+              TERMS &amp; CONDITIONS
+            </div>
+            <div className="space-y-0.5 text-slate-700 leading-relaxed">
+              {resolveStandardInvoiceTermsLines(invoice.terms).map((line, i) => (
+                <p key={i} className={i === 3 ? 'font-semibold text-slate-900' : ''}>{line}</p>
+              ))}
+            </div>
           </div>
 
           {/* SIGNATURES */}

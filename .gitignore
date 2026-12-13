@@ -82,6 +82,7 @@ test_output*/
 dist-electron/
 dist-electron-test*/
 dist-electron-release*/
+dist-electron-v*/
 MSK_ERP_SOURCE.zip
 
 # Generated Dev / Test Output Logs

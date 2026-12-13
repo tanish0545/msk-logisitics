@@ -24,7 +24,7 @@ import {
 import { api } from '../../services/api';
 import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { Invoice, Party, Job, Container, CONTAINER_SIZES, CONTAINER_TYPES } from '../../types/index';
-import { MSK_COMPANY_NAME, MSK_REGISTERED_OFFICE_ADDRESS } from '../../constants/company';
+import { MSK_COMPANY_NAME, MSK_REGISTERED_OFFICE_ADDRESS, STANDARD_INVOICE_TERMS_TEXT } from '../../constants/company';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
 
 interface EmptyContainerFormProps {
@@ -472,10 +472,7 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
         consigneeName: vehicleNumber.trim() || undefined,
         sbNumbers: transporterName.trim() || undefined,
         notes: notesParts.join(' | '),
-        terms:
-          '1. EIR verification and physical condition inspection must be acknowledged before gate-out.\n' +
-          '2. Storage slab calculations accrue according to standard empty depot tariff rules.\n' +
-          '3. No claims for discrepancies will be entertained unless notified in writing within 7 days.',
+        terms: STANDARD_INVOICE_TERMS_TEXT,
         containers: activeContainers.map((c) => ({
           containerNumber: c.containerNumber.trim().toUpperCase(),
           size: c.size,

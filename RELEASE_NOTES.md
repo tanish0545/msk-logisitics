@@ -1,4 +1,33 @@
-# RELEASE NOTES — MSK LOGISTICS ERP v1.0.2
+# RELEASE NOTES — MSK LOGISTICS ERP
+
+## STAGED NEXT RELEASE CHANGELOG — v1.1.1 (Awaiting Release Approval)
+
+> Copy the structured Markdown below directly into the GitHub Release body when publishing `v1.1.1`.
+> Local runtime remains pinned at baseline **`v1.1.0`** until release packaging is approved.
+
+### New Features
+- **H&T & Performo Two-Table Redesign**: Replaced the legacy 12-column container table with **Container Details** (14 columns including Cargo Type, PKGS, Gross Weight, Movement Date, PO/Ref/Booking No, Empty Days, Loaded Days) and **Shipping Bill Details** (12 columns including SB No./Date, PKGS, Carting Weight, Area, Carting/Stuffing Dates, Cargo Descriptions, Storage Days, Vehicle No, Amount) across Print Preview and A4 PDF.
+- **Matching H&T Form Workflow**: Updated `HtBillForm` with dynamic multi-row Container Details and Shipping Bill Details sections, `Add`/`Remove` controls, inclusive day auto-calculation, and PostgreSQL `InvoiceShippingBill` persistence.
+- **Play Store-Style What's New Updater**: Added structured **What's New** cards (**New Features**, **Improvements**, **Bug Fixes**, **Important Changes**) with release date, installer size, download progress, and **Restart & Apply** in `UpdateNotificationModal` and Company Settings.
+
+### Improvements
+- **Unified Statutory Terms & Conditions**: Standardized the 4-clause **Terms & Conditions** (30-day credit + 18% p.a. MSMED Act Section 16 interest, GST, 5-day discrepancy window, customs/statutory delivery contingency) across H&T, Performo, Tax Invoice, Empty Container, Forwarding, and Clearance formats.
+- **A4 Multi-Page Table Pagination**: Added dynamic row height wrapping, row-split protection, and repeated headers for H&T and Performo PDFs.
+- **Connected Shipping Bill Metadata**: Added normalized shipping bill data to `/api/invoices/suggestions`, `/api/verify-bill/:token`, and QR `.pdf` endpoints, and enriched Electron updater metadata normalization.
+
+### Bug Fixes
+- **Immediate H&T Edit Hydration**: Reopening an H&T bill now hydrates saved containers, shipping bills, charges, and terms immediately without waiting behind slow dropdown fetches.
+- **Forwarding Bill Terms & Conditions**: Added the missing Terms & Conditions block cleanly to Forwarding Bill preview and PDF.
+- **Legacy Shipping Bill Fallback & Updater Notes**: Fixed fallback hydration on legacy empty relation arrays and HTML/Markdown parsing in updater release notes.
+
+### Important Changes
+- **Prisma Migration `20261212120000_add_ht_two_table_models`**: Adds `InvoiceShippingBill` and new columns on `InvoiceContainer`.
+- **Credit Note Excluded**: Credit Notes remain intentionally excluded from general invoice Terms & Conditions and preserve Section 34 CGST compliance notes.
+- **Upgrade Path**: Requires publishing patch version `v1.1.1` (`latest.yml`, `MSK-Logistics-ERP-Setup.exe`, blockmap) for existing `v1.1.0` installations to upgrade cleanly.
+
+---
+
+# RELEASE NOTES — MSK LOGISTICS ERP v1.0.2 (Historical)
 
 **Release Version:** `1.0.2`  
 **Build Tag:** `1.0.2+0cef4d69` (`clientBundleEntry: index-B_9aKZmT.js`)  

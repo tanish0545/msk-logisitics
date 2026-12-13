@@ -24,6 +24,7 @@ import { api } from '../../services/api';
 import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { Invoice, Party, Job, Container, CONTAINER_SIZES } from '../../types/index';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
+import { STANDARD_INVOICE_TERMS_TEXT } from '../../constants/company';
 import { ForwardingBillPrintView } from './ForwardingBillPrintView';
 
 interface ForwardingBillFormProps {
@@ -390,8 +391,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
     portOfLoading: cfsPort,
     portOfDischarge: cfsPort,
     sbNumbers: jobBookingNo,
-    terms:
-      '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.\n2. All business transacted subject to standard Freight Forwarders Association Conditions.\n3. Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.',
+    terms: STANDARD_INVOICE_TERMS_TEXT,
     notes: JSON.stringify({
       placeOfSupply,
       supplyType: effectiveSupplyTypeLabel,
@@ -478,9 +478,8 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
         mblHbl: blAwbNo,
         portOfLoading: cfsPort,
         sbNumbers: jobBookingNo,
-        terms:
-      '1. Interest @ 18% p.a. will be levied if payment is not received within 14 credit days.\n2. All business transacted subject to standard Freight Forwarders Association Conditions.\n3. Please note that this document does not guarantee the delivery of the container or cargo. Delivery is contingent upon completion of customs and other statutory formalities.',
-    notes: JSON.stringify({
+        terms: STANDARD_INVOICE_TERMS_TEXT,
+        notes: JSON.stringify({
           placeOfSupply,
           supplyType: effectiveSupplyTypeLabel,
           reverseCharge,

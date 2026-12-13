@@ -16,6 +16,7 @@ import {
   MSK_PHONE,
   MSK_EMAIL,
   MSK_WEBSITE,
+  resolveStandardInvoiceTermsLines,
 } from '../../constants/company';
 
 interface ClearanceBillPrintViewProps {
@@ -597,10 +598,11 @@ export const ClearanceBillPrintView: React.FC<ClearanceBillPrintViewProps> = ({
           <div className="grid grid-cols-12 p-2.5 text-[8px]">
             <div className="col-span-8 pr-4 flex flex-col justify-between space-y-2">
               <div>
-                <div className="font-black text-[#0F294A] uppercase mb-0.5">Terms &amp; Conditions :</div>
-                <div className="text-slate-700 whitespace-pre-line leading-snug">
-                  {invoice.terms ||
-                    '1. In case of any discrepancy in the invoice, please bring the same to our attention within 7 days.\n2. Interest @ 18% p.a. will be charged on delayed payments.\n3. All disputes subject to Navi Mumbai Jurisdiction.'}
+                <div className="font-black text-[#0F294A] uppercase mb-0.5">TERMS &amp; CONDITIONS</div>
+                <div className="text-slate-700 space-y-0.5 leading-snug">
+                  {resolveStandardInvoiceTermsLines(invoice.terms).map((line, i) => (
+                    <p key={i} className={i === 3 ? 'font-semibold text-slate-900' : ''}>{line}</p>
+                  ))}
                 </div>
               </div>
               <div className="font-bold text-slate-900 pt-1">E. &amp; O.E.</div>

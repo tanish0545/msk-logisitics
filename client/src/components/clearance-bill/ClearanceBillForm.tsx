@@ -17,6 +17,7 @@ import { api } from '../../services/api';
 import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { Party, Exporter, Job, Container, CONTAINER_SIZES, CONTAINER_TYPES, Invoice } from '../../types/index';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
+import { STANDARD_INVOICE_TERMS_TEXT, resolveStandardInvoiceTermsLines } from '../../constants/company';
 
 export type ClearanceTaxType = 'T' | 'P' | 'E' | 'R' | 'N';
 
@@ -142,9 +143,7 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
   const [advanceReceived, setAdvanceReceived] = useState<number>(0);
   const [paymentDetails, setPaymentDetails] = useState('');
   const [remarks, setRemarks] = useState('');
-  const [terms, setTerms] = useState(
-    'In case of any discrepancy in the invoice, please bring the same to our attention within 7 days of receipt of invoice; else the same would be treated as correct.\nDelay in payment beyond the agreed credit period will attract interest @ 18% p.a.\nGovernment Taxes applied as per the prevailing rates.\nAll disputes are subject to Mumbai Jurisdiction.'
-  );
+  const [terms, setTerms] = useState(STANDARD_INVOICE_TERMS_TEXT);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -249,7 +248,9 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
           setAdvanceReceived(Number(meta.advanceReceived || initialInvoice.paidAmount || 0));
           setPaymentDetails(meta.paymentDetails || '');
           setRemarks(meta.remarks || '');
-          if (initialInvoice.terms) setTerms(initialInvoice.terms);
+          if (initialInvoice.terms !== undefined) {
+            setTerms(resolveStandardInvoiceTermsLines(initialInvoice.terms).join('\n'));
+          }
 
           if (Array.isArray(initialInvoice.containers) && initialInvoice.containers.length > 0) {
             setContainers(
