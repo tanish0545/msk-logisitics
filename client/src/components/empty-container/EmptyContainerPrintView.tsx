@@ -426,11 +426,19 @@ export const EmptyContainerPrintView: React.FC<EmptyContainerPrintViewProps> = (
         </div>
 
         {/* ========================================== */}
-        {/* 8. AMOUNT IN WORDS */}
+        {/* 8. AMOUNT IN WORDS & REMARKS */}
         {/* ========================================== */}
-        <div className="border-b border-[#0F294A] px-3 py-1.5 bg-[#EEF3F8]/60 text-[10.5px]">
+        <div className="border-b border-[#0F294A] px-3 py-1 bg-[#EEF3F8]/60 text-[10px]">
           <span className="font-bold text-[#0F294A]">Amount in words: </span>
           <span className="font-semibold text-slate-900 uppercase">{formattedWords}</span>
+        </div>
+        <div className="border-b border-[#0F294A] px-3 py-1.5 bg-transparent min-h-[28px]" data-testid="print-remarks-section">
+          <span className="font-black text-[#0F294A] uppercase tracking-tight text-[9px] block">
+            REMARKS:
+          </span>
+          <p className="text-[9px] text-slate-900 leading-snug whitespace-pre-wrap break-words min-h-[14px]">
+            {typeof (invoice as any).remarks === 'string' ? (invoice as any).remarks : ''}
+          </p>
         </div>
 
         {/* ========================================== */}

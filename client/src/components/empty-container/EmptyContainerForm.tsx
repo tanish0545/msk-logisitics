@@ -108,6 +108,7 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
   const [transporterName, setTransporterName] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [eirReceipt, setEirReceipt] = useState('');
+  const [remarks, setRemarks] = useState('');
   const [selectedJobId, setSelectedJobId] = useState<string>('');
 
   // Section 1: Container Rows (6-column customer-facing table: Sr. No., Container No., Size, Type, EMPTY IN CFS, EMPTY OUT SFS)
@@ -179,6 +180,7 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
       setTransporterName(parsedTransporter);
       setVehicleNumber(parsedVehicle);
       setEirReceipt(parsedEir);
+      setRemarks(initialInvoice.remarks !== undefined && initialInvoice.remarks !== null ? String(initialInvoice.remarks) : '');
       if (initialInvoice.jobId) setSelectedJobId(initialInvoice.jobId);
 
       if (Array.isArray(initialInvoice.containers) && initialInvoice.containers.length > 0) {
@@ -460,6 +462,7 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
         grandTotal,
         balanceAmount: targetStatus === 'FINALIZED' ? grandTotal : 0,
         amountInWords,
+        remarks,
         billToName,
         billToAddress,
         billToGstin,
@@ -1153,6 +1156,19 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
               <span className="font-semibold text-slate-700 italic">
                 INR {amountInWords} Only
               </span>
+            </div>
+
+            {/* Optional Remarks */}
+            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs">
+              <label className="block font-bold text-slate-900 mb-1">Remarks (Optional)</label>
+              <textarea
+                rows={2}
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                data-testid="invoice-remarks-input"
+                placeholder="Optional remarks (line breaks preserved)"
+                className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs text-slate-900 resize-y"
+              />
             </div>
           </div>
         </div>

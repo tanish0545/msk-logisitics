@@ -528,7 +528,7 @@ export class InvoiceController {
       srNo: Number(c.srNo || idx + 1),
       containerId: c.containerId || null,
       containerNumber: String(c.containerNumber || '').trim().toUpperCase(),
-      size: c.size || '20 FT',
+      size: c.size ? String(c.size).trim() : '20',
       type: c.type || 'DRY',
       cargoType: c.cargoType ? String(c.cargoType).trim() : null,
       packages: c.packages !== undefined && c.packages !== null && String(c.packages).trim() !== '' ? String(c.packages).trim() : null,
@@ -635,6 +635,8 @@ export class InvoiceController {
     try {
       const {
         billType = 'STANDARD',
+        headerBillType,
+        copyType,
         subtype,
         idempotencyKey: bodyIdempotencyKey,
         originalInvoiceId,
@@ -668,6 +670,7 @@ export class InvoiceController {
         containers = [],
         discountAmount = 0,
         notes,
+        remarks,
         terms,
         status = 'DRAFT',
         templateId = 'format-1',
@@ -947,6 +950,8 @@ export class InvoiceController {
                 idempotencyKey,
                 invoiceNumber,
                 billType,
+                headerBillType: headerBillType ? String(headerBillType).trim() : null,
+                copyType: copyType ? String(copyType).trim() : null,
                 originalInvoiceId: originalInvoiceId || null,
                 originalInvoiceNumber: originalInvoiceNumber || null,
                 originalInvoiceDate: originalInvoiceDate ? new Date(originalInvoiceDate) : null,
@@ -993,6 +998,7 @@ export class InvoiceController {
                 terms: billType === 'CREDIT_NOTE'
                   ? (terms || '')
                   : resolveStandardInvoiceTermsLines(terms || settings?.termsAndConditions).join('\n'),
+                remarks: remarks !== undefined && remarks !== null ? String(remarks) : null,
                 notes: notesWithTemplate || settings?.invoiceNotes,
                 finalizedAt: status === 'FINALIZED' ? new Date() : null,
                 finalizedBy: status === 'FINALIZED' ? req.user?.name : null,
@@ -1212,6 +1218,8 @@ export class InvoiceController {
         fromCfs,
         toCfs,
         vesselVoyage,
+        headerBillType,
+        copyType,
         mblHbl,
         portOfLoading,
         portOfDischarge,
@@ -1223,6 +1231,7 @@ export class InvoiceController {
         containers,
         discountAmount,
         notes,
+        remarks,
         terms,
         status,
         templateId,
@@ -1361,11 +1370,14 @@ export class InvoiceController {
         fromCfs: fromCfs !== undefined ? fromCfs : existing.fromCfs,
         toCfs: toCfs !== undefined ? toCfs : existing.toCfs,
         vesselVoyage: vesselVoyage !== undefined ? vesselVoyage : existing.vesselVoyage,
+        headerBillType: headerBillType !== undefined ? (headerBillType ? String(headerBillType).trim() : null) : existing.headerBillType,
+        copyType: copyType !== undefined ? (copyType ? String(copyType).trim() : null) : existing.copyType,
         mblHbl: mblHbl !== undefined ? mblHbl : existing.mblHbl,
         portOfLoading: portOfLoading !== undefined ? portOfLoading : existing.portOfLoading,
         portOfDischarge: portOfDischarge !== undefined ? portOfDischarge : existing.portOfDischarge,
         reasonForCredit: reasonForCredit !== undefined ? reasonForCredit : existing.reasonForCredit,
         notes: activeNotes,
+        remarks: remarks !== undefined ? (remarks === null ? null : String(remarks)) : existing.remarks,
         terms: terms !== undefined ? terms : existing.terms,
         status: status !== undefined ? status : existing.status,
       };
@@ -2198,6 +2210,7 @@ export class InvoiceController {
             exporterId: true,
             partyId: true,
             vesselVoyage: true,
+            headerBillType: true,
             portOfLoading: true,
             portOfDischarge: true,
             exporter: { select: { id: true, name: true } },
@@ -2250,12 +2263,14 @@ export class InvoiceController {
       const polSet = new Set<string>();
       const podSet = new Set<string>();
       const shippingLineSet = new Set<string>();
+      const billTypeLabelSet = new Set<string>();
 
       for (const inv of invoices) {
         const notes = inv.notes || '';
         const chaMatch = notes.match(/\[CHA:(.+?)\]/);
         if (chaMatch?.[1]?.trim()) chaSet.add(chaMatch[1].trim());
         if (inv.vesselVoyage?.trim()) vesselSet.add(inv.vesselVoyage.trim());
+        if ((inv as any).headerBillType?.trim()) billTypeLabelSet.add((inv as any).headerBillType.trim());
         if (inv.portOfLoading?.trim()) polSet.add(inv.portOfLoading.trim());
         if (inv.portOfDischarge?.trim()) podSet.add(inv.portOfDischarge.trim());
 
@@ -2352,10 +2367,82 @@ export class InvoiceController {
         portsOfLoading: Array.from(polSet),
         portsOfDischarge: Array.from(podSet),
         shippingLines: Array.from(shippingLineSet),
+        billTypeLabels: Array.from(billTypeLabelSet),
       });
     } catch (err: any) {
       console.error('Error building suggestions:', err);
       return res.status(500).json({ error: 'Unable to load reference suggestions' });
+    }
+  }
+
+  /**
+   * GET /api/invoices/bill-types
+   * Ensures default Bill Types ('Docks stuff', 'Buffer', 'On wheel') exist and returns all active options.
+   */
+  static async getBillTypes(_req: AuthRequest, res: Response) {
+    try {
+      const defaults = [
+        { id: 'bt-default-docks-stuff', label: 'Docks stuff', normalizedKey: 'docks stuff', isDefault: true, isActive: true },
+        { id: 'bt-default-buffer', label: 'Buffer', normalizedKey: 'buffer', isDefault: true, isActive: true },
+        { id: 'bt-default-on-wheel', label: 'On wheel', normalizedKey: 'on wheel', isDefault: true, isActive: true },
+      ];
+      await prisma.billTypeOption.createMany({
+        data: defaults,
+        skipDuplicates: true,
+      });
+      const options = await prisma.billTypeOption.findMany({
+        where: { isActive: true },
+        orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }, { label: 'asc' }],
+      });
+      return res.json(options);
+    } catch (err: any) {
+      if (handleDatabaseError(res, err)) return;
+      console.error('Error fetching bill type options:', err);
+      return res.status(500).json({ error: 'Unable to load bill type options' });
+    }
+  }
+
+  /**
+   * POST /api/invoices/bill-types
+   * Persists a new custom Bill Type option in PostgreSQL with case/whitespace duplicate prevention.
+   */
+  static async createBillType(req: AuthRequest, res: Response) {
+    try {
+      const rawLabel = typeof req.body?.label === 'string' ? req.body.label : '';
+      const cleanLabel = rawLabel.trim().replace(/\s+/g, ' ');
+      if (!cleanLabel) {
+        return res.status(400).json({ error: 'Bill Type cannot be blank.' });
+      }
+      if (cleanLabel.length > 80) {
+        return res.status(400).json({ error: 'Bill Type must be 80 characters or fewer.' });
+      }
+      const normalizedKey = cleanLabel.toLowerCase();
+      const existing = await prisma.billTypeOption.findUnique({
+        where: { normalizedKey },
+      });
+      if (existing) {
+        return res.status(409).json({
+          error: `Bill Type "${existing.label}" already exists.`,
+          existing,
+        });
+      }
+      const created = await prisma.billTypeOption.create({
+        data: {
+          label: cleanLabel,
+          normalizedKey,
+          isDefault: false,
+          isActive: true,
+          createdBy: req.user?.id || null,
+        },
+      });
+      return res.status(201).json(created);
+    } catch (err: any) {
+      if (handleDatabaseError(res, err)) return;
+      if (err?.code === 'P2002') {
+        return res.status(409).json({ error: 'Bill Type already exists.' });
+      }
+      console.error('Error creating bill type option:', err);
+      return res.status(500).json({ error: 'Unable to save custom bill type' });
     }
   }
 }

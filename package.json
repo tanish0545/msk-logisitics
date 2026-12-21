@@ -1,6 +1,6 @@
 {
   "name": "logistics-erp",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "type": "module",
   "description": "MSK Logistic Solution ERP - Logistics Management, Billing & Invoicing System",
   "author": {
@@ -57,6 +57,8 @@
       "client/dist/**/*",
       "server/dist/**/*",
       "server/prisma/**/*",
+      "!server/prisma/*.db",
+      "!server/prisma/*.db-journal",
       "server/assets/**/*",
       "server/public/**/*",
       "package.json"

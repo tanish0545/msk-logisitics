@@ -107,6 +107,7 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
 
   // Notes
   const [notes, setNotes] = useState('');
+  const [remarks, setRemarks] = useState('');
 
   // Modals & UI status
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -373,6 +374,7 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
     try {
       const payload: any = {
         billType: 'CREDIT_NOTE',
+        remarks,
         invoiceNumber: creditNoteNumber.trim() || undefined, // undefined lets server auto-generate sequential number
         partyId: partyId || selectedOriginalInvoice.partyId,
         billToName,
@@ -903,6 +905,20 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
                   <p className="font-bold text-xs text-slate-900 uppercase mt-0.5 font-mono">
                     {amountInWords}
                   </p>
+                </div>
+
+                <div className="pt-2 border-t border-slate-100">
+                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
+                    Remarks (Optional)
+                  </label>
+                  <textarea
+                    value={remarks}
+                    onChange={(e) => setRemarks(e.target.value)}
+                    rows={2}
+                    data-testid="invoice-remarks-input"
+                    placeholder="Optional invoice remarks (line breaks preserved)"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900 resize-y"
+                  />
                 </div>
 
                 <div className="pt-2 border-t border-slate-100">

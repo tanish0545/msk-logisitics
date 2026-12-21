@@ -1,9 +1,31 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
-## STAGED NEXT RELEASE CHANGELOG — v1.1.1 (Awaiting Release Approval)
+## MSK LOGISTICS ERP — VERSION 1.1.2
 
-> Copy the structured Markdown below directly into the GitHub Release body when publishing `v1.1.1`.
-> Local runtime remains pinned at baseline **`v1.1.0`** until release packaging is approved.
+### New Features
+- **Optional Invoice Remarks Below Amount in Words**: Added an optional, multiline `Remarks` field across all 7 invoice formats (`H&T Bill`, `Proforma Bill`, `Tax Invoice`, `Empty Container Bill`, `Forwarding Bill`, `Clearance Bill`, and `Credit Note`), preserving line breaks and displaying a clean blank `REMARKS:` section on previews and A4 PDFs when empty.
+- **Persistent Custom Bill Type Dropdown**: Added a database-backed `BillTypeOption` master (`Docks stuff`, `Buffer`, `On wheel`) with `+ Add Custom Bill Type` for authorized roles (`ADMIN`, `ACCOUNT_MANAGER`), case/whitespace duplicate prevention, and cloud synchronization across PCs.
+- **Invoice Copy Type Selection**: Added selectable `Original for Recipient` and `Duplicate for Supplier` designations displayed prominently on Export Tax Invoice previews and A4 PDFs.
+- **Custom Container Size Option (`20` / `40` / `Custom`)**: Removed the `FT` suffix from standard container size choices (`20`, `40`) and added a `Custom` option while preserving historical container sizes safely.
+
+### Invoice Improvements
+- **Updated Export Tax Invoice Header Labels**: Renamed `Type of container` → `Bill Type`, `Vessel voyage` → `Line`, and `Port of Loaded` → `Port of Loading` (keeping `Port of Discharge`) across forms, Print Preview, and A4 PDFs.
+- **Compact Amount in Words Layout**: Reduced unnecessary vertical height in the `Total Invoice Amount in words` box so `REMARKS:` sits cleanly underneath without overlapping Terms & Conditions, bank details, QR code, or signatures.
+- **Master Autocomplete Suggestions**: Added deduplicated suggestions for `Line`, `Port of Loading`, and `Port of Discharge` from historical invoices and data entries while allowing custom entry.
+
+### Bug Fixes
+- **Prisma `P2022` Schema Parity**: Added and deployed additive migrations (`headerBillType`, `copyType`, `remarks`, and `BillTypeOption`) to Neon PostgreSQL so Invoice Register and `/api/invoices/suggestions` load without missing-column errors.
+- **Multi-Page Long Remarks Pagination**: Added dynamic height measurement and page-break handling in `pdfService.ts` for long multiline remarks.
+
+### Performance Improvements
+- **Normalized Neon Connection Pooling**: Standardized `pgbouncer=true`, compact `connection_limit`, and single-flight `reconnectDatabase()` recovery in `server/src/prisma.ts`.
+
+### Important Changes
+- **Additive Database Migrations**: Applied `20261217180000_add_invoice_header_bill_type_and_copy_type` and `20261221180000_add_invoice_remarks_and_bill_type_options` without altering or resetting any existing invoices, payments, parties, or company records.
+
+---
+
+## v1.1.1 (Historical)
 
 ### New Features
 - **H&T & Performo Two-Table Redesign**: Replaced the legacy 12-column container table with **Container Details** (14 columns including Cargo Type, PKGS, Gross Weight, Movement Date, PO/Ref/Booking No, Empty Days, Loaded Days) and **Shipping Bill Details** (12 columns including SB No./Date, PKGS, Carting Weight, Area, Carting/Stuffing Dates, Cargo Descriptions, Storage Days, Vehicle No, Amount) across Print Preview and A4 PDF.

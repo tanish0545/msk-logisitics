@@ -315,8 +315,17 @@ export const CreditNotePrintView: React.FC<CreditNotePrintViewProps> = ({
                 <span className="text-[9px] uppercase font-bold text-slate-600 tracking-wider block">
                   Total credit amount in words:
                 </span>
-                <p className="font-bold text-[10px] text-slate-950 uppercase mt-0.5 leading-snug">
+                <p className="font-bold text-[9.5px] text-slate-950 uppercase mt-0.5 leading-snug">
                   {words}
+                </p>
+              </div>
+
+              <div className="pt-1.5 border-t border-slate-300 min-h-[26px]" data-testid="print-remarks-section">
+                <span className="text-[9px] uppercase font-black text-[#0F294A] tracking-tight block">
+                  REMARKS:
+                </span>
+                <p className="text-[9px] text-slate-900 leading-snug whitespace-pre-wrap break-words min-h-[14px]">
+                  {typeof (invoice as any).remarks === 'string' ? (invoice as any).remarks : ''}
                 </p>
               </div>
 

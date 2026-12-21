@@ -23,6 +23,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { BillTypeSelect } from '../common/BillTypeSelect';
 import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { Invoice, Party, Job, Container, CONTAINER_SIZES, CONTAINER_TYPES } from '../../types/index';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
@@ -123,7 +124,7 @@ const createBlankHtCharge = (srNo = 1): ChargeRow => ({
 const createBlankHtContainer = (index = 1): ContainerRow => ({
   id: `c-${Date.now()}-${index}`,
   containerNumber: '',
-  size: '40 FT',
+  size: '40',
   type: 'HC',
   cargoType: 'General',
   packages: '',
@@ -190,9 +191,15 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
   const [exporters, setExporters] = useState<any[]>([]);
   const [sbSuggestions, setSbSuggestions] = useState<Array<{ sbNumber: string; sbDate: string; exporterName?: string }>>([]);
   const [chaSuggestions, setChaSuggestions] = useState<string[]>([]);
+  const [billTypeSuggestions, setBillTypeSuggestions] = useState<string[]>(['EXPORT', 'H&T', 'PROFORMA']);
+  const [lineSuggestions, setLineSuggestions] = useState<string[]>([]);
+  const [polSuggestions, setPolSuggestions] = useState<string[]>([]);
+  const [podSuggestions, setPodSuggestions] = useState<string[]>([]);
 
   // H&T Subtype: 'HT_BILL' (H&T Bill) or 'Proforma' (Proforma Bill)
   const [htSubtype, setHtSubtype] = useState<'HT_BILL' | 'Proforma'>('HT_BILL');
+  const [headerBillType, setHeaderBillType] = useState('');
+  const [copyType, setCopyType] = useState<string>('ORIGINAL FOR RECIPIENT');
   const [workNumber, setWorkNumber] = useState('');
   const [logisticsService, setLogisticsService] = useState('');
   const [equipmentDetails, setEquipmentDetails] = useState('');
@@ -265,8 +272,9 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
   const [sgstRate, setSgstRate] = useState(9);
   const [igstRate, setIgstRate] = useState(18);
 
-  // Terms & Notes with approved statutory wording
+  // Terms, Remarks & Notes with approved statutory wording
   const [terms, setTerms] = useState(STANDARD_INVOICE_TERMS_TEXT);
+  const [remarks, setRemarks] = useState('');
 
   // Submission / Loading
   const [saving, setSaving] = useState(false);
@@ -311,6 +319,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
       if (inv.terms !== undefined) {
         setTerms(resolveStandardInvoiceTermsLines(inv.terms).join('\n'));
       }
+      setRemarks(inv.remarks !== undefined && inv.remarks !== null ? String(inv.remarks) : '');
 
       if (inv.shippingBills && Array.isArray(inv.shippingBills) && inv.shippingBills.length > 0) {
         setShippingBills(
@@ -363,6 +372,8 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
       if (inv.igstRate !== undefined) setIgstRate(Number(inv.igstRate));
 
       if (inv.vesselVoyage) setVesselVoyage(inv.vesselVoyage);
+      setHeaderBillType(inv.headerBillType ? String(inv.headerBillType) : '');
+      setCopyType(inv.copyType ? String(inv.copyType) : '');
       if (inv.mblHbl) setMblHbl(inv.mblHbl);
       if (inv.portOfLoading) setPortOfLoading(inv.portOfLoading);
       if (inv.portOfDischarge) setPortOfDischarge(inv.portOfDischarge);
@@ -371,7 +382,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         setContainers(inv.containers.map((c: any, idx: number) => ({
           id: c.id || `c-${idx + 1}`,
           containerNumber: c.containerNumber || '',
-          size: c.size || '40 FT',
+          size: c.size || '40',
           type: c.type || 'HC',
           cargoType: c.cargoType || 'General',
           packages: c.packages !== undefined && c.packages !== null ? String(c.packages) : '',
@@ -431,6 +442,18 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         if (sugRes) {
           setSbSuggestions(sugRes.shippingBills || []);
           setChaSuggestions(sugRes.chaNames || []);
+          const dedup = (arr: any[]) => {
+            const seen = new Map<string, string>();
+            for (const raw of arr) {
+              const s = String(raw || '').trim();
+              if (s && !seen.has(s.toLowerCase())) seen.set(s.toLowerCase(), s);
+            }
+            return Array.from(seen.values());
+          };
+          setBillTypeSuggestions(dedup(['EXPORT', 'H&T', 'PROFORMA', ...(sugRes.billTypeLabels || [])]));
+          setLineSuggestions(dedup([...(sugRes.shippingLines || []), ...(sugRes.vessels || [])]));
+          setPolSuggestions(dedup(sugRes.portsOfLoading || []));
+          setPodSuggestions(dedup(sugRes.portsOfDischarge || []));
         }
 
         if (initialInvoice) {
@@ -1055,6 +1078,8 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
       const payload: any = {
         customInvoiceNumber: (isCustomNumber && invoiceNumber.trim()) ? invoiceNumber.trim() : undefined,
         billType: 'HT_BILL',
+        headerBillType: headerBillType.trim() || null,
+        copyType: copyType || null,
         subtype: htSubtype,
         notes: notesWithSubtype,
         partyId: effectivePartyId || partyId,
@@ -1082,6 +1107,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         containers: mappedContainers,
         items: mappedItems,
         terms,
+        remarks,
         forceInterState: isInterState,
         customCgstRate: cgstRate,
         customSgstRate: sgstRate,
@@ -1234,6 +1260,24 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                   >
                     <option value="INR">INR (₹)</option>
                     <option value="USD">USD ($)</option>
+                  </select>
+                </div>
+
+                <div className="lg:col-span-4 min-w-0">
+                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                    Invoice Copy Type
+                  </label>
+                  <select
+                    value={copyType}
+                    onChange={(e) => setCopyType(e.target.value)}
+                    data-testid="ht-copy-type-select"
+                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 text-xs"
+                  >
+                    <option value="ORIGINAL FOR RECIPIENT">Original for Recipient</option>
+                    <option value="DUPLICATE FOR SUPPLIER">Duplicate for Supplier</option>
+                    {!['ORIGINAL FOR RECIPIENT', 'DUPLICATE FOR SUPPLIER'].includes(copyType) && copyType === '' && (
+                      <option value="">-- Legacy (None Selected) --</option>
+                    )}
                   </select>
                 </div>
               </div>
@@ -1587,18 +1631,35 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                 </div>
               )}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                  Vessel / Voyage
+                  Bill Type
+                </label>
+                <BillTypeSelect
+                  value={headerBillType}
+                  onChange={setHeaderBillType}
+                  testId="ht-bill-type-select"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                  Line
                 </label>
                 <input
                   type="text"
+                  list="line-suggestions"
                   value={vesselVoyage}
                   onChange={(e) => setVesselVoyage(e.target.value)}
+                  data-testid="ht-line-input"
                   className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
-                  placeholder="Pacific Pioneer / V-042E"
+                  placeholder="e.g. MSC / Maersk"
                 />
+                <datalist id="line-suggestions">
+                  {lineSuggestions.map((ln) => (
+                    <option key={ln} value={ln} />
+                  ))}
+                </datalist>
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600 mb-1">
@@ -1618,11 +1679,18 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                 </label>
                 <input
                   type="text"
+                  list="pol-suggestions"
                   value={portOfLoading}
                   onChange={(e) => setPortOfLoading(e.target.value)}
+                  data-testid="ht-pol-input"
                   className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900"
                   placeholder="Nhava Sheva (INNSA)"
                 />
+                <datalist id="pol-suggestions">
+                  {polSuggestions.map((p) => (
+                    <option key={p} value={p} />
+                  ))}
+                </datalist>
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-slate-600 mb-1">
@@ -1630,11 +1698,18 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                 </label>
                 <input
                   type="text"
+                  list="pod-suggestions"
                   value={portOfDischarge}
                   onChange={(e) => setPortOfDischarge(e.target.value)}
+                  data-testid="ht-pod-input"
                   className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900"
                   placeholder="Rotterdam (NLRTM)"
                 />
+                <datalist id="pod-suggestions">
+                  {podSuggestions.map((p) => (
+                    <option key={p} value={p} />
+                  ))}
+                </datalist>
               </div>
             </div>
           </div>
@@ -1733,15 +1808,41 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                           <label className="block text-[9.5px] font-bold text-slate-700 mb-0.5">
                             Size
                           </label>
-                          <select
-                            value={c.size}
-                            onChange={(e) => handleUpdateContainer(c.id, 'size', e.target.value)}
-                            className="w-full min-w-0 px-2 py-1.5 border border-slate-300 rounded text-xs bg-white font-bold text-slate-900"
-                          >
-                            {CONTAINER_SIZES.map((sz) => (
-                              <option key={sz} value={sz}>{sz}</option>
-                            ))}
-                          </select>
+                          {(() => {
+                            const isStdSize = CONTAINER_SIZES.includes(c.size as any);
+                            return (
+                              <div className="space-y-1">
+                                <select
+                                  value={isStdSize ? c.size : 'CUSTOM'}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (val === 'CUSTOM') {
+                                      handleUpdateContainer(c.id, 'size', isStdSize ? '' : c.size);
+                                    } else {
+                                      handleUpdateContainer(c.id, 'size', val);
+                                    }
+                                  }}
+                                  data-testid={`container-size-select-${idx}`}
+                                  className="w-full min-w-0 px-2 py-1.5 border border-slate-300 rounded text-xs bg-white font-bold text-slate-900"
+                                >
+                                  {CONTAINER_SIZES.map((sz) => (
+                                    <option key={sz} value={sz}>{sz}</option>
+                                  ))}
+                                  <option value="CUSTOM">Custom</option>
+                                </select>
+                                {!isStdSize && (
+                                  <input
+                                    type="text"
+                                    value={c.size}
+                                    onChange={(e) => handleUpdateContainer(c.id, 'size', e.target.value)}
+                                    data-testid={`container-size-custom-${idx}`}
+                                    placeholder="Custom size"
+                                    className="w-full min-w-0 px-2 py-1 border border-slate-300 rounded text-xs bg-white font-semibold text-slate-900"
+                                  />
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         <div className="min-w-0">
@@ -2457,6 +2558,19 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                 )}
                 <div className="text-[10px] text-slate-500 pt-1">
                   Amount in words: <span className="font-semibold text-slate-800">{amountInWords}</span>
+                </div>
+                <div className="pt-2 border-t border-slate-200/80">
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                    Remarks (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={remarks}
+                    onChange={(e) => setRemarks(e.target.value)}
+                    data-testid="invoice-remarks-input"
+                    placeholder="Optional invoice remarks (line breaks preserved)"
+                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 resize-y"
+                  />
                 </div>
               </div>
 

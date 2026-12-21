@@ -103,6 +103,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
   const [vesselVoyage, setVesselVoyage] = useState('');
   const [cfsPort, setCfsPort] = useState('');
   const [vehicleNo, setVehicleNo] = useState('');
+  const [remarks, setRemarks] = useState('');
 
   // SERVICE / CHARGES DETAILS (start clean blank editable row; preset loader available)
   const [chargeItems, setChargeItems] = useState<ForwardingChargeItem[]>([
@@ -479,6 +480,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
         portOfLoading: cfsPort,
         sbNumbers: jobBookingNo,
         terms: STANDARD_INVOICE_TERMS_TEXT,
+        remarks,
         notes: JSON.stringify({
           placeOfSupply,
           supplyType: effectiveSupplyTypeLabel,
@@ -1127,6 +1129,20 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
                   <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 leading-snug">
                     {amountInWords}
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-slate-500 tracking-wider mb-1">
+                    Remarks (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={remarks}
+                    onChange={(e) => setRemarks(e.target.value)}
+                    data-testid="invoice-remarks-input"
+                    placeholder="Optional remarks (line breaks preserved)"
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-900 resize-y"
+                  />
                 </div>
 
                 <div className="border-t border-slate-100 pt-3">

@@ -415,7 +415,7 @@ export interface Job {
   _count?: { containers: number; invoices: number };
 }
 
-export const CONTAINER_SIZES = ['20 FT', '40 FT', '50 FT', '60 FT'] as const;
+export const CONTAINER_SIZES = ['20', '40'] as const;
 export type ContainerSizeType = (typeof CONTAINER_SIZES)[number];
 
 export interface PartyCharge {
@@ -589,6 +589,9 @@ export interface Invoice {
   currency?: Currency;
   templateId?: BillFormatId;
   billType?: BillType | 'STANDARD';
+  headerBillType?: string | null;
+  copyType?: string | null;
+  remarks?: string | null;
   originalInvoiceId?: string;
   originalInvoiceNumber?: string;
   originalInvoiceDate?: string;

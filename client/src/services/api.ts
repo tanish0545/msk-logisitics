@@ -344,7 +344,20 @@ export const api = {
     portsOfLoading: string[];
     portsOfDischarge: string[];
     shippingLines: string[];
+    billTypeLabels?: string[];
   }>('/invoices/suggestions'),
+  getBillTypes: () =>
+    request<Array<{ id: string; label: string; normalizedKey: string; isDefault: boolean; isActive: boolean }>>(
+      '/invoices/bill-types'
+    ),
+  createBillType: (label: string) =>
+    request<{ id: string; label: string; normalizedKey: string; isDefault: boolean; isActive: boolean }>(
+      '/invoices/bill-types',
+      {
+        method: 'POST',
+        body: JSON.stringify({ label }),
+      }
+    ),
   getInvoices: (
     paramsOrStatus?: string | {
       status?: string;

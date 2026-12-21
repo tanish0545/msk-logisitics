@@ -37,4 +37,14 @@ export declare class InvoiceController {
      * for Shipping Bills (number + date), CHAs, Vessels, Ports, and Shipping Lines.
      */
     static getSuggestions(_req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    /**
+     * GET /api/invoices/bill-types
+     * Ensures default Bill Types ('Docks stuff', 'Buffer', 'On wheel') exist and returns all active options.
+     */
+    static getBillTypes(_req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
+    /**
+     * POST /api/invoices/bill-types
+     * Persists a new custom Bill Type option in PostgreSQL with case/whitespace duplicate prevention.
+     */
+    static createBillType(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
 }

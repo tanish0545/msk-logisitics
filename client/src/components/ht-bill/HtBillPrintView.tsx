@@ -243,8 +243,11 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
   const containerTypeSummary = containers.length > 0
     ? `${containers.length} x ${containers[0]?.size || ''} ${containers[0]?.type || ''}`.trim()
     : '';
-  const vesselVoyage = invoice.vesselVoyage || invoice.job?.bookingDetails || '';
-  const portOfLoaded = invoice.portOfLoading || invoice.job?.port || '';
+  const billTypeLabel = (invoice as any).headerBillType && String((invoice as any).headerBillType).trim()
+    ? String((invoice as any).headerBillType).trim()
+    : containerTypeSummary;
+  const lineVal = invoice.vesselVoyage || invoice.job?.bookingDetails || '';
+  const portOfLoadingVal = invoice.portOfLoading || invoice.job?.port || '';
   const portOfDischarge = invoice.portOfDischarge || invoice.job?.destination || '';
 
   const bookingNo = (invoice as any).bookingNo || invoice.job?.bookingDetails || '';
@@ -265,6 +268,7 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
         <StandardInvoiceHeader
           settings={settings}
           documentTitle={bannerTitle}
+          copyType={(invoice as any).copyType}
           qrDataUrl={qrDataUrl}
         />
 
@@ -398,17 +402,17 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
           <table className="w-full text-center border-collapse text-[9.5px] bg-transparent">
             <thead>
               <tr className="bg-[#0F294A] text-white font-bold text-[9px] uppercase divide-x divide-[#1E3A5F]">
-                <th className="py-1.5 px-2 w-[25%]">Type of container</th>
-                <th className="py-1.5 px-2 w-[25%]">Vessel voyage</th>
-                <th className="py-1.5 px-2 w-[25%]">Port of Loaded</th>
+                <th className="py-1.5 px-2 w-[25%]">Bill Type</th>
+                <th className="py-1.5 px-2 w-[25%]">Line</th>
+                <th className="py-1.5 px-2 w-[25%]">Port of Loading</th>
                 <th className="py-1.5 px-2 w-[25%]">Port of Discharge</th>
               </tr>
             </thead>
             <tbody>
               <tr className="divide-x divide-slate-300 bg-transparent font-medium text-slate-900">
-                <td className="py-2 px-2 font-bold">{containerTypeSummary}</td>
-                <td className="py-2 px-2 font-mono">{vesselVoyage}</td>
-                <td className="py-2 px-2">{portOfLoaded}</td>
+                <td className="py-2 px-2 font-bold">{billTypeLabel}</td>
+                <td className="py-2 px-2 font-mono">{lineVal}</td>
+                <td className="py-2 px-2">{portOfLoadingVal}</td>
                 <td className="py-2 px-2">{portOfDischarge}</td>
               </tr>
             </tbody>
@@ -624,17 +628,25 @@ export const HtBillPrintView: React.FC<HtBillPrintViewProps> = ({
         {/* 6. TOTALS SECTION */}
         {/* ============================================================ */}
         <div className="grid grid-cols-12 border-b-2 border-[#0F294A] bg-transparent print-avoid-break">
-          {/* Left: Amount in Words */}
-          <div className="col-span-7 p-2.5 border-r-2 border-[#0F294A] flex flex-col justify-between bg-transparent">
-            <div className="space-y-1">
-              <span className="font-black text-[#0F294A] uppercase tracking-tight text-[9.5px] block">
+          {/* Left: Amount in Words + Remarks */}
+          <div className="col-span-7 p-2 border-r-2 border-[#0F294A] flex flex-col justify-between bg-transparent">
+            <div className="space-y-0.5">
+              <span className="font-black text-[#0F294A] uppercase tracking-tight text-[9px] block">
                 Total Invoice Amount in words:
               </span>
-              <p className="font-bold text-slate-900 text-[10px] leading-snug uppercase">
+              <p className="font-bold text-slate-900 text-[9.5px] leading-snug uppercase">
                 {formattedWords}
               </p>
             </div>
-            <div className="pt-2 text-[8px] text-slate-500 font-mono">
+            <div className="pt-1.5 mt-1.5 border-t border-slate-300 min-h-[28px]" data-testid="print-remarks-section">
+              <span className="font-black text-[#0F294A] uppercase tracking-tight text-[9px] block">
+                REMARKS:
+              </span>
+              <p className="text-[9px] text-slate-900 leading-snug whitespace-pre-wrap break-words min-h-[14px]">
+                {typeof (invoice as any).remarks === 'string' ? (invoice as any).remarks : ''}
+              </p>
+            </div>
+            <div className="pt-1 text-[7.5px] text-slate-500 font-mono">
               Note: System calculated according to GST Place of Supply rules.
             </div>
           </div>

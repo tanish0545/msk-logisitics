@@ -347,9 +347,19 @@ export const ForwardingBillPrintView: React.FC<ForwardingBillPrintViewProps> = (
           </div>
 
           {/* AMOUNT IN WORDS */}
-          <div className="border-b border-[#0F294A] px-3 py-2 text-[10px] font-bold bg-[#EEF3F8]/60">
+          <div className="border-b border-[#0F294A] px-3 py-1.5 text-[9.5px] font-bold bg-[#EEF3F8]/60">
             <span className="text-[#0F294A]">Amount in Words: </span>
             <span className="text-slate-950 uppercase">{amountInWords}</span>
+          </div>
+
+          {/* REMARKS */}
+          <div className="border-b border-[#0F294A] px-3 py-1.5 bg-transparent min-h-[28px]" data-testid="print-remarks-section">
+            <span className="font-black text-[#0F294A] uppercase tracking-tight text-[9px] block">
+              REMARKS:
+            </span>
+            <p className="text-[9px] text-slate-900 leading-snug whitespace-pre-wrap break-words min-h-[14px]">
+              {typeof (invoice as any).remarks === 'string' ? (invoice as any).remarks : ''}
+            </p>
           </div>
 
           {/* BANK DETAILS */}

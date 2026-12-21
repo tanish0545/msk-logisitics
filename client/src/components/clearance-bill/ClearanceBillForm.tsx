@@ -247,7 +247,7 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
           setContainersText(meta.containersText || '');
           setAdvanceReceived(Number(meta.advanceReceived || initialInvoice.paidAmount || 0));
           setPaymentDetails(meta.paymentDetails || '');
-          setRemarks(meta.remarks || '');
+          setRemarks(initialInvoice.remarks ?? meta.remarks ?? '');
           if (initialInvoice.terms !== undefined) {
             setTerms(resolveStandardInvoiceTermsLines(initialInvoice.terms).join('\n'));
           }
@@ -611,6 +611,7 @@ export const ClearanceBillForm: React.FC<ClearanceBillFormProps> = ({
     const payload: any = {
       customInvoiceNumber: isCustomNumber && invoiceNumber.trim() ? invoiceNumber.trim() : undefined,
       billType: 'CLEARANCE_BILL',
+      remarks,
       status: targetStatus,
       partyId: partyId || undefined,
       billToName: billToName.trim() || undefined,

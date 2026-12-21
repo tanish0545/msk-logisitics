@@ -310,6 +310,37 @@ function drawCancelledWatermark(doc) {
  * - Corporate deep navy (#0F294A) document title strip directly below header
  * Returns the new Y coordinate directly below the title strip.
  */
+function getCleanRemarksText(invoice, fallback) {
+    if (typeof invoice?.remarks === 'string')
+        return invoice.remarks;
+    if (typeof fallback === 'string')
+        return fallback;
+    return '';
+}
+function drawRemarksBlockPdf(doc, leftX, y, width, remarksText, borderDark, headerNavy, textDark, minHeight = 24) {
+    const clean = typeof remarksText === 'string' ? remarksText : '';
+    const padX = 6;
+    const innerW = width - padX * 2;
+    doc.font('Helvetica').fontSize(7.0);
+    const textH = clean
+        ? doc.heightOfString(clean, { width: innerW, lineGap: 1.1 })
+        : 9;
+    const boxH = Math.max(minHeight, Math.ceil(15 + textH + 5));
+    const pageBottom = 815;
+    let drawY = y;
+    if (drawY + boxH > pageBottom) {
+        doc.addPage();
+        drawY = 24;
+    }
+    doc.rect(leftX, drawY, width, boxH).stroke(borderDark);
+    doc.font('Helvetica-Bold').fontSize(7.0).fillColor(headerNavy)
+        .text('REMARKS:', leftX + padX, drawY + 4, { width: innerW });
+    if (clean) {
+        doc.font('Helvetica').fontSize(7.0).fillColor(textDark)
+            .text(clean, leftX + padX, drawY + 13, { width: innerW, lineGap: 1.1 });
+    }
+    return drawY + boxH;
+}
 function drawStandard3ColumnBillHeader(doc, options) {
     const leftX = options.leftX ?? 22;
     const contentWidth = options.contentWidth ?? 551;
@@ -403,6 +434,14 @@ function drawStandard3ColumnBillHeader(doc, options) {
     doc.rect(leftX, bannerY, contentWidth, bannerHeight).fillAndStroke(corporateNavy, borderNavy);
     doc.font('Helvetica-Bold').fontSize(9.5).fillColor('#ffffff')
         .text(documentTitle, leftX, bannerY + 5, { width: contentWidth, align: 'center' });
+    const normalizedCopyType = String(options.copyType || '').trim();
+    if (normalizedCopyType) {
+        doc.font('Helvetica-Bold').fontSize(7).fillColor('#e2e8f0')
+            .text(`(${normalizedCopyType.toUpperCase()})`, leftX, bannerY + 6, {
+            width: contentWidth - 8,
+            align: 'right',
+        });
+    }
     return bannerY + bannerHeight;
 }
 /**
@@ -448,6 +487,7 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
         settings,
         qrBuffer,
         documentTitle: bannerTitle,
+        copyType: invoice.copyType,
         headerBoxHeight: 104,
         bannerHeight: 20,
     });
@@ -617,7 +657,7 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
     doc.rect(leftX, y, contentWidth, shipHeaderH).fillAndStroke(headerNavy, borderDark);
     const shipColW = [137, 138, 138, 138];
     let sx = leftX;
-    const shipHeaders = ['Type of container', 'Vessel voyage', 'Port of Loaded', 'Port of Discharge'];
+    const shipHeaders = ['Bill Type', 'Line', 'Port of Loading', 'Port of Discharge'];
     doc.font('Helvetica-Bold').fontSize(7.2).fillColor('#ffffff');
     for (let i = 0; i < 4; i++) {
         if (i > 0)
@@ -632,10 +672,13 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
     const containerSummary = rawContainers.length > 0
         ? `${rawContainers.length} x ${rawContainers[0]?.size || ''} ${rawContainers[0]?.type || ''}`.trim()
         : '';
-    const vesselVoyage = invoice.vesselVoyage || invoice.job?.bookingDetails || '';
-    const portOfLoaded = invoice.portOfLoading || invoice.job?.port || '';
+    const billTypeVal = invoice.headerBillType && String(invoice.headerBillType).trim()
+        ? String(invoice.headerBillType).trim()
+        : containerSummary;
+    const lineVal = invoice.vesselVoyage || invoice.job?.bookingDetails || '';
+    const portOfLoadingVal = invoice.portOfLoading || invoice.job?.port || '';
     const portOfDischarge = invoice.portOfDischarge || invoice.job?.destination || '';
-    const shipVals = [containerSummary, vesselVoyage, portOfLoaded, portOfDischarge];
+    const shipVals = [billTypeVal, lineVal, portOfLoadingVal, portOfDischarge];
     sx = leftX;
     for (let i = 0; i < 4; i++) {
         if (i > 0)
@@ -1063,10 +1106,10 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
     const igstAmt = invoice.igstAmount !== undefined ? invoice.igstAmount : (isInterState ? Math.round(finalTaxable * (igstRate / 100) * 100) / 100 : 0);
     const finalTotalGst = isInterState ? igstAmt : (cgstAmt + sgstAmt);
     const finalGrandTotal = invoice.grandTotal || (finalTaxable + finalTotalGst);
-    // Left side: Total invoice amount in words (transparent so watermark stays clear)
+    // Left side: Total invoice amount in words + Remarks (transparent so watermark stays clear)
     doc.rect(leftX, y, wordsW, totalsBoxH).stroke(borderDark);
-    doc.font('Helvetica-Bold').fontSize(7.8).fillColor(headerNavy)
-        .text('Total Invoice Amount in words:', leftX + 8, y + 7, { width: wordsW - 16 });
+    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(headerNavy)
+        .text('Total Invoice Amount in words:', leftX + 8, y + 5, { width: wordsW - 16 });
     let wordsText = invoice.amountInWords || numberToWordsPdf(finalGrandTotal, invoice.currency || 'INR');
     if (!wordsText.toLowerCase().startsWith('inr') && !wordsText.toLowerCase().startsWith('rs') && !wordsText.toLowerCase().startsWith('us')) {
         wordsText = `INR ${wordsText}`;
@@ -1074,10 +1117,26 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
     if (!wordsText.toLowerCase().endsWith('only')) {
         wordsText = `${wordsText} Only`;
     }
-    doc.font('Helvetica-Bold').fontSize(8.8).fillColor(textDark)
-        .text(wordsText.toUpperCase(), leftX + 8, y + 22, { width: wordsW - 16, lineGap: 1.5 });
-    doc.font('Helvetica').fontSize(6.5).fillColor(textMuted)
-        .text('Note: System calculated according to GST Place of Supply rules.', leftX + 8, y + totalsBoxH - 14, { width: wordsW - 16 });
+    doc.font('Helvetica-Bold').fontSize(8.0).fillColor(textDark)
+        .text(wordsText.toUpperCase(), leftX + 8, y + 15, { width: wordsW - 16, lineGap: 1.1 });
+    const htRemarks = getCleanRemarksText(invoice);
+    doc.font('Helvetica').fontSize(7.0);
+    const htRemarksH = htRemarks ? doc.heightOfString(htRemarks, { width: wordsW - 16, lineGap: 1.1 }) : 0;
+    const htRemarksInline = htRemarksH <= 32;
+    const remDividerY = y + 40;
+    doc.moveTo(leftX, remDividerY).lineTo(leftX + wordsW, remDividerY).stroke(borderLight);
+    doc.font('Helvetica-Bold').fontSize(7.2).fillColor(headerNavy)
+        .text('REMARKS:', leftX + 8, remDividerY + 4, { width: wordsW - 16 });
+    if (htRemarks && htRemarksInline) {
+        doc.font('Helvetica').fontSize(7.0).fillColor(textDark)
+            .text(htRemarks, leftX + 8, remDividerY + 14, { width: wordsW - 16, lineGap: 1.1 });
+    }
+    else if (!htRemarksInline) {
+        doc.font('Helvetica').fontSize(6.8).fillColor(textMuted)
+            .text('(Continued below)', leftX + 8, remDividerY + 14, { width: wordsW - 16 });
+    }
+    doc.font('Helvetica').fontSize(6.3).fillColor(textMuted)
+        .text('Note: System calculated according to GST Place of Supply rules.', leftX + 8, y + totalsBoxH - 12, { width: wordsW - 16 });
     const hasDiscount = runningDiscount > 0;
     const numSummaryRows = hasDiscount ? 6 : 5;
     const grandH = hasDiscount ? 18 : 22;
@@ -1123,6 +1182,13 @@ function renderExportTaxInvoiceLayout(doc, invoice, settings, verifyUrl, qrBuffe
     doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff').text('Total Invoice Value', totalsX + 8, ty + 5.5);
     doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#ffffff').text(`${currPrefix}${formatCurrency(finalGrandTotal, invoice.currency)}`, totalsX + 110, ty + 4, { width: totalsW - 118, align: 'right' });
     y += totalsBoxH;
+    if (htRemarks && !htRemarksInline) {
+        y = drawRemarksBlockPdf(doc, leftX, y, contentWidth, htRemarks, borderDark, headerNavy, textDark, 24);
+        if (y + footerBoxH > 818) {
+            doc.addPage();
+            y = 24;
+        }
+    }
     // ==========================================
     // 8. FOOTER — TERMS & CONDITIONS (LEFT) + BANK DETAILS (RIGHT)
     // ==========================================
@@ -1414,10 +1480,26 @@ function renderCommonTaxInvoiceLayout(doc, invoice, settings, qrBuffer) {
     const formattedWords = String(rawWords).toUpperCase().endsWith('ONLY')
         ? String(rawWords).toUpperCase()
         : `${String(rawWords).toUpperCase()} ONLY`;
-    doc.font('Helvetica-Bold').fontSize(7.5).fillColor(headerNavy)
-        .text('TOTAL AMOUNT IN WORDS:', wordPad, y + 8, { width: totalsLeftW - 16 });
-    doc.font('Helvetica-Bold').fontSize(7.8).fillColor(textDark)
-        .text(formattedWords, wordPad, y + 22, { width: totalsLeftW - 16, lineGap: 1.5 });
+    doc.font('Helvetica-Bold').fontSize(7.2).fillColor(headerNavy)
+        .text('TOTAL AMOUNT IN WORDS:', wordPad, y + 5, { width: totalsLeftW - 16 });
+    doc.font('Helvetica-Bold').fontSize(7.4).fillColor(textDark)
+        .text(formattedWords, wordPad, y + 15, { width: totalsLeftW - 16, lineGap: 1.1 });
+    const taxRemarks = getCleanRemarksText(invoice);
+    doc.font('Helvetica').fontSize(6.8);
+    const taxRemarksH = taxRemarks ? doc.heightOfString(taxRemarks, { width: totalsLeftW - 16, lineGap: 1.0 }) : 0;
+    const taxRemarksInline = taxRemarksH <= 22;
+    const taxRemY = y + 34;
+    doc.moveTo(leftX, taxRemY).lineTo(totalsMidX, taxRemY).stroke(borderLight);
+    doc.font('Helvetica-Bold').fontSize(7.0).fillColor(headerNavy)
+        .text('REMARKS:', wordPad, taxRemY + 3, { width: totalsLeftW - 16 });
+    if (taxRemarks && taxRemarksInline) {
+        doc.font('Helvetica').fontSize(6.8).fillColor(textDark)
+            .text(taxRemarks, wordPad, taxRemY + 12, { width: totalsLeftW - 16, lineGap: 1.0 });
+    }
+    else if (!taxRemarksInline) {
+        doc.font('Helvetica').fontSize(6.5).fillColor(textMuted)
+            .text('(Continued below)', wordPad, taxRemY + 12, { width: totalsLeftW - 16 });
+    }
     let totY = y;
     const totRowH = 17;
     const drawTotRow = (lbl, val, isGrand = false) => {
@@ -1450,6 +1532,13 @@ function renderCommonTaxInvoiceLayout(doc, invoice, settings, qrBuffer) {
     }
     drawTotRow('GRAND TOTAL', grandTotalVal, true);
     y += totalsBoxH;
+    if (taxRemarks && !taxRemarksInline) {
+        y = drawRemarksBlockPdf(doc, leftX, y, contentWidth, taxRemarks, borderDark, headerNavy, textDark, 24);
+        if (y + termsBoxH > 818) {
+            doc.addPage();
+            y = 24;
+        }
+    }
     // 6. TERMS & CONDITIONS AND BANK DETAILS
     drawTranslucentRect(doc, totalsMidX, y, totalsRightW, termsBoxH, tintBlueGrey, 0.5);
     doc.rect(leftX, y, contentWidth, termsBoxH).stroke(borderDark);
@@ -1892,9 +1981,18 @@ export class PDFService {
             if (!wordsText.endsWith('ONLY')) {
                 wordsText = `${wordsText} ONLY`;
             }
-            doc.font('Helvetica-Bold').fontSize(7.5).fillColor(textDark)
-                .text(wordsText, leftPadX, wordsTopY + 10, { width: leftInnerW, lineGap: 1.5 });
-            const noteTopY = y + 83;
+            doc.font('Helvetica-Bold').fontSize(7.2).fillColor(textDark)
+                .text(wordsText, leftPadX, wordsTopY + 9, { width: leftInnerW, lineGap: 1.1 });
+            const cnRemY = y + 73;
+            doc.moveTo(leftX, cnRemY).lineTo(bottomSplitX, cnRemY).stroke(borderLight);
+            doc.font('Helvetica-Bold').fontSize(6.8).fillColor(fillHeader)
+                .text('REMARKS:', leftPadX, cnRemY + 3);
+            const cnRemarks = getCleanRemarksText(invoice);
+            if (cnRemarks) {
+                doc.font('Helvetica').fontSize(6.4).fillColor(textDark)
+                    .text(cnRemarks, leftPadX, cnRemY + 12, { width: leftInnerW, height: 18, ellipsis: true });
+            }
+            const noteTopY = y + 105;
             doc.moveTo(leftX, noteTopY - 4).lineTo(bottomSplitX, noteTopY - 4).stroke(borderLight);
             doc.font('Helvetica-Bold').fontSize(6.8).fillColor(fillHeader)
                 .text('NOTES & STATUTORY COMPLIANCE:', leftPadX, noteTopY);
@@ -2322,7 +2420,8 @@ export class PDFService {
             }
             doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark)
                 .text(`Amount in words: ${wordsText.toUpperCase()}`, leftX + 6, y + 4, { width: contentWidth - 12 });
-            y += wordsH + 4;
+            y += wordsH + 3;
+            y = drawRemarksBlockPdf(doc, leftX, y, contentWidth, getCleanRemarksText(invoice), borderDark, headerNavy, textDark, 22) + 4;
             // 9. TERMS & CONDITIONS AND BANK REMITTANCE
             const bankW = contentWidth - termsW;
             const bankX = leftX + termsW;
@@ -2705,12 +2804,13 @@ export class PDFService {
             doc.font('Helvetica-Bold').fontSize(8.8).fillColor('#ffffff').text(`${fwdCurr} ${formatCurrency(grandTotal, fwdCurr)}`, totalsX + 90, y + 4.5, { width: totalsW - 98, align: 'right' });
             y += gtH + 4;
             // 8. AMOUNT IN WORDS
-            const wordsH = 16;
+            const wordsH = 14;
             const amountInWordsStr = (invoice.amountInWords || numberToWordsPdf(grandTotal, fwdCurr)).toUpperCase();
             drawTranslucentRect(doc, leftX, y, contentWidth, wordsH, tintBlueGrey, 0.5, borderDark);
-            doc.font('Helvetica-Bold').fontSize(6.8).fillColor(headerNavy).text('Amount in Words:', leftX + 6, y + 4.5, { width: 75 });
-            doc.font('Helvetica-Bold').fontSize(6.8).fillColor(textDark).text(amountInWordsStr, leftX + 82, y + 4.5, { width: contentWidth - 90 });
-            y += wordsH + 4;
+            doc.font('Helvetica-Bold').fontSize(6.6).fillColor(headerNavy).text('Amount in Words:', leftX + 6, y + 4, { width: 75 });
+            doc.font('Helvetica-Bold').fontSize(6.6).fillColor(textDark).text(amountInWordsStr, leftX + 82, y + 4, { width: contentWidth - 90 });
+            y += wordsH + 3;
+            y = drawRemarksBlockPdf(doc, leftX, y, contentWidth, getCleanRemarksText(invoice), borderDark, headerNavy, textDark, 22) + 4;
             // 9. BANK DETAILS
             const bankH = 16;
             doc.rect(leftX, y, contentWidth, bankH).stroke(borderDark);
@@ -3289,10 +3389,16 @@ export class PDFService {
             doc.font('Helvetica-Bold').fontSize(6.2).fillColor(headerNavy).text('Net Payable In Words (INR):', leftX + 5, y + 4, { width: 105 });
             doc.font('Helvetica-Bold').fontSize(6.2).fillColor(textDark).text(netWords, leftX + 110, y + 4, { width: contentWidth - 116, height: 9, ellipsis: true });
             y += wordsRowH;
-            doc.rect(leftX, y, contentWidth, remRowH).stroke(borderDark);
-            doc.font('Helvetica-Bold').fontSize(6.2).fillColor(headerNavy).text('Remarks :', leftX + 5, y + 4, { width: 42 });
-            doc.font('Helvetica').fontSize(6.2).fillColor(textDark).text(meta.remarks || '', leftX + 48, y + 4, { width: contentWidth - 54, height: 9, ellipsis: true });
-            y += remRowH;
+            const clrRemarks = getCleanRemarksText(invoice, meta.remarks);
+            doc.font('Helvetica').fontSize(6.2);
+            const clrRemTextH = clrRemarks ? doc.heightOfString(clrRemarks, { width: contentWidth - 54, lineGap: 1.0 }) : 9;
+            const actualClrRemH = Math.max(remRowH, Math.ceil(clrRemTextH + 8));
+            doc.rect(leftX, y, contentWidth, actualClrRemH).stroke(borderDark);
+            doc.font('Helvetica-Bold').fontSize(6.2).fillColor(headerNavy).text('REMARKS:', leftX + 5, y + 4, { width: 42 });
+            if (clrRemarks) {
+                doc.font('Helvetica').fontSize(6.2).fillColor(textDark).text(clrRemarks, leftX + 48, y + 4, { width: contentWidth - 54, lineGap: 1.0 });
+            }
+            y += actualClrRemH;
             // 9. Footer (Terms & Conditions + E. & O.E. + Authorised Signatory)
             doc.rect(leftX, y, contentWidth, termsFooterH).stroke(borderDark);
             doc.font('Helvetica-Bold').fontSize(6.2).fillColor(headerNavy).text('TERMS & CONDITIONS', leftX + 5, y + 4);

@@ -135,6 +135,7 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
 
   // Footer
   const [terms, setTerms] = useState(DEFAULT_TERMS);
+  const [remarks, setRemarks] = useState('');
   const [notes, setNotes] = useState('');
 
   // Submission / Preview
@@ -253,6 +254,7 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
           if (initialInvoice.terms !== undefined) {
             setTerms(resolveStandardInvoiceTermsLines(initialInvoice.terms).join('\n'));
           }
+          setRemarks(initialInvoice.remarks !== undefined && initialInvoice.remarks !== null ? String(initialInvoice.remarks) : '');
           const cleanedNotes = String(initialInvoice.notes || '')
             .replace(/\n?\[TEMPLATE:[^\]]*\]/g, '')
             .replace(/\n?\[SHIPPING_BILLS:[^\]]*\]/g, '')
@@ -624,6 +626,7 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
       grandTotal,
       amountInWords,
       terms,
+      remarks,
       waraiInsertAfter:
         waraiInsertAfter !== '' && Number.isFinite(Number(waraiInsertAfter))
           ? Math.max(0, Math.floor(Number(waraiInsertAfter)))
@@ -1315,6 +1318,20 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
                 <p className="font-bold text-[#0F294A] uppercase leading-snug mt-0.5">
                   INR {amountInWords} Only
                 </p>
+              </div>
+
+              <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                  Remarks (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  data-testid="invoice-remarks-input"
+                  placeholder="Optional remarks (line breaks preserved)"
+                  className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs text-slate-900 resize-y"
+                />
               </div>
             </div>
           </div>

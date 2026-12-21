@@ -14,6 +14,7 @@ import {
 interface StandardInvoiceHeaderProps {
   settings?: any;
   documentTitle: string;
+  copyType?: string | null;
   qrDataUrl?: string;
 }
 
@@ -40,6 +41,7 @@ function resolveLogoSrc(rawUrl?: string | null, fallback = '/images/msk-logistic
 export const StandardInvoiceHeader: React.FC<StandardInvoiceHeaderProps> = ({
   settings,
   documentTitle,
+  copyType,
   qrDataUrl,
 }) => {
   const companyName = settings?.companyName || MSK_COMPANY_NAME;
@@ -127,8 +129,13 @@ export const StandardInvoiceHeader: React.FC<StandardInvoiceHeaderProps> = ({
       </div>
 
       {/* Full-Width Deep Navy Title Strip */}
-      <div className="bg-[#0F294A] text-white text-center py-1.5 px-4 font-extrabold text-[11px] tracking-widest uppercase border-b-2 border-[#0F294A]">
-        {documentTitle}
+      <div className="relative bg-[#0F294A] text-white text-center py-1.5 px-4 font-extrabold text-[11px] tracking-widest uppercase border-b-2 border-[#0F294A] flex items-center justify-center">
+        <span>{documentTitle}</span>
+        {copyType && String(copyType).trim() ? (
+          <span className="sm:absolute sm:right-3 ml-2 text-[9px] font-bold tracking-wider text-slate-200">
+            ({String(copyType).trim().toUpperCase()})
+          </span>
+        ) : null}
       </div>
     </div>
   );

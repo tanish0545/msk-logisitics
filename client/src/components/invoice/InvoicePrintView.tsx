@@ -363,10 +363,18 @@ export const InvoicePrintView: React.FC<InvoicePrintViewProps> = ({
           {/* 5. TOTALS AND AMOUNT IN WORDS (BOTTOM OF TABLE) */}
           {/* ============================================================ */}
           <div className="grid grid-cols-12 border-b-2 border-[#0F294A] bg-transparent">
-            {/* Left: Total Amount in Words */}
-            <div className="col-span-7 p-3 border-r-2 border-[#0F294A] flex flex-col justify-end bg-transparent">
-              <div className="font-bold text-[#0F294A] text-[10px] uppercase leading-tight">
+            {/* Left: Total Amount in Words + Remarks */}
+            <div className="col-span-7 p-2 border-r-2 border-[#0F294A] flex flex-col justify-between bg-transparent">
+              <div className="font-bold text-[#0F294A] text-[9.5px] uppercase leading-tight">
                 TOTAL AMOUNT IN WORDS: <span className="text-slate-950">{formattedWords}</span>
+              </div>
+              <div className="pt-1.5 mt-1.5 border-t border-slate-300 min-h-[26px]" data-testid="print-remarks-section">
+                <span className="font-black text-[#0F294A] uppercase tracking-tight text-[9px] block">
+                  REMARKS:
+                </span>
+                <p className="text-[9px] text-slate-900 leading-snug whitespace-pre-wrap break-words min-h-[14px]">
+                  {typeof (invoice as any).remarks === 'string' ? (invoice as any).remarks : ''}
+                </p>
               </div>
             </div>
 

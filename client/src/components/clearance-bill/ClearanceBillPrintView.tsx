@@ -589,9 +589,9 @@ export const ClearanceBillPrintView: React.FC<ClearanceBillPrintViewProps> = ({
             <span className="font-bold uppercase text-slate-950">{netWords}</span>
           </div>
 
-          <div className="border-b border-[#0F294A] px-2.5 py-1 text-[8.5px]">
-            <span className="font-bold text-[#0F294A] mr-2">Remarks :</span>
-            <span>{meta.remarks || ''}</span>
+          <div className="border-b border-[#0F294A] px-2.5 py-1.5 text-[8.5px] min-h-[26px]" data-testid="print-remarks-section">
+            <span className="font-bold text-[#0F294A] uppercase mr-2">REMARKS:</span>
+            <span className="whitespace-pre-wrap break-words">{(invoice as any).remarks ?? meta.remarks ?? ''}</span>
           </div>
 
           {/* Footer: Terms & E. & O.E. + MSK Signatory */}
