@@ -30,7 +30,7 @@ async function main() {
       state: 'Maharashtra',
       stateCode: '27',
       pincode: '400 614',
-      phone: '+91 81086 72929',
+      phone: '8425070994',
       email: 'info@msklogisticsolution.com',
       website: 'www.msklogisticsolution.in',
       invoicePrefix: 'MSK/HT',

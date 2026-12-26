@@ -520,6 +520,8 @@ export class PartyController {
             }
             const cleanRates = rates.map((r, idx) => ({
                 id: r.id || `pr-${Date.now()}-${idx + 1}`,
+                chargeMasterId: r.chargeMasterId || null,
+                code: r.code || undefined,
                 srNo: idx + 1,
                 description: String(r.description || '').trim(),
                 hsnSacCode: String(r.hsnSacCode || '996719').trim(),

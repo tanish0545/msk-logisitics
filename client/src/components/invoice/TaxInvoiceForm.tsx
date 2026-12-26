@@ -331,6 +331,36 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
     setBillToGstin(p.gstin || '');
     setBillToState(p.state || '');
     setBillToStateCode(p.stateCode || '27');
+
+    // Auto-fill explicit party-specific tariff overrides on NEW invoices only,
+    // without overwriting any items the user has already manually entered.
+    if (!initialInvoice?.id && p.id) {
+      api.getPartyRates(p.id)
+        .then((res) => {
+          const overrides = (res && Array.isArray(res.rates))
+            ? res.rates.filter((r: any) => r.isActive !== false && r.isPartyOverride === true)
+            : [];
+          if (overrides.length === 0) return;
+          setItems((prev) => {
+            const hasManualContent = prev.some(
+              (it) => it.description.trim().length > 0 || Number(it.rate) > 0
+            );
+            if (hasManualContent) return prev;
+            return overrides.map((r: any, idx: number) => ({
+              id: `ti-party-${idx + 1}-${Date.now()}`,
+              srNo: idx + 1,
+              chargeMasterId: r.chargeMasterId || null,
+              description: String(r.description || '').trim(),
+              hsnSacCode: String(r.hsnSacCode || '999799').trim(),
+              quantity: 1,
+              rate: Number(r.rate) || 0,
+            }));
+          });
+        })
+        .catch(() => {
+          // Silently ignore tariff lookup failures; keep manual entry functional
+        });
+    }
   };
 
   const handlePartyDropdown = (id: string) => {

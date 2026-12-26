@@ -1,6 +1,27 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.2`**
+> Current release: **`v1.1.3`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.3
+
+### New Features
+- **Party-Wise Charges & Tariffs Section (`Charges & Rates`)**: Redesigned the Charges & Rates screen with independent expandable tariff cards for every active party at the top, showing Party Name, GSTIN, charge count, Active/Inactive status toggle, search by party name/GSTIN, and Expand All / Collapse All.
+- **Multi-Row Add Party Tariff Modal**: Added support for adding one or multiple service descriptions, HSN/SAC codes, units, rates, GST percentages, and Active/Inactive statuses in a single save flow with duplicate-description prevention within the same party.
+- **Load General Defaults as Draft**: Added optional loading of General Charge Master shared defaults as editable, unsaved draft rows with explicit `Save Party Tariff` and `Discard` controls.
+
+### Invoice Improvements
+- **Official Invoice Contact Number Updated (`8425070994`)**: Updated `MSK_PHONE` constants, Prisma `CompanySettings.phone` default, seed data, and live `CompanySettings` (`default`) record to `8425070994` across all invoice formats, previews, PDFs, and print outputs without altering customer/party/exporter numbers or WhatsApp config.
+- **Non-Destructive Party Tariff Auto-Fill**: Added party-override auto-fill to `TaxInvoiceForm.tsx` on new invoices and protected manual edits in both `TaxInvoiceForm.tsx` and `HtBillForm.tsx` so switching parties never overwrites user-entered line items.
+
+### Improvements
+- **Collapsible General Charge Master — Shared Defaults**: Moved the global Charge Master table below the Party-wise section inside a clearly labelled collapsible card (`GENERAL CHARGE MASTER — SHARED DEFAULTS`) to separate shared fallback rates from party-specific negotiated tariffs.
+- **Removed `Sync 11 H&T Presets (999799)` Button**: Removed the obsolete Sync button and its unused frontend handlers/imports while preserving all existing H&T presets and Charge Master database records.
+
+### Important Changes
+- **Additive Database Migration**: Added and applied `20261226140000_update_official_company_phone` updating only `CompanySettings` default column and `id = 'default'` row to `8425070994` without altering historical invoice financial data.
+- **Party Metadata Preservation**: Preserved `chargeMasterId`, `code`, and existing non-tariff `Party.notes` content when saving party-specific rates via `PUT /api/parties/:id/rates`.
 
 ---
 

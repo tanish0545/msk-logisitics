@@ -1,7 +1,7 @@
 {
   "name": "logibill-server",
   "type": "module",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "LogiBill ERP Backend API",
   "main": "dist/server.js",
   "scripts": {

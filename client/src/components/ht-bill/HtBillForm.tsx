@@ -539,26 +539,33 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
           const currentContainersCount = Math.max(1, containers.length);
 
           if (ratesToUse.length > 0) {
-            setCharges(ratesToUse.map((r: any, idx: number) => {
-              const unit = r.unit || 'PER_CONTAINER';
-              const isPerContainer = unit === 'PER_CONTAINER' || /per_container|per container/i.test(unit) || /handling|transportation|c-lashing|docking|sticker/i.test(r.description);
-              const qty = isPerContainer ? currentContainersCount : 1;
-              const rate = Number(r.rate) || 0;
-              return {
-                id: `ch-party-${idx + 1}-${Date.now()}`,
-                chargeMasterId: r.chargeMasterId || null,
-                code: r.code || undefined,
-                srNo: idx + 1,
-                description: htSubtype === 'Proforma' ? r.description : String(r.description || '').toUpperCase(),
-                hsnSacCode: r.hsnSacCode || '',
-                unit,
-                rate,
-                quantity: qty,
-                discount: 0,
-                amount: rate * qty,
-                gstRate: r.gstRate || 18,
-              };
-            }));
+            setCharges((prev) => {
+              // Do not silently overwrite manually entered or edited charge rows
+              const hasManualEntered = prev.some(
+                (c) => !String(c.id || '').startsWith('ch-party-') && (c.description.trim().length > 0 || Number(c.rate) > 0)
+              );
+              if (hasManualEntered) return prev;
+              return ratesToUse.map((r: any, idx: number) => {
+                const unit = r.unit || 'PER_CONTAINER';
+                const isPerContainer = unit === 'PER_CONTAINER' || /per_container|per container/i.test(unit) || /handling|transportation|c-lashing|docking|sticker/i.test(r.description);
+                const qty = isPerContainer ? currentContainersCount : 1;
+                const rate = Number(r.rate) || 0;
+                return {
+                  id: `ch-party-${idx + 1}-${Date.now()}`,
+                  chargeMasterId: r.chargeMasterId || null,
+                  code: r.code || undefined,
+                  srNo: idx + 1,
+                  description: htSubtype === 'Proforma' ? r.description : String(r.description || '').toUpperCase(),
+                  hsnSacCode: r.hsnSacCode || '',
+                  unit,
+                  rate,
+                  quantity: qty,
+                  discount: 0,
+                  amount: rate * qty,
+                  gstRate: r.gstRate || 18,
+                };
+              });
+            });
           } else {
             // Keep existing user-entered charges or reset to one clean blank editable row
             setCharges((prev) => {
