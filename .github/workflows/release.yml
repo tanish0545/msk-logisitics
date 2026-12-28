@@ -1,4 +1,4 @@
-name: Build, Sign & Release Windows Desktop ERP
+name: Build, Verify & Release Windows Desktop ERP (Unsigned)
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: 'Publish signed artifacts to GitHub Releases'
+        description: 'Publish verified unsigned artifacts to GitHub Releases'
         required: true
         default: 'true'
 
@@ -17,6 +17,8 @@ permissions:
 jobs:
   windows-release:
     runs-on: windows-latest
+    env:
+      ALLOW_UNSIGNED_WINDOWS_RELEASE: 'true'
     steps:
       - name: Checkout Source
         uses: actions/checkout@v4
@@ -30,38 +32,103 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
-      - name: Verify Code-Signing Secrets Present
+      - name: Verify Explicit Unsigned Release Mode
         shell: pwsh
-        env:
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-          AZURE_KEY_VAULT_URI: ${{ secrets.AZURE_KEY_VAULT_URI }}
-          AZURE_CERT_NAME: ${{ secrets.AZURE_CERT_NAME }}
         run: node scripts/require-signing-env.cjs
 
       - name: Build Backend & Frontend
         run: npm run build
 
-      - name: Build, Sign & Verify Windows Installer
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: |
-          npx electron-builder --win --publish never
-          node scripts/verify-win-signing.cjs --strict
+      - name: Build Windows NSIS Installer (No Auto-Publish)
+        run: npx electron-builder --win --publish never
+
+      - name: Verify ASAR Parity
+        run: node scripts/verify-exe-parity.cjs
+
+      - name: Verify Unsigned Artifacts, app-update.yml, latest.yml & Authenticode Status
+        shell: pwsh
+        run: node scripts/verify-win-unsigned.cjs
 
       - name: Microsoft Defender Antivirus Scan
         shell: pwsh
         run: |
           $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
-          if (Test-Path $mp) {
-            & $mp -Scan -ScanType 3 -File "${{ github.workspace }}\dist-electron\MSK Logistics ERP Setup.exe"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path $mp)) {
+            Write-Error "Microsoft Defender MpCmdRun.exe not found on runner."
+            exit 1
+          }
+          & $mp -Scan -ScanType 3 -File "${{ github.workspace }}\dist-electron\MSK Logistics ERP Setup.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $mp -Scan -ScanType 3 -File "${{ github.workspace }}\dist-electron\win-unpacked\MSK Logistics ERP.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage Exact Verified Release Assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = "${{ github.workspace }}\release-assets"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+
+          $latestSrc = "${{ github.workspace }}\dist-electron\latest.yml"
+          $setupSrc = "${{ github.workspace }}\dist-electron\MSK Logistics ERP Setup.exe"
+          $blockmapSrc = "${{ github.workspace }}\dist-electron\MSK Logistics ERP Setup.exe.blockmap"
+
+          if (-not (Test-Path $latestSrc)) { throw "Missing latest.yml" }
+          if (-not (Test-Path $setupSrc)) { throw "Missing Setup EXE" }
+          if (-not (Test-Path $blockmapSrc)) { throw "Missing blockmap" }
+
+          $latestText = Get-Content -LiteralPath $latestSrc -Raw
+          if ($latestText -match '(?m)^\s*path\s*:\s*[''"]?([^''"\r\n]+)[''"]?\s*$') {
+            $assetExeName = $Matches[1].Trim()
+          } else {
+            throw "Could not determine installer asset name from latest.yml"
           }
 
-      - name: Publish Signed Release to GitHub Releases
+          Copy-Item -LiteralPath $latestSrc -Destination (Join-Path $stage 'latest.yml')
+          Copy-Item -LiteralPath $setupSrc -Destination (Join-Path $stage $assetExeName)
+          Copy-Item -LiteralPath $blockmapSrc -Destination (Join-Path $stage "$assetExeName.blockmap")
+
+          Get-ChildItem -LiteralPath $stage | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Publish Verified Unsigned Release to GitHub Releases
         if: ${{ github.event_name == 'push' || inputs.publish_release == 'true' }}
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --publish always
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = Get-Content -LiteralPath 'package.json' -Raw | ConvertFrom-Json
+          $version = $pkg.version
+          $tag = if ("${{ github.ref_type }}" -eq 'tag') { "${{ github.ref_name }}" } else { "v$version" }
+          if ($tag -ne "v$version") {
+            throw "Git tag ($tag) does not match package.json version (v$version)."
+          }
+
+          # Refuse to overwrite an existing historical release tag
+          $existing = gh release view $tag --repo "${{ github.repository }}" 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            throw "Release $tag already exists. Refusing to overwrite an existing release."
+          }
+
+          $notesFile = "${{ github.workspace }}\release-notes-body.md"
+          @'
+          > **Unsigned Installer Notice**: This Windows installer is **not Authenticode code-signed** (no code-signing certificate is configured). Windows may display **Unknown Publisher** and **Microsoft Defender SmartScreen ("Windows protected your PC")** warnings during download or installation. SHA-512 integrity metadata is published in `latest.yml` and verified by `electron-updater`.
+
+          > **Important Upgrade Note (from v1.1.2 or earlier)**: Older installed versions may still enforce publisher signature checks during in-app updates. For this first transition to **v__VERSION__**, download the Setup EXE below manually and **install directly over your existing installation without uninstalling first**. Your `%APPDATA%` data, settings, and Neon PostgreSQL records are preserved. Future unsigned updates from v__VERSION__ onward carry `verifyUpdateCodeSignature: false` in `resources/app-update.yml`.
+
+          ### Included Changes (v__VERSION__)
+          - **Party-Wise Charges & Tariffs Redesign**: Independent expandable tariff cards per active party at the top of *Charges & Rates*, multi-row *Add Party-Specific Tariffs* modal with duplicate-description prevention, Active/Inactive status toggle, and *Load General Defaults* as unsaved draft rows.
+          - **Collapsible General Charge Master — Shared Defaults**: Moved shared fallback charges below the party-wise section inside a clearly labelled collapsible card.
+          - **Removed `Sync 11 H&T Presets (999799)` Button**: Removed obsolete Sync UI/handlers while preserving all Charge Master and H&T preset records.
+          - **Official Invoice Contact Number Updated (`8425070994`)**: Updated `MSK_PHONE`, Prisma default, seed, and live `CompanySettings` default record without altering customer/party/exporter numbers or WhatsApp configuration.
+          - **Non-Destructive Party Tariff Auto-Fill**: Added party-override auto-fill to Tax Invoice creation and protected manual edits in both Tax Invoice and H&T Bill forms.
+          - **Certificate-Free Release Pipeline**: Explicit `ALLOW_UNSIGNED_WINDOWS_RELEASE=true` workflow with `verify-win-unsigned.cjs`, ASAR parity verification, `verifyUpdateCodeSignature: false` in `resources/app-update.yml`, and Microsoft Defender scanning.
+          '@.Replace('__VERSION__', $version) | Set-Content -LiteralPath $notesFile -Encoding utf8
+
+          $assets = Get-ChildItem -LiteralPath "${{ github.workspace }}\release-assets" | ForEach-Object { $_.FullName }
+          gh release create $tag @assets `
+            --repo "${{ github.repository }}" `
+            --title "MSK Logistics ERP $tag" `
+            --notes-file $notesFile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,6 +1,20 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.3`**
+> Current release: **`v1.1.4`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.4
+
+> **Unsigned Windows Release Notice**: This Windows installer is **unsigned** (no Authenticode certificate). Windows may show **Unknown Publisher** and **Microsoft Defender SmartScreen** warnings. Upgrading from `v1.1.2` or earlier should be done by downloading the `v1.1.4` Setup EXE manually and installing over the existing installation **without uninstalling first** (`%APPDATA%` and database records are preserved).
+
+### New Features
+- **Certificate-Free Unsigned Windows Release Pipeline**: Added explicit `ALLOW_UNSIGNED_WINDOWS_RELEASE=true` release mode (while keeping `require-signing-env.cjs` and `verify-win-signing.cjs` strict by default), dedicated `scripts/verify-win-unsigned.cjs`, and `scripts/after-pack-app-update.cjs` ensuring `resources/app-update.yml` explicitly contains `verifyUpdateCodeSignature: false`.
+- **Includes All `v1.1.3` Business Features**: Ships the redesigned *Party-Wise Charges & Tariffs* screen, multi-row *Add Party-Specific Tariffs* modal with duplicate prevention, collapsible *General Charge Master — Shared Defaults*, removal of `Sync 11 H&T Presets (999799)`, official invoice contact number `8425070994`, and non-destructive party tariff auto-fill in Tax Invoice and H&T Bill forms.
+
+### Improvements
+- **Electron Builder Unsigned Configuration**: Set `win.verifyUpdateCodeSignature: false`, removed certificate-only `signtoolOptions`, and synchronized `package.json`, `client/package.json`, `server/package.json`, and `package-lock.json` versions to `1.1.4`.
+- **Verified Exact Release Asset Publishing**: Updated `.github/workflows/release.yml` to verify ASAR parity, `resources/app-update.yml`, `latest.yml` SHA-512/size, `.blockmap`, Authenticode status (`NotSigned` allowed only when `ALLOW_UNSIGNED_WINDOWS_RELEASE=true`), Microsoft Defender scan, and publish exact staged assets without rebuilding.
 
 ---
 

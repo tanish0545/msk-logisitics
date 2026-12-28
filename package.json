@@ -1,6 +1,6 @@
 {
   "name": "logistics-erp",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "type": "module",
   "description": "MSK Logistic Solution ERP - Logistics Management, Billing & Invoicing System",
   "author": {
@@ -33,6 +33,7 @@
     "electron:dist": "npm run build && electron-builder --win && node scripts/verify-exe-parity.cjs",
     "parity:verify": "node scripts/verify-exe-parity.cjs",
     "sign:verify": "node scripts/verify-win-signing.cjs",
+    "sign:verify:unsigned": "node scripts/verify-win-unsigned.cjs",
     "release:prod": "node scripts/require-signing-env.cjs && npm run build && electron-builder --win --publish never && node scripts/verify-exe-parity.cjs && node scripts/verify-win-signing.cjs --strict"
   },
   "build": {
@@ -41,6 +42,7 @@
     "copyright": "Copyright © 2026 MSK LOGISTIC SOLUTION",
     "compression": "normal",
     "artifactName": "MSK Logistics ERP Setup.${ext}",
+    "afterPack": "scripts/after-pack-app-update.cjs",
     "directories": {
       "output": "dist-electron"
     },
@@ -88,14 +90,7 @@
         }
       ],
       "icon": "client/public/images/msk-favicon.png",
-      "verifyUpdateCodeSignature": true,
-      "signtoolOptions": {
-        "signingHashAlgorithms": [
-          "sha256"
-        ],
-        "rfc3161TimeStampServer": "http://timestamp.digicert.com",
-        "timeStampServer": "http://timestamp.digicert.com"
-      }
+      "verifyUpdateCodeSignature": false
     },
     "nsis": {
       "oneClick": false,

@@ -1,5 +1,28 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.4
+
+> **Unsigned Windows Release Notice**: This Windows installer is **unsigned** (no Authenticode certificate). Windows may display **Unknown Publisher** and **Microsoft Defender SmartScreen ("Windows protected your PC")** warnings during download or installation. SHA-512 checksum verification remains enabled via `latest.yml`.
+
+> **Upgrade Note (v1.1.2 → v1.1.4)**: Older installed versions may still enforce publisher signature verification during in-app updates. Download the `v1.1.4` Setup EXE manually and install directly over your existing installation **without uninstalling first**. All `%APPDATA%` data, Company Settings, and PostgreSQL records are preserved.
+
+### New Features
+- **Party-Wise Charges & Tariffs Redesign**: Independent expandable tariff cards per active party at the top of *Charges & Rates*, multi-row *Add Party-Specific Tariffs* modal with duplicate-description prevention, Active/Inactive status toggle, and *Load General Defaults* as unsaved draft rows.
+- **Certificate-Free Unsigned Release Pipeline**: Explicit `ALLOW_UNSIGNED_WINDOWS_RELEASE=true` workflow with `scripts/verify-win-unsigned.cjs`, `scripts/after-pack-app-update.cjs` (`verifyUpdateCodeSignature: false` in `resources/app-update.yml`), ASAR parity checks, and Microsoft Defender scan.
+
+### Invoice Improvements
+- **Official Invoice Contact Number Updated (`8425070994`)**: Updated `MSK_PHONE`, Prisma default, seed, and live `CompanySettings` default record across all invoice formats, previews, PDFs, and print outputs.
+- **Non-Destructive Party Tariff Auto-Fill**: Added party-override auto-fill on new Tax Invoices and protected manual edits in both Tax Invoice and H&T Bill forms.
+
+### Improvements
+- **Collapsible General Charge Master — Shared Defaults**: Moved shared fallback charges below the Party-wise section.
+- **Removed `Sync 11 H&T Presets (999799)` Button**: Removed obsolete Sync button/handlers while keeping all Charge Master and H&T preset database records intact.
+
+### Important Changes
+- **Unsigned Installer Transition**: `win.verifyUpdateCodeSignature: false` and explicit `verifyUpdateCodeSignature: false` inside `resources/app-update.yml` enable future unsigned updates via `electron-updater` `6.8.11` while keeping `require-signing-env.cjs` and `verify-win-signing.cjs` strict by default.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.3
 
 ### New Features
