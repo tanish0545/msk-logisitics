@@ -50,6 +50,8 @@ function pass(key, detail) {
 
 function inspectAuthenticode(filePath) {
   const psScript = `
+    $ErrorActionPreference = 'Stop';
+    Import-Module Microsoft.PowerShell.Security -ErrorAction Stop;
     $p = '${filePath.replace(/'/g, "''")}';
     $sig = Get-AuthenticodeSignature -FilePath $p;
     $vi = (Get-Item -LiteralPath $p).VersionInfo;
@@ -63,7 +65,13 @@ function inspectAuthenticode(filePath) {
       legalCopyright = [string]$vi.LegalCopyright;
     } | ConvertTo-Json -Compress
   `;
-  const raw = execFileSync('powershell.exe', ['-NoProfile', '-Command', psScript], { encoding: 'utf8' });
+  // Strip inherited PSModulePath so Windows PowerShell 5.1 does not try loading PowerShell 7 (pwsh) modules on GitHub runners.
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.PSModulePath;
+  const raw = execFileSync('powershell.exe', ['-NoProfile', '-Command', psScript], {
+    encoding: 'utf8',
+    env: cleanEnv,
+  });
   return JSON.parse(raw.trim());
 }
 

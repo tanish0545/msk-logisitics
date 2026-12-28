@@ -46,7 +46,6 @@ jobs:
         run: node scripts/verify-exe-parity.cjs
 
       - name: Verify Unsigned Artifacts, app-update.yml, latest.yml & Authenticode Status
-        shell: pwsh
         run: node scripts/verify-win-unsigned.cjs
 
       - name: Microsoft Defender Antivirus Scan
