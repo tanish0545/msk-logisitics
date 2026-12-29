@@ -274,8 +274,9 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
       logToFile(`[Updater] Executing installer: ${cmd} with args: ${formattedArgs.join(' ')}`);
       return new Promise((resolve, reject) => {
         try {
-          const quotedCmd = /\s/.test(cmd) && !cmd.startsWith('"') ? `"${cmd}"` : cmd;
-          const p = spawn(quotedCmd, formattedArgs, {
+          // Do NOT manually wrap cmd in quotes: Node's child_process.spawn expects an unquoted path
+          // even with windowsVerbatimArguments:true (manual quotes throw ENOENT when path has spaces).
+          const p = spawn(cmd, formattedArgs, {
             stdio,
             env,
             detached: true,

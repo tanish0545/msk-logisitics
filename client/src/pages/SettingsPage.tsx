@@ -105,8 +105,11 @@ export const SettingsPage: React.FC = () => {
       if (payload.info !== undefined) setUpdateInfo(payload.info || null);
       if (payload.progress !== undefined) setDownloadProgress(payload.progress || null);
       setUpdateError(payload.error || null);
-      if (payload.info?.releaseNotes) {
-        setUpdateNote(typeof payload.info.releaseNotes === 'string' ? payload.info.releaseNotes : '');
+      if (payload.status === 'not-available') {
+        const ver = payload.currentVersion || currentVersion;
+        setUpdateNote(`MSK Logistics ERP${ver ? ` v${ver}` : ''} is the latest version available.`);
+      } else if (payload.status === 'available' || payload.status === 'downloaded' || payload.status === 'updated') {
+        setUpdateNote(null);
       }
     });
 

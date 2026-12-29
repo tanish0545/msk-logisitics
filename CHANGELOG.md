@@ -1,6 +1,14 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.6`**
+> Current release: **`v1.1.7`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.7
+
+### Bug Fixes
+- **Fixed Windows Installer Launch Path with Spaces**: Removed manual quotes around the installer executable path when launching updates so Windows user profile folders containing spaces update cleanly without `ENOENT` errors.
+- **Clean Plain-Text Status Message in Settings**: Fixed the green "Your software is up to date." banner in Company Settings so release notes stay formatted inside **What's New** instead of showing raw HTML tags in the status summary.
 
 ---
 
