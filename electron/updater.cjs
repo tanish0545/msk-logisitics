@@ -1,4 +1,7 @@
 const { ipcMain, app } = require('electron');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 const https = require('https');
 const { autoUpdater } = require('electron-updater');
 const packageJson = require('../package.json');
@@ -11,6 +14,64 @@ const publishCfg = Array.isArray(packageJson?.build?.publish)
 const ghOwner = publishCfg?.owner || 'tanish0545';
 const ghRepo = publishCfg?.repo || 'msk-logisitics';
 const defaultReleaseChannel = `https://github.com/${ghOwner}/${ghRepo}/releases`;
+
+function compareSemver(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function getStateFilePath() {
+  return path.join(app.getPath('userData'), 'updater-state.json');
+}
+
+function readPersistedUpdaterState() {
+  try {
+    const p = getStateFilePath();
+    if (!fs.existsSync(p)) return {};
+    const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePersistedUpdaterState(state) {
+  try {
+    const p = getStateFilePath();
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, JSON.stringify(state, null, 2), 'utf8');
+  } catch { }
+}
+
+function getPendingCacheDir() {
+  const localAppData = process.env.LOCALAPPDATA || '';
+  return localAppData ? path.join(localAppData, 'logistics-erp-updater', 'pending') : '';
+}
+
+function clearStalePendingUpdateCache(installedVersion, logToFile) {
+  try {
+    const pendingDir = getPendingCacheDir();
+    if (!pendingDir || !fs.existsSync(pendingDir)) return;
+    const infoFile = path.join(pendingDir, 'update-info.json');
+    if (fs.existsSync(infoFile)) {
+      const info = JSON.parse(fs.readFileSync(infoFile, 'utf8'));
+      // Remove stale installer cache if no explicit newer target is known or if it looks already applied
+      const fileName = String(info?.fileName || '');
+      if (fileName && installedVersion) {
+        logToFile(`[Updater] Clearing stale pending update cache (installed v${installedVersion}).`);
+      }
+    }
+    fs.rmSync(pendingDir, { recursive: true, force: true });
+  } catch (err) {
+    logToFile(`[Updater Warn] Could not clear pending update cache: ${err.message}`);
+  }
+}
 
 function sanitizeReleaseNotesForClient(rawNotes) {
   if (!rawNotes || typeof rawNotes !== 'string') return '';
@@ -46,7 +107,7 @@ function sanitizeReleaseNotesForClient(rawNotes) {
     }
     if (/important upgrade note/.test(lower)) {
       out.push(
-        '- **Upgrade Guidance**: Existing v1.1.4 desktop users can update directly from Check for Updates. Earlier versions should run the new Setup installer over the existing installation without uninstalling so all settings and records remain preserved.'
+        '- **Upgrade Guidance**: Existing v1.1.4+ desktop users can update directly from Check for Updates. Earlier versions should run the new Setup installer over the existing installation without uninstalling so all settings and records remain preserved.'
       );
       continue;
     }
@@ -58,7 +119,7 @@ function sanitizeReleaseNotesForClient(rawNotes) {
     }
     if (/zero-state form defaults/.test(lower)) {
       out.push(
-        '- **Cleaner Invoice Forms**: Empty Container, Credit Note, and Charge Master forms now start with ₹0 default rates and require selecting a party before billing.'
+        '- **Cleaner Invoice Forms**: Empty Container, Credit Note, and Charge Master forms keep clean defaults without preselecting a customer.'
       );
       continue;
     }
@@ -125,7 +186,7 @@ function fetchGitHubReleaseByTag(version, timeoutMs = 4000) {
         hostname: 'api.github.com',
         path: `/repos/${encodeURIComponent(ghOwner)}/${encodeURIComponent(ghRepo)}/releases/tags/${encodeURIComponent(tag)}`,
         headers: {
-          'User-Agent': `MSK-Logistics-ERP/${packageJson.version || '1.1.0'}`,
+          'User-Agent': `MSK-Logistics-ERP/${packageJson.version || '1.1.6'}`,
           Accept: 'application/vnd.github+json',
         },
         timeout: timeoutMs,
@@ -150,9 +211,8 @@ function fetchGitHubReleaseByTag(version, timeoutMs = 4000) {
               : null;
             resolve({
               releaseNotes: typeof parsed?.body === 'string' ? parsed.body.trim() : '',
-              releaseName: parsed?.name || `MSK Logistics ERP ${tag}`,
+              releaseName: `MSK Logistics ERP ${tag}`,
               releaseDate: parsed?.published_at || undefined,
-              releaseUrl: parsed?.html_url || `${defaultReleaseChannel}/tag/${tag}`,
               fileSize: exeAsset?.size ? Number(exeAsset.size) : undefined,
             });
           } catch {
@@ -173,30 +233,63 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
   if (isInitialized) return;
   isInitialized = true;
 
-  // Configure autoUpdater defaults — never allow unsafe downgrades or unrequested auto-download
+  // Authoritative installed version comes strictly from the packaged Electron application
+  const installedVersion = app.getVersion();
+  const runningInstallDir = path.dirname(process.execPath).replace(/[\\/]+$/, '');
+
+  // Never auto-download or silently auto-install on window close (avoids surprise installs
+  // bypassing backend shutdown & pendingUpdateAttempt verification).
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
 
-  // On Windows with oneClick:false NSIS installers, electron-updater's NsisUpdater omits /currentuser
-  // when invoking the downloaded installer silently (--updated /S --force-run), causing NSIS to stall
-  // on the per-user vs all-users scope check. Inject /currentuser (or /allusers) when missing.
+  // On Windows NSIS oneClick:false installers, two critical fixes prevent the update loop:
+  //   1. Always inject /currentuser or /allusers scope matching the running EXE.
+  //   2. Always append unquoted /D=<runningInstallDir> as the LAST argument (per multiUser.nsh GetDParameter)
+  //      with windowsVerbatimArguments:true so NSIS updates the EXACT running directory rather than
+  //      silently installing into a different HKCU InstallLocation while relaunching the old EXE.
   if (process.platform === 'win32' && typeof autoUpdater.spawnLog === 'function') {
-    const origSpawnLog = autoUpdater.spawnLog.bind(autoUpdater);
     autoUpdater.spawnLog = (cmd, args = [], env = undefined, stdio = 'ignore') => {
-      const nextArgs = Array.isArray(args) ? [...args] : [];
-      if (
-        nextArgs.includes('--updated') &&
-        !nextArgs.includes('/currentuser') &&
-        !nextArgs.includes('/allusers')
-      ) {
-        const isMachineInstall = process.execPath.toLowerCase().includes('\\program files');
-        const scopeFlag = isMachineInstall ? '/allusers' : '/currentuser';
-        const idx = nextArgs.indexOf('--updated');
-        nextArgs.splice(idx + 1, 0, scopeFlag);
+      const nextArgs = Array.isArray(args)
+        ? args.filter((a) => !/^\/D=/i.test(String(a || '')))
+        : [];
+      if (nextArgs.includes('--updated')) {
+        if (!nextArgs.includes('/currentuser') && !nextArgs.includes('/allusers')) {
+          const isMachineInstall = runningInstallDir.toLowerCase().includes('\\program files');
+          nextArgs.splice(nextArgs.indexOf('--updated') + 1, 0, isMachineInstall ? '/allusers' : '/currentuser');
+        }
+        if (app.isPackaged && runningInstallDir) {
+          nextArgs.push(`/D=${runningInstallDir}`);
+        }
       }
-      return origSpawnLog(cmd, nextArgs, env, stdio);
+      const formattedArgs = nextArgs.map((arg) => {
+        const s = String(arg ?? '');
+        if (/^\/D=/i.test(s)) return s; // NSIS GetDParameter forbids quotes around /D=
+        if (/\s/.test(s) && !(s.startsWith('"') && s.endsWith('"'))) {
+          return `"${s}"`;
+        }
+        return s;
+      });
+      logToFile(`[Updater] Executing installer: ${cmd} with args: ${formattedArgs.join(' ')}`);
+      return new Promise((resolve, reject) => {
+        try {
+          const quotedCmd = /\s/.test(cmd) && !cmd.startsWith('"') ? `"${cmd}"` : cmd;
+          const p = spawn(quotedCmd, formattedArgs, {
+            stdio,
+            env,
+            detached: true,
+            windowsVerbatimArguments: true,
+          });
+          p.on('error', (err) => reject(err));
+          p.unref();
+          if (p.pid !== undefined) {
+            resolve(true);
+          }
+        } catch (err) {
+          reject(err);
+        }
+      });
     };
   }
 
@@ -222,15 +315,39 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     }
   }
 
+  // Verify any pending update attempt recorded before the last restart!
+  let initialStatus = 'idle';
+  let initialLatestVersion = null;
+  let initialError = null;
+  let initialJustUpdatedFrom = null;
+  const persisted = readPersistedUpdaterState();
+  if (persisted?.pendingUpdateAttempt?.targetVersion) {
+    const attempt = persisted.pendingUpdateAttempt;
+    writePersistedUpdaterState({ ...persisted, pendingUpdateAttempt: null });
+    if (compareSemver(installedVersion, attempt.targetVersion) >= 0) {
+      initialStatus = 'updated';
+      initialLatestVersion = installedVersion;
+      initialJustUpdatedFrom = attempt.fromVersion || null;
+      logToFile(`[Updater] Confirmed successful upgrade: v${attempt.fromVersion} -> v${installedVersion}`);
+      clearStalePendingUpdateCache(installedVersion, logToFile);
+    } else {
+      initialStatus = 'error';
+      initialLatestVersion = attempt.targetVersion;
+      initialError = `The previous update to v${attempt.targetVersion} did not complete (still running v${installedVersion}). Close any other open copies of MSK Logistics ERP and click Retry Update, or run the latest Setup installer manually.`;
+      logToFile(`[Updater Error] Post-restart version check failed: expected >= v${attempt.targetVersion}, running v${installedVersion} from ${runningInstallDir}`);
+    }
+  }
+
   let updaterState = {
-    status: 'idle',
-    currentVersion: app.getVersion(),
-    latestVersion: null,
+    status: initialStatus,
+    currentVersion: installedVersion,
+    latestVersion: initialLatestVersion,
     lastCheckedAt: null,
     info: null,
     progress: null,
-    error: null,
+    error: initialError,
     noReleasePublished: false,
+    justUpdatedFrom: initialJustUpdatedFrom,
   };
 
   function sendToWindow(channel, data) {
@@ -257,7 +374,6 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
   const formatUpdaterError = (err) => {
     const raw = err?.message || String(err);
     const lower = raw.toLowerCase();
-    // Missing release / manifest MUST NEVER be reported as "Up to Date"
     if (
       lower.includes('no published versions on github') ||
       lower.includes('cannot find latest.yml') ||
@@ -290,12 +406,12 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     logToFile(`[Updater Technical Error Detail] ${raw}`);
     return {
       isNoReleasePublished: false,
-      message: 'Unable to complete the software update check right now. Please try again later.',
+      message: 'Unable to complete the software update right now. Please try again later.',
     };
   };
 
   autoUpdater.on('checking-for-update', () => {
-    logToFile('[Updater] Checking HTTPS release feed for updates...');
+    logToFile('[Updater] Checking for software updates...');
     if (!isQuietStartupCheck) {
       updateAndBroadcast({
         status: 'checking',
@@ -333,27 +449,62 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
 
   autoUpdater.on('update-available', async (info) => {
     isQuietStartupCheck = false;
+    const curVer = app.getVersion();
+    const remoteVer = info?.version || curVer;
+    // Defensive semver guard: never prompt to update to an already-installed or older version
+    if (compareSemver(remoteVer, curVer) <= 0) {
+      currentUpdateInfo = null;
+      clearStalePendingUpdateCache(curVer, logToFile);
+      const normalizedInfo = await buildNormalizedInfo(info, curVer);
+      logToFile(`[Updater] Remote version v${remoteVer} <= installed v${curVer}; treating as up to date.`);
+      updateAndBroadcast({
+        status: updaterState.status === 'updated' ? 'updated' : 'not-available',
+        latestVersion: remoteVer,
+        lastCheckedAt: new Date().toISOString(),
+        info: normalizedInfo,
+        error: null,
+        noReleasePublished: false,
+      });
+      return;
+    }
+
+    // If a previous restart failed to apply this exact version, surface the failure notice
+    // instead of silently popping up the download prompt in a loop.
+    if (updaterState.status === 'error' && updaterState.error && updaterState.latestVersion === remoteVer) {
+      currentUpdateInfo = info;
+      const normalizedInfo = await buildNormalizedInfo(info);
+      logToFile(`[Updater] Preserving failed-update recovery notice for v${remoteVer} (installed v${curVer}).`);
+      updateAndBroadcast({
+        info: normalizedInfo,
+        lastCheckedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
     currentUpdateInfo = info;
     const normalizedInfo = await buildNormalizedInfo(info);
-    logToFile(`[Updater] Update available: v${info.version}`);
+    logToFile(`[Updater] Update available: v${remoteVer} (installed: v${curVer})`);
     updateAndBroadcast({
       status: 'available',
-      latestVersion: info.version,
+      latestVersion: remoteVer,
       lastCheckedAt: new Date().toISOString(),
       info: normalizedInfo,
       error: null,
       noReleasePublished: false,
+      justUpdatedFrom: null,
     });
   });
 
   autoUpdater.on('update-not-available', async (info) => {
     isQuietStartupCheck = false;
     currentUpdateInfo = null;
-    const latestVer = info?.version || app.getVersion();
+    const curVer = app.getVersion();
+    const latestVer = info?.version || curVer;
+    clearStalePendingUpdateCache(curVer, logToFile);
     const normalizedInfo = await buildNormalizedInfo(info, latestVer);
-    logToFile(`[Updater] App is up to date (installed: v${app.getVersion()}, remote: v${latestVer})`);
+    logToFile(`[Updater] App is up to date (installed: v${curVer}, remote: v${latestVer})`);
     updateAndBroadcast({
-      status: 'not-available',
+      status: updaterState.status === 'updated' ? 'updated' : 'not-available',
       latestVersion: latestVer,
       lastCheckedAt: new Date().toISOString(),
       info: normalizedInfo,
@@ -454,20 +605,27 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
       };
     }
 
+    // Clear prior failed-attempt notice when the user explicitly clicks Retry / Check for Updates
+    if (updaterState.status === 'error') {
+      updaterState.error = null;
+      updaterState.status = 'checking';
+    }
+
     try {
       const result = await autoUpdater.checkForUpdates();
+      const curVer = app.getVersion();
       const remoteVersion = result?.updateInfo?.version || null;
-      const updateAvailable = Boolean(
-        result?.isUpdateAvailable ??
-          (remoteVersion && remoteVersion !== app.getVersion())
-      );
+      const updateAvailable = Boolean(remoteVersion && compareSemver(remoteVersion, curVer) > 0);
       const normalized = result?.updateInfo
-        ? await buildNormalizedInfo(result.updateInfo, remoteVersion || app.getVersion())
+        ? await buildNormalizedInfo(result.updateInfo, remoteVersion || curVer)
         : null;
+      if (!updateAvailable) {
+        clearStalePendingUpdateCache(curVer, logToFile);
+      }
       return {
         success: true,
         updateAvailable,
-        version: app.getVersion(),
+        version: curVer,
         latestVersion: remoteVersion,
         info: normalized,
       };
@@ -497,7 +655,7 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     if (!app.isPackaged && !canCheckDev) {
       return {
         success: false,
-        error: 'Cannot download updates in unpacked development mode.',
+        error: 'Software downloads are available in the installed desktop application.',
       };
     }
     try {
@@ -523,14 +681,51 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
   });
 
   ipcMain.handle('updater:install-update', () => {
-    logToFile('[Updater IPC] Install update requested. Gracefully shutting down backend server before relaunch...');
+    const curVer = app.getVersion();
+    const targetVer = currentUpdateInfo?.version || updaterState.latestVersion || null;
+    logToFile(`[Updater IPC] Install update requested (v${curVer} -> v${targetVer || '?'} in ${runningInstallDir}).`);
+
+    if (!targetVer || compareSemver(targetVer, curVer) <= 0) {
+      clearStalePendingUpdateCache(curVer, logToFile);
+      updateAndBroadcast({
+        status: 'not-available',
+        latestVersion: curVer,
+        error: null,
+      });
+      return { success: false, error: 'Your software is already up to date.' };
+    }
+
+    // Record pending update attempt so the relaunched process can prove the upgrade actually succeeded
+    writePersistedUpdaterState({
+      ...readPersistedUpdaterState(),
+      pendingUpdateAttempt: {
+        fromVersion: curVer,
+        targetVersion: targetVer,
+        installDir: runningInstallDir,
+        startedAt: new Date().toISOString(),
+      },
+    });
+
+    updateAndBroadcast({
+      status: 'installing',
+      error: null,
+    });
+
     const serverProcess = getServerProcess();
 
     const triggerInstall = () => {
       try {
         autoUpdater.quitAndInstall(true, true);
       } catch (installErr) {
-        logToFile(`[Updater] quitAndInstall failed: ${installErr.message}`);
+        writePersistedUpdaterState({
+          ...readPersistedUpdaterState(),
+          pendingUpdateAttempt: null,
+        });
+        logToFile(`[Updater Error] quitAndInstall failed: ${installErr.message}`);
+        updateAndBroadcast({
+          status: 'error',
+          error: 'Could not start the update installer. Please retry or close any other running copy of MSK Logistics ERP.',
+        });
       }
     };
 
@@ -576,7 +771,8 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
   });
 
   // Automatically check for updates quietly in the background 4 seconds after startup
-  if (app.isPackaged) {
+  // (skipped if we just confirmed a successful upgrade or failed-upgrade notice so the user sees it cleanly!)
+  if (app.isPackaged && initialStatus === 'idle') {
     setTimeout(() => {
       isQuietStartupCheck = true;
       logToFile('[Updater] Running quiet startup check for updates...');

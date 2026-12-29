@@ -115,6 +115,7 @@ router.delete('/containers/:id', requireRole(['ADMIN']), ContainerController.del
 router.post('/containers/calculate-dates', ContainerController.calculateDates);
 // Charges & Rates
 router.get('/charges', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING']), ChargeController.getAll);
+router.post('/charges/sync-ht-presets', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), ChargeController.syncHtPresets);
 router.post('/charges', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), ChargeController.create);
 router.put('/charges/:id', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), ChargeController.update);
 router.delete('/charges/:id', requireRole(['ADMIN']), ChargeController.delete);

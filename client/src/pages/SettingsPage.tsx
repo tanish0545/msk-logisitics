@@ -51,6 +51,7 @@ export const SettingsPage: React.FC = () => {
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgress | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [updateNote, setUpdateNote] = useState<string | null>(null);
+  const [justUpdatedFrom, setJustUpdatedFrom] = useState<string | null>(null);
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -89,6 +90,7 @@ export const SettingsPage: React.FC = () => {
       if (state.currentVersion) setCurrentVersion(state.currentVersion);
       if (state.latestVersion !== undefined) setLatestVersion(state.latestVersion || null);
       if (state.lastCheckedAt) setLastCheckedAt(state.lastCheckedAt);
+      if (state.justUpdatedFrom !== undefined) setJustUpdatedFrom(state.justUpdatedFrom || null);
       if (state.info) setUpdateInfo(state.info);
       if (state.progress) setDownloadProgress(state.progress);
       if (state.error) setUpdateError(state.error);
@@ -99,6 +101,7 @@ export const SettingsPage: React.FC = () => {
       if (payload.currentVersion) setCurrentVersion(payload.currentVersion);
       if (payload.latestVersion !== undefined) setLatestVersion(payload.latestVersion || null);
       if (payload.lastCheckedAt) setLastCheckedAt(payload.lastCheckedAt);
+      if (payload.justUpdatedFrom !== undefined) setJustUpdatedFrom(payload.justUpdatedFrom || null);
       if (payload.info !== undefined) setUpdateInfo(payload.info || null);
       if (payload.progress !== undefined) setDownloadProgress(payload.progress || null);
       setUpdateError(payload.error || null);
@@ -384,12 +387,22 @@ export const SettingsPage: React.FC = () => {
               ) : updateStatus === 'downloaded' ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                  Ready to Install
+                  Restart Required
+                </span>
+              ) : updateStatus === 'installing' ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                  <RefreshCw className="w-3 h-3 animate-spin" />
+                  Installing Update
+                </span>
+              ) : updateStatus === 'updated' ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                  Update Successful
                 </span>
               ) : updateStatus === 'error' ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                   <AlertCircle className="w-3 h-3 text-rose-600" />
-                  Unable to Check
+                  Update Failed
                 </span>
               ) : updateStatus === 'not-available' ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -411,9 +424,34 @@ export const SettingsPage: React.FC = () => {
           <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-emerald-900">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-xs">Up to Date{currentVersion ? ` (v${currentVersion})` : ''}</p>
+              <p className="font-bold text-xs">Your software is up to date.</p>
               <p className="text-[11px] text-emerald-800 mt-0.5">
-                {updateNote || `Your MSK Logistics ERP${currentVersion ? ` (v${currentVersion})` : ''} is up to date.`}
+                {updateNote || `MSK Logistics ERP${currentVersion ? ` v${currentVersion}` : ''} is the latest version available.`}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {updateStatus === 'updated' && (
+          <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-emerald-900">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-xs">Update successful — now running v{currentVersion}</p>
+              <p className="text-[11px] text-emerald-800 mt-0.5">
+                {justUpdatedFrom ? `Updated cleanly from v${justUpdatedFrom} to v${currentVersion}. ` : ''}
+                All company settings and records are safely preserved.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {updateStatus === 'installing' && (
+          <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl flex items-center gap-2.5 text-blue-900">
+            <RefreshCw className="w-4 h-4 text-blue-700 animate-spin shrink-0" />
+            <div>
+              <p className="font-bold text-xs">Installing update...</p>
+              <p className="text-[11px] text-blue-800 mt-0.5">
+                Closing safely and applying the update. The application will reopen automatically.
               </p>
             </div>
           </div>
@@ -463,9 +501,9 @@ export const SettingsPage: React.FC = () => {
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold text-xs">Update Verified &amp; Ready to Install (v{updateInfo?.version || latestVersion})</p>
+                <p className="font-bold text-xs">Download completed — Restart required (v{updateInfo?.version || latestVersion})</p>
                 <p className="text-[11px] text-emerald-800">
-                  The update package passed verification. Restart MSK Logistics ERP to apply while keeping all company settings and business records intact.
+                  Click Restart to Update to close, install, and relaunch while keeping all company settings and business records intact.
                 </p>
               </div>
             </div>
@@ -475,7 +513,7 @@ export const SettingsPage: React.FC = () => {
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5" />
-              <span>Restart &amp; Apply</span>
+              <span>Restart to Update</span>
             </button>
           </div>
         )}

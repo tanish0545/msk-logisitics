@@ -35,7 +35,8 @@ GoogleService-Info.plist
 # Production Build Outputs & Compiler State
 /dist/
 /client/dist/
-build/
+build/*
+!build/installer.nsh
 *.tsbuildinfo
 
 # Local Databases, Backups & Generated Customer Documents

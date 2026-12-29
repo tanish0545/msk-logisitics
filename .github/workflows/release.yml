@@ -112,17 +112,19 @@ jobs:
 
           $notesFile = "${{ github.workspace }}\release-notes-body.md"
           @'
-          > **Unsigned Installer Notice**: This Windows installer is **not Authenticode code-signed** (no code-signing certificate is configured). Windows may display **Unknown Publisher** and **Microsoft Defender SmartScreen ("Windows protected your PC")** warnings during download or installation. SHA-512 integrity metadata is published in `latest.yml` and verified by `electron-updater`.
-
-          > **Important Upgrade Note**: Installations on **v1.1.4** already include `verifyUpdateCodeSignature: false` in `resources/app-update.yml` and can update directly via **Check for Updates → Download & Install Update → Restart & Apply Update**. Installations on **v1.1.2 or earlier** should download the Setup EXE below manually and **install directly over the existing installation without uninstalling first**. Your `%APPDATA%` data, settings, and Neon PostgreSQL records are preserved.
+          > **Installation Notice**: This Windows installer is unsigned (no Authenticode certificate is configured). Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
 
           ### Included Changes (v__VERSION__)
-          - **Clean Client-Ready Seed (`server/prisma/seed.ts`)**: Removed all fabricated demo parties, exporters, jobs, containers, invoices, payments, WhatsApp logs, audit logs, and hardcoded demo login accounts/passwords while preserving canonical MSK/ICICI settings, official phone `8425070994`, GST `9/9/18`, 4-clause T&C, 3 Bill Type options, 11 canonical H&T presets (`defaultRate = 0`), and 3 WhatsApp templates.
-          - **Zero-State Form Defaults**: Zeroed hardcoded initial rates in Empty Container Bill, Credit Note, and General Charge Master modal, and removed automatic preselection of the first party in Empty Container Bill creation.
-          - **Secure One-Time Reset Utility (`scripts/reset-operational-data.cjs`)**: Dry-run default, strict env + confirmation phrase guards, verified external backup, FK-safe transactional deletion, and sequence reset (`InvoiceSequence`/`JobSequence → 0`, `nextInvoiceSeq → 1`, `ChargeMaster.defaultRate → 0`).
-          - **Canonical 4-Clause Terms Default**: Updated `CompanySettings.termsAndConditions` schema default to the standard 4-clause MSMED terms.
-          - **All v1.1.4 Features Preserved**: Party-Wise Charges & Tariffs, official contact number `8425070994`, H&T two-table layout, Remarks, persistent Bill Type options, Copy Type, and `20`/`40` container sizes.
-          - **Certificate-Free Release Pipeline**: Explicit `ALLOW_UNSIGNED_WINDOWS_RELEASE=true` workflow with `verify-win-unsigned.cjs`, ASAR parity verification, `verifyUpdateCodeSignature: false` in `resources/app-update.yml`, and Microsoft Defender scanning.
+          - **Fixed Software Update Loop**: Desktop updates now always install into the exact running application directory, relaunch the newly updated executable, confirm the installed version after restart, clear stale update caches, and show clear recovery guidance if an update does not complete.
+          - **Cleaner Software Updates Experience**: Clear update statuses (Checking, Up to date, New update available, Downloading with progress, Download completed, Restart required, Installing, Update successful, Update failed) with concise business-focused release notes and no internal technical details.
+          - **Charges & Rates Layout & Defaults Restored**: Keeps the **Party-Wise Charges & Tariffs** layout (`0 / 0 Configured` on clean setup) alongside **General Charge Master — Shared Defaults** expanded with all restored original global service rates, descriptions, SAC codes, units, and 18% GST settings.
+          - **Duplicate Preset Error Fixed**: Eliminated the duplicate-code error when synchronizing standard H&T presets or adding new charges after deletions.
+          - **Backend Reliability & Security Improvements**: Tuned cloud connection pooling, improved error handling across billing and operations modules, and protected integration settings from unnecessary exposure.
+          - **All Existing Billing Features Preserved**: Official contact number `8425070994`, two-table H&T invoice layout, Remarks, custom Bill Type options, Copy Type selection, 20/40 container sizes, and four-clause standard invoice terms.
+
+          ### Upgrade Guidance
+          - Existing **v1.1.4+** desktop installations can update directly using **Check for Updates → Download & Install Update → Restart to Update**.
+          - Earlier installations (**v1.1.2 or older**) should run the Setup installer directly over the existing installation without uninstalling so all settings and records remain preserved.
           '@.Replace('__VERSION__', $version) | Set-Content -LiteralPath $notesFile -Encoding utf8
 
           $assets = Get-ChildItem -LiteralPath "${{ github.workspace }}\release-assets" | ForEach-Object { $_.FullName }

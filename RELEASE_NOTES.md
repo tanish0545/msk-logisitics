@@ -1,5 +1,24 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.6
+
+> **Installation Notice**: Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
+
+### Bug Fixes
+- **Fixed Software Update Loop**: Updates now always install into the exact running application folder and relaunch the newly updated executable. Added post-restart version confirmation, stale update-cache cleanup, and clear recovery guidance if an update does not finish.
+- **Fixed Duplicate Charge Error**: Synchronizing standard H&T presets and creating new charges now avoid unique-code collisions safely without deleting valid records.
+- **Backend Stability & Security**: Improved database connection pooling, standardized error responses across billing/operations modules, and masked integration secrets in Settings responses.
+
+### Improvements
+- **Professional Software Updates Screen**: Added clear client-facing statuses (`Checking`, `Your software is up to date`, `New update available`, `Downloading` with progress, `Download completed`, `Restart required`, `Installing`, `Update successful`, `Update failed`), removed repository/developer details from Settings and What's New, and added a server-side update metadata endpoint.
+- **Restored Charges & Rates Setup**: Preserves the **Party-Wise Charges & Tariffs** layout (`0 / 0 Configured` on clean setup) with **General Charge Master — Shared Defaults** expanded and all original global service rates, descriptions, SAC codes, units, and 18% GST settings restored.
+
+### Upgrade Guidance
+- Existing **v1.1.4+** installations can update directly from **Check for Updates → Download & Install Update → Restart to Update**.
+- Earlier installations (**v1.1.2 or older**) should run the Setup installer directly over the existing installation without uninstalling so all settings and records remain preserved.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.5
 
 > **Unsigned Windows Release Notice**: This Windows installer is **unsigned** (no Authenticode certificate). Windows may display **Unknown Publisher** and **Microsoft Defender SmartScreen ("Windows protected your PC")** warnings during download or installation. SHA-512 checksum verification remains enabled via `latest.yml`.

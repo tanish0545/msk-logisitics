@@ -1,6 +1,22 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.5`**
+> Current release: **`v1.1.6`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.6
+
+### Bug Fixes
+- **Fixed Desktop Software Update Loop**: Passed the exact running application directory to the Windows installer so updates always replace and relaunch the running installation rather than updating a separate install location while relaunching an older copy. Added post-restart version confirmation, stale update-cache cleanup, and semver version guards.
+- **Fixed Duplicate Charge Code Error**: Switched H&T preset initialization to race-safe upsert (`POST /api/charges/sync-ht-presets`) and allocated new charge codes using `max + 1` instead of `count + 1`.
+- **Backend Reliability & Security**: Tuned cloud connection pooling defaults, standardized controller database error handling (`503` on transient drops, clear messages instead of raw internals), and removed API token/secret fields from Settings API responses and audit log snapshots.
+
+### Improvements
+- **Client-Friendly Software Updates**: Removed repository URLs, internal technical strings, and developer details from Settings, Update Modal, and What's New; added explicit statuses (`Checking`, `Up to date`, `New update available`, `Downloading`, `Download completed / Restart required`, `Installing`, `Update successful`, `Update failed` with recovery guidance).
+- **Charges & Rates Layout & Defaults Restored**: Keeps **Party-Wise Charges & Tariffs** (`0 / 0 Configured` on clean setup) alongside **General Charge Master — Shared Defaults** expanded by default with all original global rates, descriptions, SAC codes, units, and 18% GST settings restored.
+
+### Important Changes
+- **Installation Notice**: Windows may show **Unknown Publisher** or **Microsoft Defender SmartScreen** prompts because this installer is unsigned. Choose **More info → Run anyway** to continue.
 
 ---
 

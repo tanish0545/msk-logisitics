@@ -818,6 +818,8 @@ export type UpdaterStatus =
   | 'not-available'
   | 'downloading'
   | 'downloaded'
+  | 'installing'
+  | 'updated'
   | 'error';
 
 export interface UpdaterStatusPayload {
@@ -826,6 +828,7 @@ export interface UpdaterStatusPayload {
   latestVersion?: string | null;
   lastCheckedAt?: string | null;
   noReleasePublished?: boolean;
+  justUpdatedFrom?: string | null;
   info?: UpdateInfo | null;
   error?: string | null;
   progress?: DownloadProgress | null;
