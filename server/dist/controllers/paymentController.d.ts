@@ -1,12 +1,12 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
 export declare class PaymentController {
-    static getAll(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
-    static getById(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static getAll(req: AuthRequest, res: Response): Promise<any>;
+    static getById(req: AuthRequest, res: Response): Promise<any>;
     /**
      * Get comprehensive party-wise outstanding balances and invoice details
      */
-    static getPartyOutstanding(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static getPartyOutstanding(req: AuthRequest, res: Response): Promise<any>;
     /**
      * Record Customer Payment: Supports single-invoice payment and multi-invoice allocations with TDS
      */
@@ -14,7 +14,7 @@ export declare class PaymentController {
     /**
      * Edit safe payment metadata (date, mode, UTR/ref, notes) for POSTED payments (Admin only)
      */
-    static update(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static update(req: AuthRequest, res: Response): Promise<any>;
     /**
      * Atomically reverse/void a POSTED payment allocation, restoring invoice & party outstanding balances (Admin only)
      */
@@ -23,5 +23,5 @@ export declare class PaymentController {
      * Guarded permanent deletion ONLY for verified disposable test payments (Admin only).
      * Blocks real accounting / bank-reconciled / TDS records with HTTP 409 and guides Admin to Reverse instead.
      */
-    static delete(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static delete(req: AuthRequest, res: Response): Promise<any>;
 }

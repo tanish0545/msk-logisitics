@@ -12,19 +12,96 @@ const ghOwner = publishCfg?.owner || 'tanish0545';
 const ghRepo = publishCfg?.repo || 'msk-logisitics';
 const defaultReleaseChannel = `https://github.com/${ghOwner}/${ghRepo}/releases`;
 
+function sanitizeReleaseNotesForClient(rawNotes) {
+  if (!rawNotes || typeof rawNotes !== 'string') return '';
+  const out = [];
+  for (const rawLine of rawNotes.replace(/\r\n/g, '\n').split('\n')) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      out.push('');
+      continue;
+    }
+    if (/^#{1,6}\s+/.test(trimmed)) {
+      const heading = trimmed.replace(/^#{1,6}\s+/, '');
+      if (/unsigned|pipeline|ci\/cd|github|developer|repository/i.test(heading)) {
+        out.push('### Important Changes');
+      } else {
+        out.push(trimmed);
+      }
+      continue;
+    }
+    const lower = trimmed.toLowerCase();
+    if (
+      /certificate-free release pipeline|allow_unsigned_windows_release|verify-win-unsigned|asar parity|github actions|workflow|ci\/cd|reset-operational-data\.cjs|commit\s+[0-9a-f]{7,}|pull request|push to main|git tag/.test(
+        lower
+      )
+    ) {
+      continue;
+    }
+    if (/unsigned installer notice/.test(lower)) {
+      out.push(
+        '- **Installation Notice**: Windows may display a SmartScreen or Unknown Publisher prompt during installation. Choose More info -> Run anyway to continue installing MSK Logistics ERP.'
+      );
+      continue;
+    }
+    if (/important upgrade note/.test(lower)) {
+      out.push(
+        '- **Upgrade Guidance**: Existing v1.1.4 desktop users can update directly from Check for Updates. Earlier versions should run the new Setup installer over the existing installation without uninstalling so all settings and records remain preserved.'
+      );
+      continue;
+    }
+    if (/clean client-ready seed|server\/prisma\/seed\.ts/.test(lower)) {
+      out.push(
+        '- **Clean Client Setup**: Removed all sample/test records and demo accounts while preserving company profile, official contact details, GST rates, standard invoice terms, bill types, and service presets.'
+      );
+      continue;
+    }
+    if (/zero-state form defaults/.test(lower)) {
+      out.push(
+        '- **Cleaner Invoice Forms**: Empty Container, Credit Note, and Charge Master forms now start with ₹0 default rates and require selecting a party before billing.'
+      );
+      continue;
+    }
+    if (/canonical 4-clause terms default|companysettings\.termsandconditions/.test(lower)) {
+      out.push(
+        '- **Standard Invoice Terms**: Updated default Terms & Conditions to the approved four-clause MSMED payment and GST format.'
+      );
+      continue;
+    }
+    if (/all v1\.1\.4 features preserved/.test(lower)) {
+      out.push(
+        '- **Included Modules**: Party-Wise Charges & Tariffs, official contact number 8425070994, two-table H&T invoice layout, Remarks section, custom Bill Type options, Copy Type selection, and 20/40 container size options.'
+      );
+      continue;
+    }
+    const clean = trimmed
+      .replace(/https?:\/\/(?:api\.)?github\.com\/\S+/gi, '')
+      .replace(/\b(?:tanish0545|msk-logisitics|msk-logistics)\b/gi, '')
+      .replace(/\b(?:verifyUpdateCodeSignature|ALLOW_UNSIGNED_WINDOWS_RELEASE|electron-updater|latest\.yml|app-update\.yml|blockmap|SHA-512|sha512|ASAR|Prisma|Neon PostgreSQL|PostgreSQL|seed\.ts|reset-operational-data\.cjs|verify-win-unsigned\.cjs)\b/gi, '')
+      .replace(/\b(?:server|client|scripts|resources)\/[a-zA-Z0-9._/-]+/g, '')
+      .replace(/\b[0-9a-f]{7,40}\b/g, (m) => (/^[0-9]+$/.test(m) ? m : ''))
+      .replace(/\(\s*[,;:\s]*\)/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (clean && clean !== '-' && clean.length >= 6) out.push(clean);
+  }
+  return out.join('\n').trim();
+}
+
 function normalizeReleaseNotes(rawNotes) {
   if (!rawNotes) return '';
-  if (typeof rawNotes === 'string') return rawNotes.trim();
+  if (typeof rawNotes === 'string') return sanitizeReleaseNotesForClient(rawNotes);
   if (Array.isArray(rawNotes)) {
-    return rawNotes
-      .map((entry) => {
-        if (typeof entry === 'string') return entry;
-        if (entry && typeof entry === 'object') return entry.note || entry.body || '';
-        return '';
-      })
-      .filter(Boolean)
-      .join('\n\n')
-      .trim();
+    return sanitizeReleaseNotesForClient(
+      rawNotes
+        .map((entry) => {
+          if (typeof entry === 'string') return entry;
+          if (entry && typeof entry === 'object') return entry.note || entry.body || '';
+          return '';
+        })
+        .filter(Boolean)
+        .join('\n\n')
+    );
   }
   return '';
 }
@@ -149,7 +226,6 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     status: 'idle',
     currentVersion: app.getVersion(),
     latestVersion: null,
-    releaseChannel,
     lastCheckedAt: null,
     info: null,
     progress: null,
@@ -169,7 +245,6 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
       ...updaterState,
       ...partial,
       currentVersion: app.getVersion(),
-      releaseChannel,
     };
     sendToWindow('updater:status', updaterState);
   }
@@ -182,7 +257,7 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
   const formatUpdaterError = (err) => {
     const raw = err?.message || String(err);
     const lower = raw.toLowerCase();
-    // Missing GitHub release / latest.yml MUST NEVER be reported as "Up to Date"
+    // Missing release / manifest MUST NEVER be reported as "Up to Date"
     if (
       lower.includes('no published versions on github') ||
       lower.includes('cannot find latest.yml') ||
@@ -190,7 +265,7 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     ) {
       return {
         isNoReleasePublished: true,
-        message: `No published desktop release package (latest.yml) was found on ${releaseChannel}. Please ensure a release is published before updating.`,
+        message: 'No software update package is currently available. Please check again later.',
       };
     }
     if (
@@ -202,16 +277,21 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     ) {
       return {
         isNoReleasePublished: false,
-        message: 'Unable to reach the HTTPS update server. Verify your internet connection and retry.',
+        message: 'Unable to reach the software update service. Please check your internet connection and retry.',
       };
     }
     if (lower.includes('sha512') || lower.includes('checksum') || lower.includes('signature')) {
+      logToFile(`[Updater Technical Integrity Detail] ${raw}`);
       return {
         isNoReleasePublished: false,
-        message: `Update package integrity verification failed: ${raw}`,
+        message: 'The downloaded update package could not be verified. Please retry the download.',
       };
     }
-    return { isNoReleasePublished: false, message: raw };
+    logToFile(`[Updater Technical Error Detail] ${raw}`);
+    return {
+      isNoReleasePublished: false,
+      message: 'Unable to complete the software update check right now. Please try again later.',
+    };
   };
 
   autoUpdater.on('checking-for-update', () => {
@@ -230,20 +310,15 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     const baseNotes = normalizeReleaseNotes(info?.releaseNotes);
     let fileSize = extractReleaseFileSize(info);
     let releaseDate = info?.releaseDate;
-    let releaseName = info?.releaseName || `MSK Logistics ERP v${ver}`;
-    let releaseUrl = releaseChannel === defaultReleaseChannel
-      ? `${defaultReleaseChannel}/tag/v${ver}`
-      : releaseChannel;
+    let releaseName = `MSK Logistics ERP v${ver}`;
     let releaseNotes = baseNotes;
 
     if (releaseChannel === defaultReleaseChannel && (!releaseNotes || !fileSize)) {
       const ghMeta = await fetchGitHubReleaseByTag(ver);
       if (ghMeta) {
-        if (!releaseNotes && ghMeta.releaseNotes) releaseNotes = ghMeta.releaseNotes;
+        if (!releaseNotes && ghMeta.releaseNotes) releaseNotes = sanitizeReleaseNotesForClient(ghMeta.releaseNotes);
         if (!fileSize && ghMeta.fileSize) fileSize = ghMeta.fileSize;
         if (!releaseDate && ghMeta.releaseDate) releaseDate = ghMeta.releaseDate;
-        if (ghMeta.releaseName) releaseName = ghMeta.releaseName;
-        if (ghMeta.releaseUrl) releaseUrl = ghMeta.releaseUrl;
       }
     }
 
@@ -253,8 +328,6 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
       releaseNotes,
       releaseName,
       fileSize,
-      sha512: info?.sha512 || (Array.isArray(info?.files) ? info.files[0]?.sha512 : undefined),
-      releaseUrl,
     };
   };
 
@@ -351,7 +424,6 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     return {
       ...updaterState,
       currentVersion: app.getVersion(),
-      releaseChannel,
     };
   });
 
@@ -363,7 +435,7 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     const canCheckDev = Boolean(process.env.UPDATE_SERVER_URL?.startsWith('https://'));
     if (!app.isPackaged && !canCheckDev) {
       logToFile('[Updater] Unpackaged development mode without UPDATE_SERVER_URL override.');
-      const msg = 'Unpackaged development session cannot apply desktop updates directly. Run a packaged Windows EXE build to verify GitHub Releases updates.';
+      const msg = 'Direct software updates are available in the installed desktop application.';
       updateAndBroadcast({
         status: 'error',
         latestVersion: null,
@@ -378,7 +450,6 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
         devMode: true,
         version: app.getVersion(),
         latestVersion: null,
-        releaseChannel,
         error: msg,
       };
     }
@@ -398,7 +469,6 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
         updateAvailable,
         version: app.getVersion(),
         latestVersion: remoteVersion,
-        releaseChannel,
         info: normalized,
       };
     } catch (err) {
@@ -416,7 +486,6 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
         noReleasePublished: formatted.isNoReleasePublished,
         version: app.getVersion(),
         latestVersion: null,
-        releaseChannel,
         error: formatted.message,
       };
     }

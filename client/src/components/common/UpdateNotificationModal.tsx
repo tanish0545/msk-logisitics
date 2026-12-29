@@ -10,7 +10,6 @@ import {
   ArrowRight,
   ShieldCheck,
   RefreshCw,
-  ExternalLink,
   Package,
 } from 'lucide-react';
 import { api } from '../../services/api';
@@ -33,9 +32,8 @@ export const UpdateNotificationModal: React.FC = () => {
 
   const [isOpen, setIsOpen] = useState(false);
   const [status, setStatus] = useState<UpdaterStatus>('idle');
-  const [currentVersion, setCurrentVersion] = useState<string>('1.1.0');
+  const [currentVersion, setCurrentVersion] = useState<string>(() => window.electronAPI?.version || '');
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
-  const [releaseChannel, setReleaseChannel] = useState<string>('https://github.com/tanish0545/msk-logisitics/releases');
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [progress, setProgress] = useState<DownloadProgress | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -53,7 +51,6 @@ export const UpdateNotificationModal: React.FC = () => {
       try {
         const res = await window.electronAPI.checkForUpdates();
         if (res.version) setCurrentVersion(res.version);
-        if (res.releaseChannel) setReleaseChannel(res.releaseChannel);
         if (res.info) setUpdateInfo(res.info);
 
         if (!res.success && res.error) {
@@ -62,7 +59,7 @@ export const UpdateNotificationModal: React.FC = () => {
           setStatus('error');
         } else if (res.devMode) {
           setStatus('error');
-          setErrorMessage(res.error || 'Packaged desktop runtime required for desktop installer updates.');
+          setErrorMessage(res.error || 'Software updates are available in the installed desktop application.');
         } else if (res.updateAvailable) {
           setLatestVersion(res.latestVersion || res.info?.version || null);
           setStatus('available');
@@ -70,69 +67,48 @@ export const UpdateNotificationModal: React.FC = () => {
           setLatestVersion(res.latestVersion || res.version || currentVersion);
           setStatus('not-available');
         }
-      } catch (err: any) {
+      } catch {
         setLatestVersion(null);
-        setErrorMessage(err?.message || 'Unable to connect to update service.');
+        setErrorMessage('Unable to connect to the update service. Please try again later.');
         setStatus('error');
       }
       return;
     }
 
-    // Web / Browser runtime: check live GitHub Releases metadata over HTTPS (never simulated)
+    // Web runtime: check via server-side update metadata proxy (no repository details exposed to client)
     try {
-      const verRes = await api.getSystemVersion().catch(() => null);
-      if (verRes?.version) setCurrentVersion(verRes.version);
-      if (verRes?.releaseChannelUrl) setReleaseChannel(verRes.releaseChannelUrl);
-
-      const owner = verRes?.releaseOwner || 'tanish0545';
-      const repo = verRes?.releaseRepo || 'msk-logisitics';
-      const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
-        headers: { Accept: 'application/vnd.github+json' },
-      });
-
-      if (ghRes.status === 404) {
-        setLatestVersion(null);
-        setUpdateInfo(null);
-        setStatus('error');
-        setErrorMessage(`No published release was found at https://github.com/${owner}/${repo}/releases.`);
-        return;
-      }
-      if (!ghRes.ok) {
-        throw new Error(`GitHub Releases check returned HTTP ${ghRes.status}`);
-      }
-
-      const release = await ghRes.json();
-      const assets = Array.isArray(release?.assets) ? release.assets : [];
-      const hasManifest = assets.some((a: any) => String(a?.name || '').toLowerCase() === 'latest.yml');
-      const exeAsset = assets.find((a: any) => String(a?.name || '').toLowerCase().endsWith('.exe'));
-      const remoteVer = String(release?.tag_name || '').replace(/^v/i, '').trim();
+      const [verRes, latest] = await Promise.all([
+        api.getSystemVersion().catch(() => null),
+        api.getLatestUpdateInfo(),
+      ]);
       const installedVer = verRes?.version || currentVersion;
+      if (verRes?.version) setCurrentVersion(verRes.version);
+      const remoteVer = latest?.version || installedVer;
 
       const realInfo: UpdateInfo = {
-        version: remoteVer || installedVer,
-        releaseDate: release.published_at,
-        releaseName: release.name || `MSK Logistics ERP v${remoteVer || installedVer}`,
-        releaseNotes: typeof release.body === 'string' ? release.body : '',
-        releaseUrl: release.html_url || releaseChannel,
-        fileSize: exeAsset?.size ? Number(exeAsset.size) : undefined,
+        version: remoteVer,
+        releaseDate: latest?.releaseDate,
+        releaseName: latest?.releaseName || `MSK Logistics ERP v${remoteVer}`,
+        releaseNotes: typeof latest?.releaseNotes === 'string' ? latest.releaseNotes : '',
+        fileSize: latest?.fileSize ?? undefined,
       };
       setUpdateInfo(realInfo);
-      setLatestVersion(remoteVer || installedVer);
+      setLatestVersion(remoteVer);
 
-      if (!hasManifest || !exeAsset) {
+      if (!latest?.hasDesktopInstaller) {
         setStatus('error');
-        setErrorMessage(`GitHub Release v${remoteVer} is missing required updater artifacts (latest.yml / Setup .exe).`);
+        setErrorMessage('No desktop update package is currently available. Please check again later.');
         return;
       }
 
-      if (remoteVer && compareSemver(remoteVer, installedVer) > 0) {
+      if (installedVer && remoteVer && compareSemver(remoteVer, installedVer) > 0) {
         setStatus('available');
       } else {
         setStatus('not-available');
       }
     } catch (err: any) {
       setLatestVersion(null);
-      setErrorMessage(err?.message || 'Unable to reach GitHub Releases HTTPS endpoint.');
+      setErrorMessage(err?.message || 'Unable to reach the software update service right now.');
       setStatus('error');
     }
   };
@@ -152,7 +128,6 @@ export const UpdateNotificationModal: React.FC = () => {
       api.getSystemVersion()
         .then((ver) => {
           if (ver?.version) setCurrentVersion(ver.version);
-          if (ver?.releaseChannelUrl) setReleaseChannel(ver.releaseChannelUrl);
         })
         .catch(() => {});
 
@@ -169,7 +144,6 @@ export const UpdateNotificationModal: React.FC = () => {
       if (!state) return;
       if (state.currentVersion) setCurrentVersion(state.currentVersion);
       if (state.latestVersion !== undefined) setLatestVersion(state.latestVersion || null);
-      if (state.releaseChannel) setReleaseChannel(state.releaseChannel);
       if (state.lastCheckedAt) setLastCheckedAt(state.lastCheckedAt);
       if (state.info) setUpdateInfo(state.info);
       if (state.progress) setProgress(state.progress);
@@ -184,7 +158,6 @@ export const UpdateNotificationModal: React.FC = () => {
       setStatus(payload.status);
       if (payload.currentVersion) setCurrentVersion(payload.currentVersion);
       if (payload.latestVersion !== undefined) setLatestVersion(payload.latestVersion || null);
-      if (payload.releaseChannel) setReleaseChannel(payload.releaseChannel);
       if (payload.lastCheckedAt) setLastCheckedAt(payload.lastCheckedAt);
 
       if (payload.status === 'checking') {
@@ -357,20 +330,22 @@ export const UpdateNotificationModal: React.FC = () => {
                     ? 'Downloading Update Package'
                     : status === 'not-available'
                     ? 'MSK Logistics ERP — Software Updates'
-                    : 'MSK Logistics ERP — Desktop Updater'}
+                    : 'MSK Logistics ERP — Software Updates'}
                 </h3>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#DC2626] text-white">
-                  v{updateInfo?.version || latestVersion || currentVersion}
-                </span>
+                {(updateInfo?.version || latestVersion || currentVersion) && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#DC2626] text-white">
+                    v{updateInfo?.version || latestVersion || currentVersion}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-300 mt-0.5">
                 {status === 'available'
-                  ? 'Review what is new in this official release before downloading.'
+                  ? 'Review what is new in this release before downloading.'
                   : status === 'downloaded'
-                  ? 'Package downloaded and SHA-512 verified. Restart to apply update.'
+                  ? 'Update package verified and ready. Restart to apply the update.'
                   : status === 'downloading'
-                  ? 'Streaming installer from official GitHub Releases HTTPS channel...'
-                  : 'Official release channel: github.com/tanish0545/msk-logisitics'}
+                  ? 'Downloading the latest MSK Logistics ERP software update...'
+                  : 'Official software updates for MSK Logistics ERP'}
               </p>
             </div>
           </div>
@@ -396,10 +371,10 @@ export const UpdateNotificationModal: React.FC = () => {
                 Installed Version
               </span>
               <span className="font-mono font-bold text-[#0F294A] text-sm mt-0.5 block" data-testid="updater-installed-version">
-                v{currentVersion}
+                {currentVersion ? `v${currentVersion}` : '—'}
               </span>
               <span className="text-[10px] text-slate-500">
-                {isDesktop ? 'Windows Desktop x64' : 'Web / Local Runtime'}
+                {isDesktop ? 'Windows Desktop Edition' : 'Web Edition'}
               </span>
             </div>
 
@@ -413,7 +388,7 @@ export const UpdateNotificationModal: React.FC = () => {
               <span className="text-[10px] text-slate-500">
                 {lastCheckedAt
                   ? `Checked ${new Date(lastCheckedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
-                  : 'GitHub Releases Feed'}
+                  : 'Software Update Service'}
               </span>
             </div>
 
@@ -432,9 +407,9 @@ export const UpdateNotificationModal: React.FC = () => {
             <div className="p-4 bg-[#EEF3F8] border border-[#CBD8E6] rounded-xl flex items-center gap-3 text-[#0F294A]">
               <RefreshCw className="w-5 h-5 text-[#0F294A] animate-spin shrink-0" />
               <div>
-                <p className="font-bold text-xs">Checking GitHub Releases for updates...</p>
+                <p className="font-bold text-xs">Checking for software updates...</p>
                 <p className="text-[11px] text-slate-600 mt-0.5">
-                  Fetching authentic release manifest and changelog metadata over HTTPS.
+                  Checking for the latest features, improvements, and fixes for MSK Logistics ERP.
                 </p>
               </div>
             </div>
@@ -445,9 +420,9 @@ export const UpdateNotificationModal: React.FC = () => {
             <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-200 flex items-start gap-2.5 text-emerald-900">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold text-xs">You are up to date (v{currentVersion})</p>
+                <p className="font-bold text-xs">You are up to date{currentVersion ? ` (v${currentVersion})` : ''}</p>
                 <p className="text-[11px] text-emerald-800 mt-0.5">
-                  Installed version v{currentVersion} matches the latest published release on GitHub.
+                  You are running the latest version of MSK Logistics ERP.
                 </p>
               </div>
             </div>
@@ -487,7 +462,7 @@ export const UpdateNotificationModal: React.FC = () => {
                   Update v{updateInfo?.version || latestVersion} Ready to Install
                 </p>
                 <p className="text-emerald-800 text-[11px] mt-0.5">
-                  The installer passed SHA-512 verification. Click <strong>Restart &amp; Apply Update</strong> to install and relaunch while keeping all Neon database records and Company Settings intact.
+                  The update package passed verification. Click <strong>Restart &amp; Apply Update</strong> to install and relaunch while keeping all company settings and business records intact.
                 </p>
               </div>
             </div>
@@ -504,13 +479,12 @@ export const UpdateNotificationModal: React.FC = () => {
             </div>
           )}
 
-          {/* Play Store-Style Structured "What's New" Card from Genuine Release Metadata */}
+          {/* Play Store-Style Structured "What's New" Card */}
           {updateInfo && (
             <WhatsNewPanel
               version={updateInfo.version}
               releaseDate={updateInfo.releaseDate}
               releaseNotes={updateInfo.releaseNotes}
-              releaseUrl={updateInfo.releaseUrl || releaseChannel}
               fileSize={updateInfo.fileSize}
               isAvailableUpdate={isUpdateAvailable || status === 'downloaded'}
               defaultExpanded={true}
@@ -521,17 +495,8 @@ export const UpdateNotificationModal: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Encrypted GitHub HTTPS delivery with SHA-512 checksum verification.</span>
+              <span>Secure update delivery with automatic package verification.</span>
             </span>
-            <a
-              href={releaseChannel}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-[#0F294A] hover:text-[#DC2626]"
-            >
-              <span>All Releases</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
           </div>
         </div>
 
@@ -565,7 +530,7 @@ export const UpdateNotificationModal: React.FC = () => {
                 <Clock className="w-3.5 h-3.5 text-slate-500" />
                 <span>Later</span>
               </button>
-              {isDesktop ? (
+              {isDesktop && (
                 <button
                   type="button"
                   onClick={handleUpdateNow}
@@ -575,16 +540,6 @@ export const UpdateNotificationModal: React.FC = () => {
                   <span>Download &amp; Install Update</span>
                   <ArrowRight className="w-3.5 h-3.5 opacity-80" />
                 </button>
-              ) : (
-                <a
-                  href={updateInfo?.releaseUrl || releaseChannel}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 px-5 py-2 rounded-xl bg-[#DC2626] hover:bg-red-700 text-white font-bold text-xs shadow-sm transition-all"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                  <span>Open Desktop Release (v{updateInfo?.version})</span>
-                </a>
               )}
             </>
           ) : (

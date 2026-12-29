@@ -1,4 +1,4 @@
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 import { JobSequenceService, JOB_FORMATS } from '../services/jobSequenceService.js';
 export class JobController {
@@ -23,7 +23,7 @@ export class JobController {
             });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process job request. Please try again.');
         }
     }
     static async getAll(req, res) {
@@ -60,7 +60,7 @@ export class JobController {
             return res.json(jobs);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process job request. Please try again.');
         }
     }
     static async getById(req, res) {
@@ -80,7 +80,7 @@ export class JobController {
             return res.json(job);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process job request. Please try again.');
         }
     }
     static async create(req, res) {
@@ -141,7 +141,7 @@ export class JobController {
             return res.status(201).json(job);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process job request. Please try again.');
         }
     }
     static async update(req, res) {
@@ -191,7 +191,7 @@ export class JobController {
             return res.json(updated);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process job request. Please try again.');
         }
     }
     static async delete(req, res) {
@@ -201,7 +201,7 @@ export class JobController {
             return res.json({ message: 'Job deleted successfully' });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process job request. Please try again.');
         }
     }
 }

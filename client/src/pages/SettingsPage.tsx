@@ -20,9 +20,8 @@ import {
   Download,
   RotateCw,
   AlertCircle,
-  ExternalLink,
 } from 'lucide-react';
-import { api, API_BASE } from '../services/api';
+import { api } from '../services/api';
 import { CompanySettings, UpdaterStatus, UpdateInfo, DownloadProgress } from '../types/index';
 import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_GOOGLE_MAPS_URL, resolveStandardInvoiceTermsLines } from '../constants/company';
 import { WhatsNewPanel } from '../components/common/WhatsNewPanel';
@@ -45,10 +44,7 @@ export const SettingsPage: React.FC = () => {
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   const isDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI?.isDesktop);
-  const [currentVersion, setCurrentVersion] = useState<string>('1.1.0');
-  const [buildId, setBuildId] = useState<string>('1.1.0');
-  const [releaseChannel, setReleaseChannel] = useState<string>('https://github.com/tanish0545/msk-logisitics/releases');
-  const [cloudConnectionInfo, setCloudConnectionInfo] = useState<{ mode: string; host: string; api: string } | null>(null);
+  const [currentVersion, setCurrentVersion] = useState<string>(() => window.electronAPI?.version || '');
   const [updateStatus, setUpdateStatus] = useState<UpdaterStatus>('idle');
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
@@ -60,31 +56,16 @@ export const SettingsPage: React.FC = () => {
   useEffect(() => {
     const fetchSettings = async () => {
       try {
-        const [data, verRes, healthRes, runtimeInfo] = await Promise.all([
+        const [data, verRes] = await Promise.all([
           api.getSettings(),
           api.getSystemVersion().catch(() => null),
-          api.getHealth().catch(() => null),
-          window.electronAPI?.getRuntimeInfo?.().catch(() => null) ?? Promise.resolve(null),
         ]);
         setSettings(data ? {
           ...data,
           termsAndConditions: resolveStandardInvoiceTermsLines(data.termsAndConditions).join('\n'),
         } : data);
-        if (verRes?.version) {
+        if (verRes?.version && !window.electronAPI?.isDesktop) {
           setCurrentVersion(verRes.version);
-        }
-        if (verRes?.buildId) {
-          setBuildId(verRes.buildId);
-        }
-        if (verRes?.releaseChannelUrl) {
-          setReleaseChannel(verRes.releaseChannelUrl);
-        }
-        if (healthRes) {
-          setCloudConnectionInfo({
-            mode: healthRes.databaseMode || (healthRes.databaseHealthy ? 'CLOUD_POSTGRESQL' : 'DISCONNECTED'),
-            host: healthRes.databaseHost || 'configured-database',
-            api: runtimeInfo?.cloudOrigin || (API_BASE.startsWith('http') ? API_BASE : window.location.origin + API_BASE),
-          });
         }
       } catch (e) {
         console.error(e);
@@ -107,7 +88,6 @@ export const SettingsPage: React.FC = () => {
       if (state.status) setUpdateStatus(state.status);
       if (state.currentVersion) setCurrentVersion(state.currentVersion);
       if (state.latestVersion !== undefined) setLatestVersion(state.latestVersion || null);
-      if (state.releaseChannel) setReleaseChannel(state.releaseChannel);
       if (state.lastCheckedAt) setLastCheckedAt(state.lastCheckedAt);
       if (state.info) setUpdateInfo(state.info);
       if (state.progress) setDownloadProgress(state.progress);
@@ -118,7 +98,6 @@ export const SettingsPage: React.FC = () => {
       setUpdateStatus(payload.status);
       if (payload.currentVersion) setCurrentVersion(payload.currentVersion);
       if (payload.latestVersion !== undefined) setLatestVersion(payload.latestVersion || null);
-      if (payload.releaseChannel) setReleaseChannel(payload.releaseChannel);
       if (payload.lastCheckedAt) setLastCheckedAt(payload.lastCheckedAt);
       if (payload.info !== undefined) setUpdateInfo(payload.info || null);
       if (payload.progress !== undefined) setDownloadProgress(payload.progress || null);
@@ -150,11 +129,10 @@ export const SettingsPage: React.FC = () => {
         const res = await window.electronAPI.checkForUpdates();
         if (res.version) setCurrentVersion(res.version);
         if (res.latestVersion) setLatestVersion(res.latestVersion);
-        if (res.releaseChannel) setReleaseChannel(res.releaseChannel);
         if (!res.success || res.error) {
           setLatestVersion(null);
           if (res.info) setUpdateInfo(res.info);
-          setUpdateError(res.error || 'Failed to check GitHub Releases for updates.');
+          setUpdateError(res.error || 'Unable to check for updates right now. Please try again later.');
           setUpdateStatus('error');
         } else if (res.updateAvailable) {
           setUpdateStatus('available');
@@ -163,68 +141,51 @@ export const SettingsPage: React.FC = () => {
           setUpdateStatus('not-available');
           setLatestVersion(res.latestVersion || res.version || currentVersion);
           if (res.info) setUpdateInfo(res.info);
-          setUpdateNote(res.message || 'You are running the latest published release.');
+          setUpdateNote(res.message || 'You are running the latest version of MSK Logistics ERP.');
         }
-      } catch (err: any) {
+      } catch {
         setLatestVersion(null);
-        setUpdateError(err?.message || 'Failed to check for updates.');
+        setUpdateError('Unable to check for updates right now. Please try again later.');
         setUpdateStatus('error');
       }
       return;
     }
 
-    // Web / Localhost mode: verify backend version & GitHub Releases HTTPS API live
+    // Web runtime: check via server-side update metadata proxy (no repository details exposed to client)
     setUpdateStatus('checking');
     try {
-      const verRes = await api.getSystemVersion().catch(() => null);
-      if (verRes?.version) setCurrentVersion(verRes.version);
-      if (verRes?.releaseChannelUrl) setReleaseChannel(verRes.releaseChannelUrl);
-      const owner = verRes?.releaseOwner || 'tanish0545';
-      const repo = verRes?.releaseRepo || 'msk-logisitics';
-      const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/releases/latest`, {
-        headers: { Accept: 'application/vnd.github+json' },
-      });
-      if (ghRes.status === 404) {
-        setLatestVersion(null);
-        setUpdateStatus('error');
-        setUpdateError(`No published desktop release exists at https://github.com/${owner}/${repo}/releases yet.`);
-        return;
-      }
-      if (!ghRes.ok) {
-        throw new Error(`GitHub Releases check returned HTTP ${ghRes.status}`);
-      }
-      const release = await ghRes.json();
-      const assets = Array.isArray(release?.assets) ? release.assets : [];
-      const exeAsset = assets.find((a: any) => String(a?.name || '').toLowerCase().endsWith('.exe'));
-      const hasUpdaterManifest = assets.some((a: any) => String(a?.name || '').toLowerCase() === 'latest.yml');
-      const tag = String(release?.tag_name || '').replace(/^v/i, '');
+      const [verRes, latest] = await Promise.all([
+        api.getSystemVersion().catch(() => null),
+        api.getLatestUpdateInfo(),
+      ]);
       const cur = verRes?.version || currentVersion;
+      if (verRes?.version) setCurrentVersion(verRes.version);
+      const remoteVer = latest?.version || cur;
       const realInfo: UpdateInfo = {
-        version: tag || cur,
-        releaseDate: release.published_at,
-        releaseName: release.name || `MSK Logistics ERP v${tag || cur}`,
-        releaseNotes: typeof release.body === 'string' ? release.body : '',
-        fileSize: exeAsset?.size ? Number(exeAsset.size) : undefined,
-        releaseUrl: release.html_url || `https://github.com/${owner}/${repo}/releases`,
+        version: remoteVer,
+        releaseDate: latest?.releaseDate,
+        releaseName: latest?.releaseName || `MSK Logistics ERP v${remoteVer}`,
+        releaseNotes: typeof latest?.releaseNotes === 'string' ? latest.releaseNotes : '',
+        fileSize: latest?.fileSize ?? undefined,
       };
       setUpdateInfo(realInfo);
 
-      if (!hasUpdaterManifest || !exeAsset) {
-        setLatestVersion(tag || null);
+      if (!latest?.hasDesktopInstaller) {
+        setLatestVersion(remoteVer || null);
         setUpdateStatus('error');
-        setUpdateError(`GitHub Release ${release?.tag_name || ''} is missing desktop updater artifacts (latest.yml / Setup .exe).`);
+        setUpdateError('No desktop update package is currently available. Please check again later.');
         return;
       }
-      setLatestVersion(tag || cur);
-      if (tag && compareSemver(tag, cur) > 0) {
+      setLatestVersion(remoteVer);
+      if (cur && remoteVer && compareSemver(remoteVer, cur) > 0) {
         setUpdateStatus('available');
       } else {
         setUpdateStatus('not-available');
-        setUpdateNote(`Published desktop release v${tag || cur} matches or precedes current runtime v${cur}.`);
+        setUpdateNote(`Your MSK Logistics ERP (v${cur || remoteVer}) is up to date.`);
       }
     } catch (err: any) {
       setLatestVersion(null);
-      setUpdateError(err?.message || 'Unable to reach GitHub Releases HTTPS endpoint.');
+      setUpdateError(err?.message || 'Unable to reach the update service right now. Please try again later.');
       setUpdateStatus('error');
     }
   };
@@ -333,9 +294,11 @@ export const SettingsPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-red-600" />
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">System & Company Settings</h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#EEF3F8] text-[#0F294A] border border-slate-300">
-              v{currentVersion}
-            </span>
+            {currentVersion && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#EEF3F8] text-[#0F294A] border border-slate-300">
+                v{currentVersion}
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Configure MSK LOGISTIC SOLUTION branding, logos, ISO stamp, banking credentials, software updates, and operational rules.
@@ -353,7 +316,7 @@ export const SettingsPage: React.FC = () => {
             <div>
               <h2 className="text-sm font-bold text-slate-900">Application Version &amp; Software Updates</h2>
               <p className="text-[11px] text-slate-500">
-                Installed version verification, HTTPS GitHub Releases update channel, and safe desktop upgrades.
+                View your installed version, check for new features and fixes, and install software updates safely.
               </p>
             </div>
           </div>
@@ -362,7 +325,7 @@ export const SettingsPage: React.FC = () => {
             {!isDesktop && (
               <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
                 <Globe className="w-3 h-3 text-emerald-600" />
-                <span>Local / Cloud Web Edition</span>
+                <span>Web Edition</span>
               </span>
             )}
             <button
@@ -383,14 +346,16 @@ export const SettingsPage: React.FC = () => {
             <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Application</span>
             <span className="font-bold text-slate-900 text-xs mt-0.5 block">MSK Logistics ERP</span>
             <span className="text-[10px] text-slate-500">
-              {isDesktop ? 'Windows Desktop (x64 EXE)' : 'Web Runtime'}
+              {isDesktop ? 'Windows Desktop Edition' : 'Web Application'}
             </span>
           </div>
 
           <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
             <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Installed Version</span>
-            <span className="font-mono font-bold text-[#0F294A] text-sm mt-0.5 block">v{currentVersion}</span>
-            <span className="text-[10px] text-slate-500 font-mono">Build {buildId}</span>
+            <span className="font-mono font-bold text-[#0F294A] text-sm mt-0.5 block">
+              {currentVersion ? `v${currentVersion}` : '—'}
+            </span>
+            <span className="text-[10px] text-slate-500">Current Release</span>
           </div>
 
           <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-200">
@@ -424,7 +389,7 @@ export const SettingsPage: React.FC = () => {
               ) : updateStatus === 'error' ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                   <AlertCircle className="w-3 h-3 text-rose-600" />
-                  Check Failed
+                  Unable to Check
                 </span>
               ) : updateStatus === 'not-available' ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -434,50 +399,21 @@ export const SettingsPage: React.FC = () => {
               ) : (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                  Production Build
+                  Ready
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        {/* HTTPS Release Feed & Cloud Database Connection Info */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600">
-          <div className="flex items-center gap-2 min-w-0">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span className="truncate">
-              Release Channel: <strong className="font-mono text-slate-800">{releaseChannel}</strong> (HTTPS + SHA-512 Verification)
-            </span>
-          </div>
-          <a
-            href={releaseChannel}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 font-bold text-[#0F294A] hover:text-red-600 shrink-0"
-          >
-            <span>View Releases</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
-        </div>
-        {cloudConnectionInfo && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#F4F8FC] border border-[#DCE6F1] rounded-lg text-[11px] text-[#0F294A]" data-testid="cloud-connection-info">
-            <span>
-              <strong>Shared Data Sync:</strong> {cloudConnectionInfo.mode} ({cloudConnectionInfo.host})
-            </span>
-            <span className="font-mono text-[10px] text-slate-500 truncate max-w-[320px]">
-              API: {cloudConnectionInfo.api}
-            </span>
-          </div>
-        )}
-
         {/* Dynamic Update Result / Download / Install Controls */}
         {updateStatus === 'not-available' && (
           <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2.5 text-emerald-900">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-xs">Up to Date (v{currentVersion})</p>
+              <p className="font-bold text-xs">Up to Date{currentVersion ? ` (v${currentVersion})` : ''}</p>
               <p className="text-[11px] text-emerald-800 mt-0.5">
-                {updateNote || `Your installed MSK Logistics ERP (v${currentVersion}) is up to date.`}
+                {updateNote || `Your MSK Logistics ERP${currentVersion ? ` (v${currentVersion})` : ''} is up to date.`}
               </p>
             </div>
           </div>
@@ -486,12 +422,14 @@ export const SettingsPage: React.FC = () => {
         {updateStatus === 'available' && updateInfo && (
           <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-amber-950">
             <div>
-              <p className="font-bold text-xs">New Release Available: v{updateInfo.version}</p>
+              <p className="font-bold text-xs">New Software Update Available: v{updateInfo.version}</p>
               <p className="text-[11px] text-amber-800 mt-0.5">
-                A newer official desktop release is published on GitHub Releases and ready for HTTPS download.
+                {isDesktop
+                  ? 'A newer version of MSK Logistics ERP is ready to download and install.'
+                  : 'Open the installed MSK Logistics ERP desktop app and click Check for Updates to install this version.'}
               </p>
             </div>
-            {isDesktop ? (
+            {isDesktop && (
               <button
                 type="button"
                 onClick={handleDownloadUpdate}
@@ -500,15 +438,6 @@ export const SettingsPage: React.FC = () => {
                 <Download className="w-3.5 h-3.5" />
                 <span>Download Update</span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => window.open(updateInfo.releaseUrl || releaseChannel, '_blank', 'noopener,noreferrer')}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Open Desktop Release</span>
-              </button>
             )}
           </div>
         )}
@@ -516,7 +445,7 @@ export const SettingsPage: React.FC = () => {
         {updateStatus === 'downloading' && downloadProgress && (
           <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2">
             <div className="flex items-center justify-between font-bold text-blue-900">
-              <span>Downloading Installer over HTTPS...</span>
+              <span>Downloading Software Update...</span>
               <span className="font-mono">{downloadProgress.percent}%</span>
             </div>
             <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
@@ -536,7 +465,7 @@ export const SettingsPage: React.FC = () => {
               <div>
                 <p className="font-bold text-xs">Update Verified &amp; Ready to Install (v{updateInfo?.version || latestVersion})</p>
                 <p className="text-[11px] text-emerald-800">
-                  SHA-512 package checksum passed. Restart MSK Logistics ERP to apply while preserving company settings and database data.
+                  The update package passed verification. Restart MSK Logistics ERP to apply while keeping all company settings and business records intact.
                 </p>
               </div>
             </div>
@@ -556,7 +485,6 @@ export const SettingsPage: React.FC = () => {
             version={updateInfo.version}
             releaseDate={updateInfo.releaseDate}
             releaseNotes={updateInfo.releaseNotes}
-            releaseUrl={updateInfo.releaseUrl || releaseChannel}
             fileSize={updateInfo.fileSize}
             defaultExpanded={updateStatus === 'available' || updateStatus === 'downloaded' || updateStatus === 'not-available'}
             isAvailableUpdate={updateStatus === 'available' || updateStatus === 'downloaded'}

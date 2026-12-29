@@ -6,7 +6,6 @@ import {
   ShieldAlert,
   ChevronDown,
   ChevronUp,
-  ExternalLink,
   Calendar,
   HardDrive,
 } from 'lucide-react';
@@ -135,16 +134,40 @@ function classifyHeading(heading: string): ReleaseCategoryId | 'mixed_improvemen
 
 function inferBulletCategory(bullet: string, fallback: ReleaseCategoryId = 'improvements'): ReleaseCategoryId {
   const lower = bullet.toLowerCase();
-  if (/breaking|migration|schema|prisma|prerequisite|requires|baseline|security|credit note/.test(lower)) {
+  if (/breaking|upgrade note|upgrade guidance|installation notice|smartscreen|without uninstalling|important|security|credit note|install directly/.test(lower)) {
     return 'important';
   }
-  if (/\bfix(ed|es)?\b|\bbug\b|mismatch|prevent|guard|reversal|void|clipping|overlap|error|fail|crash/.test(lower)) {
+  if (/\bfix(ed|es)?\b|\bbug\b|mismatch|prevent|guard|reversal|void|clipping|overlap|error|fail|crash|resolve/.test(lower)) {
     return 'fixes';
   }
-  if (/\badd(ed)?\b|\bnew\b|redesign|introduce|play store|two-table|two table|wizard/.test(lower)) {
+  if (/included modules|\badd(ed)?\b|\bnew\b|redesign|introduce|two-table|two table|wizard|tariff|zero-state/.test(lower)) {
     return 'features';
   }
   return fallback;
+}
+
+// Generic client-side safeguard: strips any external code-host URLs or raw file paths
+// (Full release-note sanitization runs server-side and in the Electron main process.)
+function sanitizeClientBullet(raw: string): { categoryOverride?: ReleaseCategoryId; text: string } | null {
+  const plain = raw.replace(/\*\*/g, '').trim();
+  if (!plain) return null;
+  const lower = plain.toLowerCase();
+
+  if (/\b(?:ci\/cd|pull request|commit\s+[0-9a-f]{7,}|git tag|push to main)\b/.test(lower)) {
+    return null;
+  }
+
+  const sanitized = plain
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\b(?:server|client|scripts|resources)\/[a-zA-Z0-9._/-]+/g, '')
+    .replace(/\b[0-9a-f]{7,40}\b/g, (m) => (/^[0-9]+$/.test(m) ? m : ''))
+    .replace(/\(\s*[,;:\s]*\)/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([,.;:])/g, '$1')
+    .trim();
+
+  if (!sanitized || sanitized.length < 8) return null;
+  return { text: sanitized };
 }
 
 function cleanLineFormatting(line: string): string {
@@ -205,14 +228,19 @@ export function parseReleaseNotes(rawNotes: unknown): ParsedReleaseNotes {
     const cleaned = cleanLineFormatting(line);
     if (!cleaned) continue;
 
-    if (currentHeadingType === 'mixed_improvements_fixes') {
-      const inferred = inferBulletCategory(cleaned, 'improvements');
-      buckets[inferred].push(cleaned);
+    const sanitized = sanitizeClientBullet(cleaned);
+    if (!sanitized) continue;
+
+    if (sanitized.categoryOverride) {
+      buckets[sanitized.categoryOverride].push(sanitized.text);
+    } else if (currentHeadingType === 'mixed_improvements_fixes') {
+      const inferred = inferBulletCategory(sanitized.text, 'improvements');
+      buckets[inferred].push(sanitized.text);
     } else if (currentHeadingType) {
-      buckets[currentHeadingType].push(cleaned);
+      buckets[currentHeadingType].push(sanitized.text);
     } else {
-      const inferred = inferBulletCategory(cleaned, 'improvements');
-      buckets[inferred].push(cleaned);
+      const inferred = inferBulletCategory(sanitized.text, 'improvements');
+      buckets[inferred].push(sanitized.text);
     }
   }
 
@@ -270,10 +298,9 @@ function renderFormattedItem(item: string): React.ReactNode {
 
 interface WhatsNewPanelProps {
   version: string;
-  releaseDate?: string;
+  releaseDate?: string | null;
   releaseNotes?: string | any[];
-  releaseUrl?: string;
-  fileSize?: number;
+  fileSize?: number | null;
   defaultExpanded?: boolean;
   isAvailableUpdate?: boolean;
 }
@@ -282,7 +309,6 @@ export const WhatsNewPanel: React.FC<WhatsNewPanelProps> = ({
   version,
   releaseDate,
   releaseNotes,
-  releaseUrl,
   fileSize,
   defaultExpanded = true,
   isAvailableUpdate = false,
@@ -344,7 +370,7 @@ export const WhatsNewPanel: React.FC<WhatsNewPanelProps> = ({
               </span>
             )}
             {!formattedDate && !formattedSize && (
-              <span>Official GitHub Release Notes</span>
+              <span>Software Release Notes</span>
             )}
           </div>
         </div>
@@ -360,7 +386,7 @@ export const WhatsNewPanel: React.FC<WhatsNewPanelProps> = ({
         <div className="p-4 space-y-3 text-xs">
           {!parsed.hasAnyItems ? (
             <p className="text-[11px] text-slate-500 italic py-1">
-              No detailed changelog notes were attached to this GitHub Release metadata.
+              General reliability and performance improvements are included in this release.
             </p>
           ) : (
             <div className="space-y-2.5">
@@ -406,20 +432,6 @@ export const WhatsNewPanel: React.FC<WhatsNewPanelProps> = ({
                   </div>
                 );
               })}
-            </div>
-          )}
-
-          {releaseUrl && (
-            <div className="pt-1 flex items-center justify-end border-t border-slate-100">
-              <a
-                href={releaseUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0F294A] hover:text-red-600 transition-colors pt-1.5"
-              >
-                <span>Open release on GitHub</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
             </div>
           )}
         </div>

@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 import { invalidateDashboardCache } from './reportController.js';
 const TEST_MARKER_REGEX = /\[TEST|QA[-_ ]?TEST|TEST[-_ ]?PAY|SANDBOX|\bDUMMY\b/i;
@@ -119,7 +119,7 @@ export class PaymentController {
             return res.json(enriched);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process payment request. Please try again.');
         }
     }
     static async getById(req, res) {
@@ -168,7 +168,7 @@ export class PaymentController {
             });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process payment request. Please try again.');
         }
     }
     /**
@@ -262,7 +262,7 @@ export class PaymentController {
             return res.json(partySummaries);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process payment request. Please try again.');
         }
     }
     /**
@@ -525,7 +525,7 @@ export class PaymentController {
             return res.json(updated);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process payment request. Please try again.');
         }
     }
     /**
@@ -716,7 +716,7 @@ export class PaymentController {
             });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process payment request. Please try again.');
         }
     }
 }

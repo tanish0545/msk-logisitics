@@ -1,5 +1,22 @@
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
+const SECRET_SETTINGS_KEYS = new Set([
+    'whatsappAccessToken',
+    'whatsappVerifyToken',
+    'gstApiKey',
+    'gstApiSecret',
+]);
+function sanitizeSettingsForClient(settings) {
+    const safe = {};
+    for (const [key, value] of Object.entries(settings)) {
+        if (!SECRET_SETTINGS_KEYS.has(key)) {
+            safe[key] = value;
+        }
+    }
+    safe.whatsappConfigured = Boolean(settings.whatsappAccessToken && settings.whatsappPhoneId);
+    safe.gstConfigured = Boolean(settings.gstApiKey);
+    return safe;
+}
 export class SettingsController {
     static async getSettings(req, res) {
         try {
@@ -9,10 +26,10 @@ export class SettingsController {
                     data: { id: 'default' },
                 });
             }
-            return res.json(settings);
+            return res.json(sanitizeSettingsForClient(settings));
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to load company settings. Please try again.');
         }
     }
     static async updateSettings(req, res) {
@@ -55,18 +72,19 @@ export class SettingsController {
                 where: { id: 'default' },
                 data,
             });
+            const safeUpdated = sanitizeSettingsForClient(updated);
             await logAudit({
                 action: 'UPDATE',
                 entityType: 'SETTINGS',
                 entityId: 'default',
                 details: 'Updated company & billing configurations',
-                newValues: updated,
+                newValues: safeUpdated,
                 req,
             });
-            return res.json(updated);
+            return res.json(safeUpdated);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to save company settings. Please try again.');
         }
     }
 }

@@ -239,7 +239,7 @@ async function getCounts(prisma) {
       InvoiceSequence_NonZero: InvoiceSeqNonZero,
       JobSequence_Total: JobSequence,
       JobSequence_NonZero: JobSeqNonZero,
-      ChargeMaster_NonZeroDefaultRate: ChargeMasterNonZero,
+      ChargeMaster_NonZeroDefaultRate_Preserved: ChargeMasterNonZero,
     },
     toPreserve: {
       User,
@@ -376,10 +376,9 @@ async function main() {
           });
         }
 
-        // 5. Reset counters & ChargeMaster defaultRate values to 0 (preserving descriptions, HSN/SAC, units, GST)
+        // 5. Reset sequence counters only (NEVER wipe/zero ChargeMaster default rates, descriptions, HSN/SAC, units, or GST)
         await tx.invoiceSequence.updateMany({ data: { currentSeq: 0 } });
         await tx.jobSequence.updateMany({ data: { currentSeq: 0 } });
-        await tx.chargeMaster.updateMany({ data: { defaultRate: 0 } });
 
         // 6. Reset CompanySettings nextInvoiceSeq to 1 (& normalize legacy 3-clause terms to standard 4 clauses)
         const settingsUpdate = { nextInvoiceSeq: 1 };
@@ -402,7 +401,7 @@ async function main() {
     console.log(`Backup Location: ${backupInfo.file} (${backupInfo.bytes} bytes, method=${backupInfo.method})`);
     console.log('Removed Records:', Object.entries(before.toDelete).map(([k, v]) => `${k}=${v}`).join(', '));
     console.log('Preserved Records:', JSON.stringify(after.toPreserve));
-    console.log('Counters Reset: InvoiceSequence->0, JobSequence->0, CompanySettings.nextInvoiceSeq->1, ChargeMaster.defaultRate->0');
+    console.log('Counters Reset: InvoiceSequence->0, JobSequence->0, CompanySettings.nextInvoiceSeq->1 (ChargeMaster defaults preserved untouched)');
   } finally {
     await prisma.$disconnect();
   }

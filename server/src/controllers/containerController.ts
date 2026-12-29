@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { logAudit } from '../middleware/audit.js';
 import { CalculationService } from '../services/calculationService.js';
@@ -35,7 +35,7 @@ export class ContainerController {
 
       return res.json(containers);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process container request. Please try again.');
     }
   }
 
@@ -57,7 +57,7 @@ export class ContainerController {
       if (!container) return res.status(404).json({ error: 'Container not found' });
       return res.json(container);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process container request. Please try again.');
     }
   }
 
@@ -167,7 +167,7 @@ export class ContainerController {
       invalidateDashboardCache();
       return res.status(201).json(container);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process container request. Please try again.');
     }
   }
 
@@ -223,7 +223,7 @@ export class ContainerController {
       invalidateDashboardCache();
       return res.json(updated);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process container request. Please try again.');
     }
   }
 
@@ -246,7 +246,7 @@ export class ContainerController {
       invalidateDashboardCache();
       return res.json({ message: 'Container deleted successfully' });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process container request. Please try again.');
     }
   }
 }

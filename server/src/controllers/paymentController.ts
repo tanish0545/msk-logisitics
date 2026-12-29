@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import crypto from 'crypto';
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { logAudit } from '../middleware/audit.js';
 import { invalidateDashboardCache } from './reportController.js';
@@ -143,7 +143,7 @@ export class PaymentController {
 
       return res.json(enriched);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process payment request. Please try again.');
     }
   }
 
@@ -195,7 +195,7 @@ export class PaymentController {
         eligibility,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process payment request. Please try again.');
     }
   }
 
@@ -294,7 +294,7 @@ export class PaymentController {
       partySummaries.sort((a, b) => b.netOutstanding - a.netOutstanding);
       return res.json(partySummaries);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process payment request. Please try again.');
     }
   }
 
@@ -599,7 +599,7 @@ export class PaymentController {
       invalidateDashboardCache();
       return res.json(updated);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process payment request. Please try again.');
     }
   }
 
@@ -816,7 +816,7 @@ export class PaymentController {
         message: `Test payment permanently deleted and balance on ${reconciledInv.invoiceNumber} reconciled cleanly.`,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process payment request. Please try again.');
     }
   }
 }

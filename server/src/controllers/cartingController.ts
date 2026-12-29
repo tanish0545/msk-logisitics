@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 
 export class CartingController {
@@ -64,7 +64,7 @@ export class CartingController {
       });
     } catch (err: any) {
       console.error('Failed to get carting reference data:', err);
-      res.status(500).json({ error: 'Unable to retrieve carting reference data.' });
+      sendControllerError(res, err, 'Unable to retrieve carting reference data.');
     }
   }
 
@@ -87,7 +87,7 @@ export class CartingController {
       res.json({ nextSrNo, nextSeq });
     } catch (err: any) {
       console.error('Failed to get next carting sr no:', err);
-      res.status(500).json({ error: 'Failed to preview next Carting reference number.' });
+      sendControllerError(res, err, 'Failed to preview next Carting reference number.');
     }
   }
 
@@ -199,7 +199,7 @@ export class CartingController {
       });
     } catch (err: any) {
       console.error('Failed to get carting records:', err);
-      res.status(500).json({ error: 'Failed to retrieve Carting Details records.' });
+      sendControllerError(res, err, 'Failed to retrieve Carting Details records.');
     }
   }
 
@@ -224,7 +224,7 @@ export class CartingController {
       res.json(record);
     } catch (err: any) {
       console.error('Failed to get carting record by id:', err);
-      res.status(500).json({ error: 'Failed to retrieve Carting record.' });
+      sendControllerError(res, err, 'Failed to retrieve Carting record.');
     }
   }
 
@@ -397,7 +397,7 @@ export class CartingController {
       });
     } catch (err: any) {
       console.error('Failed to create carting record:', err);
-      res.status(500).json({ error: err.message || 'Failed to save Carting Details record.' });
+      sendControllerError(res, err, 'Failed to save Carting Details record.');
     }
   }
 
@@ -500,7 +500,7 @@ export class CartingController {
       });
     } catch (err: any) {
       console.error('Failed to update carting record:', err);
-      res.status(500).json({ error: err.message || 'Failed to update Carting Details record.' });
+      sendControllerError(res, err, 'Failed to update Carting Details record.');
     }
   }
 
@@ -537,7 +537,7 @@ export class CartingController {
       });
     } catch (err: any) {
       console.error('Failed to delete carting record:', err);
-      res.status(500).json({ error: err.message || 'Failed to delete Carting Details record.' });
+      sendControllerError(res, err, 'Failed to delete Carting Details record.');
     }
   }
 
@@ -637,7 +637,7 @@ export class CartingController {
       res.send(csvContent);
     } catch (err: any) {
       console.error('Failed to export carting csv:', err);
-      res.status(500).json({ error: 'Failed to generate CSV export.' });
+      sendControllerError(res, err, 'Failed to generate CSV export.');
     }
   }
 }

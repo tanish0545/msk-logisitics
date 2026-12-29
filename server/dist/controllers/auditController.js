@@ -1,4 +1,4 @@
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 export class AuditController {
     static async list(req, res) {
         try {
@@ -16,7 +16,7 @@ export class AuditController {
             return res.json(logs);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to load activity logs. Please try again.');
         }
     }
 }

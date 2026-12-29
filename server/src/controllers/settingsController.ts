@@ -1,7 +1,26 @@
 import { Response } from 'express';
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { logAudit } from '../middleware/audit.js';
+
+const SECRET_SETTINGS_KEYS = new Set([
+  'whatsappAccessToken',
+  'whatsappVerifyToken',
+  'gstApiKey',
+  'gstApiSecret',
+]);
+
+function sanitizeSettingsForClient(settings: Record<string, any>) {
+  const safe: Record<string, any> = {};
+  for (const [key, value] of Object.entries(settings)) {
+    if (!SECRET_SETTINGS_KEYS.has(key)) {
+      safe[key] = value;
+    }
+  }
+  safe.whatsappConfigured = Boolean(settings.whatsappAccessToken && settings.whatsappPhoneId);
+  safe.gstConfigured = Boolean(settings.gstApiKey);
+  return safe;
+}
 
 export class SettingsController {
   static async getSettings(req: AuthRequest, res: Response) {
@@ -12,9 +31,9 @@ export class SettingsController {
           data: { id: 'default' },
         });
       }
-      return res.json(settings);
+      return res.json(sanitizeSettingsForClient(settings as Record<string, any>));
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to load company settings. Please try again.');
     }
   }
 
@@ -57,18 +76,20 @@ export class SettingsController {
         data,
       });
 
+      const safeUpdated = sanitizeSettingsForClient(updated as Record<string, any>);
+
       await logAudit({
         action: 'UPDATE',
         entityType: 'SETTINGS',
         entityId: 'default',
         details: 'Updated company & billing configurations',
-        newValues: updated,
+        newValues: safeUpdated,
         req,
       });
 
-      return res.json(updated);
+      return res.json(safeUpdated);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to save company settings. Please try again.');
     }
   }
 }

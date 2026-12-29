@@ -127,20 +127,23 @@ export const api = {
     request<{
       name: string;
       version: string;
-      buildId?: string;
-      releaseChannelUrl?: string;
-      releaseOwner?: string;
-      releaseRepo?: string;
+      builtAt?: string | null;
     }>('/system/version'),
+  getLatestUpdateInfo: () =>
+    request<{
+      version: string;
+      releaseDate?: string | null;
+      releaseName?: string;
+      releaseNotes?: string;
+      fileSize?: number | null;
+      hasDesktopInstaller?: boolean;
+    }>('/system/updates/latest'),
   getHealth: () =>
     request<{
       status: string;
       version?: string;
       database?: string;
-      databaseMode?: string;
-      databaseHost?: string;
       databaseHealthy?: boolean;
-      releaseChannelUrl?: string;
     }>('/health'),
 
   // Auth

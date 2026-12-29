@@ -60,7 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isOperator = user?.role === 'DATA_ENTRY';
   const isDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI?.isDesktop);
 
-  const [appVersion, setAppVersion] = useState<string>(() => window.electronAPI?.version || '1.1.0');
+  const [appVersion, setAppVersion] = useState<string>(() => window.electronAPI?.version || '');
   const [isCollapsed, setIsCollapsed] = useState(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -459,7 +459,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <RefreshCw className="w-3.5 h-3.5 text-[#60A5FA] shrink-0" />
                   {!isCollapsed && <span className="truncate">Check for Updates</span>}
                 </span>
-                {!isCollapsed && (
+                {!isCollapsed && appVersion && (
                   <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#031A35] text-sky-300 border border-[#1E3A5F] shrink-0">
                     v{appVersion}
                   </span>

@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 
 export class AuditController {
@@ -18,7 +18,7 @@ export class AuditController {
 
       return res.json(logs);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to load activity logs. Please try again.');
     }
   }
 }

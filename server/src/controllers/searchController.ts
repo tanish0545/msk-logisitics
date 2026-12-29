@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 
 // Fast in-memory cache for frequent and recent global search queries
@@ -116,7 +116,7 @@ export class SearchController {
 
       return res.json(result);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to complete search. Please try again.');
     }
   }
 }

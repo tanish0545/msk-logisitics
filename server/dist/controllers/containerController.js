@@ -1,4 +1,4 @@
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 import { CalculationService } from '../services/calculationService.js';
 import { invalidateDashboardCache } from './reportController.js';
@@ -33,7 +33,7 @@ export class ContainerController {
             return res.json(containers);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process container request. Please try again.');
         }
     }
     static async getById(req, res) {
@@ -55,7 +55,7 @@ export class ContainerController {
             return res.json(container);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process container request. Please try again.');
         }
     }
     static async calculateDates(req, res) {
@@ -118,7 +118,7 @@ export class ContainerController {
             return res.status(201).json(container);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process container request. Please try again.');
         }
     }
     static async update(req, res) {
@@ -164,7 +164,7 @@ export class ContainerController {
             return res.json(updated);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process container request. Please try again.');
         }
     }
     static async delete(req, res) {
@@ -185,7 +185,7 @@ export class ContainerController {
             return res.json({ message: 'Container deleted successfully' });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process container request. Please try again.');
         }
     }
 }

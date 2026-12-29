@@ -798,14 +798,10 @@ export interface EmailSendResult {
 
 export interface UpdateInfo {
   version: string;
-  files?: any[];
-  path?: string;
-  sha512?: string;
   releaseName?: string;
   releaseNotes?: string | any[];
-  releaseDate?: string;
-  fileSize?: number;
-  releaseUrl?: string;
+  releaseDate?: string | null;
+  fileSize?: number | null;
 }
 
 export interface DownloadProgress {
@@ -828,7 +824,6 @@ export interface UpdaterStatusPayload {
   status: UpdaterStatus;
   currentVersion?: string;
   latestVersion?: string | null;
-  releaseChannel?: string;
   lastCheckedAt?: string | null;
   noReleasePublished?: boolean;
   info?: UpdateInfo | null;
@@ -843,7 +838,6 @@ export interface CheckUpdateResult {
   noReleasePublished?: boolean;
   version?: string;
   latestVersion?: string | null;
-  releaseChannel?: string;
   message?: string;
   info?: UpdateInfo | null;
   error?: string;

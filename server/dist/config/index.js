@@ -28,8 +28,8 @@ export function normalizeDatabaseUrl(rawUrl) {
         if (!params.has('pgbouncer'))
             params.set('pgbouncer', 'true');
         const existingLimit = parseInt(params.get('connection_limit') || '0', 10) || 0;
-        if (existingLimit < 12)
-            params.set('connection_limit', '12');
+        if (existingLimit <= 0)
+            params.set('connection_limit', '5');
         if (!params.has('connect_timeout'))
             params.set('connect_timeout', '15');
         if (!params.has('pool_timeout'))

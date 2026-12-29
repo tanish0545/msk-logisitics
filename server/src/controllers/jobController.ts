@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { logAudit } from '../middleware/audit.js';
 import { JobSequenceService, JobFormatType, JOB_FORMATS } from '../services/jobSequenceService.js';
@@ -27,7 +27,7 @@ export class JobController {
         formats: JOB_FORMATS,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process job request. Please try again.');
     }
   }
 
@@ -65,7 +65,7 @@ export class JobController {
 
       return res.json(jobs);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process job request. Please try again.');
     }
   }
 
@@ -85,7 +85,7 @@ export class JobController {
       if (!job) return res.status(404).json({ error: 'Job not found' });
       return res.json(job);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process job request. Please try again.');
     }
   }
 
@@ -168,7 +168,7 @@ export class JobController {
 
       return res.status(201).json(job);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process job request. Please try again.');
     }
   }
 
@@ -223,7 +223,7 @@ export class JobController {
 
       return res.json(updated);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process job request. Please try again.');
     }
   }
 
@@ -233,7 +233,7 @@ export class JobController {
       await prisma.job.delete({ where: { id } });
       return res.json({ message: 'Job deleted successfully' });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process job request. Please try again.');
     }
   }
 }

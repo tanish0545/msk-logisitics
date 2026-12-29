@@ -127,6 +127,31 @@ export function handleDatabaseError(
   return true;
 }
 
+export function sendControllerError(
+  res: { status: (code: number) => { json: (body: any) => any } },
+  err: unknown,
+  fallbackMessage = 'An unexpected server error occurred. Please try again.'
+): any {
+  if (handleDatabaseError(res, err)) return;
+  const e = err as { code?: string; message?: string } | undefined;
+  if (e?.code === 'P2002') {
+    return res.status(409).json({ error: 'A record with the same unique details already exists.' });
+  }
+  if (e?.code === 'P2025') {
+    return res.status(404).json({ error: 'The requested record was not found.' });
+  }
+  if (e?.code === 'P2003') {
+    return res.status(400).json({ error: 'Cannot complete this action because related records exist.' });
+  }
+  const safeDetail = typeof e?.message === 'string'
+    ? e.message.replace(/(postgres(?:ql)?:\/\/[^:]+:)([^@]+)(@)/gi, '$1***$3')
+    : String(err);
+  console.error('[Controller Error]', fallbackMessage, safeDetail);
+  return res.status(500).json({
+    error: fallbackMessage,
+  });
+}
+
 export function getDatabaseHealthState(): DatabaseHealthState {
   return {
     configured: Boolean(process.env.DATABASE_URL),
@@ -136,11 +161,30 @@ export function getDatabaseHealthState(): DatabaseHealthState {
   };
 }
 
+const isNewClient = !store.client;
 export const prisma: PrismaClientType =
   store.client ||
   new PrismaClientConstructor({
-    log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
+    log:
+      process.env.NODE_ENV === 'development'
+        ? [
+            { level: 'warn', emit: 'stdout' },
+            { level: 'error', emit: 'event' },
+          ]
+        : [{ level: 'error', emit: 'event' }],
   });
+
+if (isNewClient && typeof (prisma as any).$on === 'function') {
+  (prisma as any).$on('error', (event: { message?: string }) => {
+    const msg = String(event?.message || '');
+    if (/kind:\s*Closed/i.test(msg) || /Server has closed the connection/i.test(msg)) {
+      console.warn('[Prisma] Idle PostgreSQL connection closed by remote pooler; will reconnect automatically.');
+      return;
+    }
+    const safeMsg = msg.replace(/(postgres(?:ql)?:\/\/[^:]+:)([^@]+)(@)/gi, '$1***$3');
+    console.error('[Prisma Error]', safeMsg);
+  });
+}
 
 store.client = prisma;
 

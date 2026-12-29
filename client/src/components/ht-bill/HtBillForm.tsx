@@ -525,56 +525,12 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         return;
       }
 
-      // Priority Tariff Resolution:
-      // Priority 1: Active party-specific tariff override
-      // Priority 2: Active general master tariff (ChargeMaster.defaultRate)
-      // Priority 3: Zero if no tariff configured
-      api.getPartyRates(selectedId)
-        .then((res) => {
-          // Auto-fill only explicit party-contracted tariff overrides; do NOT auto-populate
-          // the entire global ChargeMaster catalog (such as all 11 standard H&T presets).
-          const ratesToUse = (res && Array.isArray(res.rates) && res.rates.length > 0)
-            ? res.rates.filter((r: any) => r.isActive !== false && r.isPartyOverride === true)
-            : [];
-          const currentContainersCount = Math.max(1, containers.length);
-
-          if (ratesToUse.length > 0) {
-            setCharges((prev) => {
-              // Do not silently overwrite manually entered or edited charge rows
-              const hasManualEntered = prev.some(
-                (c) => !String(c.id || '').startsWith('ch-party-') && (c.description.trim().length > 0 || Number(c.rate) > 0)
-              );
-              if (hasManualEntered) return prev;
-              return ratesToUse.map((r: any, idx: number) => {
-                const unit = r.unit || 'PER_CONTAINER';
-                const isPerContainer = unit === 'PER_CONTAINER' || /per_container|per container/i.test(unit) || /handling|transportation|c-lashing|docking|sticker/i.test(r.description);
-                const qty = isPerContainer ? currentContainersCount : 1;
-                const rate = Number(r.rate) || 0;
-                return {
-                  id: `ch-party-${idx + 1}-${Date.now()}`,
-                  chargeMasterId: r.chargeMasterId || null,
-                  code: r.code || undefined,
-                  srNo: idx + 1,
-                  description: htSubtype === 'Proforma' ? r.description : String(r.description || '').toUpperCase(),
-                  hsnSacCode: r.hsnSacCode || '',
-                  unit,
-                  rate,
-                  quantity: qty,
-                  discount: 0,
-                  amount: rate * qty,
-                  gstRate: r.gstRate || 18,
-                };
-              });
-            });
-          } else {
-            // Keep existing user-entered charges or reset to one clean blank editable row
-            setCharges((prev) => {
-              const hasEntered = prev.some((c) => c.description.trim().length > 0 || c.amount > 0);
-              return hasEntered ? prev : [createBlankHtCharge(1)];
-            });
-          }
-        })
-        .catch((err) => console.error('Failed to auto-fill party rates:', err));
+      // Use common/global ChargeMaster defaults only (no party-specific rate overrides).
+      // Keep any existing user-entered charges or initialize one clean editable row.
+      setCharges((prev) => {
+        const hasEntered = prev.some((c) => c.description.trim().length > 0 || c.amount > 0);
+        return hasEntered ? prev : [createBlankHtCharge(1)];
+      });
     }
   };
 

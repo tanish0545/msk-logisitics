@@ -37,7 +37,7 @@ export const Header: React.FC<HeaderProps> = ({
   const canBill = !isOperator && user?.role !== 'VIEWER';
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const [appVersion, setAppVersion] = useState<string>('1.0.2');
+  const [appVersion, setAppVersion] = useState<string>(() => window.electronAPI?.version || '');
 
   useEffect(() => {
     if (window.electronAPI?.isDesktop) {
@@ -202,9 +202,11 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-red-50 text-red-600 border border-red-200 uppercase">
                     {user?.role}
                   </span>
-                  <span className="font-mono text-[10px] font-semibold text-slate-500" data-testid="app-version-badge">
-                    v{appVersion}
-                  </span>
+                  {appVersion && (
+                    <span className="font-mono text-[10px] font-semibold text-slate-500" data-testid="app-version-badge">
+                      v{appVersion}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -222,7 +224,9 @@ export const Header: React.FC<HeaderProps> = ({
                       <RefreshCw className="w-3.5 h-3.5 text-[#0F294A]" />
                       <span>Check for Updates</span>
                     </span>
-                    <span className="font-mono text-[10px] text-slate-500">v{appVersion}</span>
+                    {appVersion && (
+                      <span className="font-mono text-[10px] text-slate-500">v{appVersion}</span>
+                    )}
                   </button>
                 </div>
               )}

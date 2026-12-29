@@ -1,4 +1,4 @@
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { WhatsAppService } from '../services/whatsAppService.js';
 import { config } from '../config/index.js';
 export class WhatsAppController {
@@ -20,7 +20,7 @@ export class WhatsAppController {
             return res.json(result);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process messaging request. Please try again.');
         }
     }
     static async listMessages(req, res) {
@@ -35,7 +35,7 @@ export class WhatsAppController {
             return res.json(messages);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process messaging request. Please try again.');
         }
     }
     static async listTemplates(req, res) {
@@ -47,7 +47,7 @@ export class WhatsAppController {
             return res.json(templates);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process messaging request. Please try again.');
         }
     }
     static async testConnection(req, res) {
@@ -56,7 +56,7 @@ export class WhatsAppController {
             return res.json(result);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process messaging request. Please try again.');
         }
     }
     static async webhookGet(req, res) {

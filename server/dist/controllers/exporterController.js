@@ -1,4 +1,4 @@
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 export class ExporterController {
     static async getAll(req, res) {
@@ -12,7 +12,7 @@ export class ExporterController {
             return res.json(exporters);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process exporter request. Please try again.');
         }
     }
     static async create(req, res) {
@@ -47,7 +47,7 @@ export class ExporterController {
             return res.status(201).json(exporter);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process exporter request. Please try again.');
         }
     }
     static async update(req, res) {
@@ -60,7 +60,7 @@ export class ExporterController {
             return res.json(updated);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process exporter request. Please try again.');
         }
     }
     static async delete(req, res) {
@@ -70,7 +70,7 @@ export class ExporterController {
             return res.json({ message: 'Exporter deleted successfully' });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process exporter request. Please try again.');
         }
     }
 }

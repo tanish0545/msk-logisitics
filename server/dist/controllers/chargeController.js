@@ -1,4 +1,4 @@
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 import { DEFAULT_HT_SERVICE_SPECS, HT_DEFAULT_SAC_CODE } from '../constants/htCharges.js';
 let htSeedPromise = null;
@@ -79,7 +79,7 @@ export class ChargeController {
             return res.json(charges);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process charge request. Please try again.');
         }
     }
     static async create(req, res) {
@@ -115,7 +115,7 @@ export class ChargeController {
             return res.status(201).json(charge);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process charge request. Please try again.');
         }
     }
     static async update(req, res) {
@@ -134,7 +134,7 @@ export class ChargeController {
             return res.json(updated);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process charge request. Please try again.');
         }
     }
     static async delete(req, res) {
@@ -144,7 +144,7 @@ export class ChargeController {
             return res.json({ message: 'Charge deleted successfully' });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process charge request. Please try again.');
         }
     }
 }

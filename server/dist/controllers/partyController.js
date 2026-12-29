@@ -1,4 +1,4 @@
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 import { invalidateDashboardCache } from './reportController.js';
 export class PartyController {
@@ -72,7 +72,7 @@ export class PartyController {
             return res.json(enriched);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async getById(req, res) {
@@ -110,7 +110,7 @@ export class PartyController {
             });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async create(req, res) {
@@ -196,7 +196,7 @@ export class PartyController {
             return res.status(201).json(party);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async update(req, res) {
@@ -245,7 +245,7 @@ export class PartyController {
             return res.json(updated);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async archive(req, res) {
@@ -283,7 +283,7 @@ export class PartyController {
             });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async restore(req, res) {
@@ -320,7 +320,7 @@ export class PartyController {
             });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async delete(req, res) {
@@ -380,7 +380,7 @@ export class PartyController {
                     canArchive: true,
                 });
             }
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async getPartyRates(req, res) {
@@ -504,7 +504,7 @@ export class PartyController {
             });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async updatePartyRates(req, res) {
@@ -520,8 +520,6 @@ export class PartyController {
             }
             const cleanRates = rates.map((r, idx) => ({
                 id: r.id || `pr-${Date.now()}-${idx + 1}`,
-                chargeMasterId: r.chargeMasterId || null,
-                code: r.code || undefined,
                 srNo: idx + 1,
                 description: String(r.description || '').trim(),
                 hsnSacCode: String(r.hsnSacCode || '996719').trim(),
@@ -557,7 +555,7 @@ export class PartyController {
             });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async resolveRates(req, res) {
@@ -658,7 +656,7 @@ export class PartyController {
             });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     // Backward-compatible /parties/:id/charges endpoints backed safely by Party.notes JSON storage
@@ -705,7 +703,7 @@ export class PartyController {
             return res.json(charges);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async saveCharge(req, res) {
@@ -767,7 +765,7 @@ export class PartyController {
             return res.status(existingIdx >= 0 ? 200 : 201).json({ ...record, partyId });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
     static async deleteCharge(req, res) {
@@ -808,7 +806,7 @@ export class PartyController {
             return res.json({ message: 'Party charge configuration removed successfully.' });
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to process party request. Please try again.');
         }
     }
 }

@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 import { EmailService } from '../services/emailService.js';
 import { ExcelExportService } from '../services/excelExportService.js';
@@ -75,7 +75,7 @@ export class DataEntryController {
       });
     } catch (err: any) {
       console.error('Failed to get reference data:', err);
-      res.status(500).json({ error: 'Unable to retrieve operational reference data.' });
+      sendControllerError(res, err, 'Unable to retrieve operational reference data.');
     }
   }
 
@@ -158,7 +158,7 @@ export class DataEntryController {
       });
     } catch (err: any) {
       console.error('Failed to get operational context:', err);
-      res.status(500).json({ error: 'Failed to retrieve operational context: ' + err.message });
+      sendControllerError(res, err, 'Failed to retrieve operational context.');
     }
   }
 
@@ -178,7 +178,7 @@ export class DataEntryController {
       const nextNumber = `DOR-${year}-${String(count + 1).padStart(4, '0')}`;
       res.json({ nextNumber });
     } catch (err: any) {
-      res.status(500).json({ error: 'Failed to get next number: ' + err.message });
+      sendControllerError(res, err, 'Failed to get next entry number.');
     }
   }
 
@@ -500,7 +500,7 @@ export class DataEntryController {
       });
     } catch (err: any) {
       console.error('Data entry creation error:', err);
-      res.status(500).json({ error: 'Failed to save daily report: ' + err.message });
+      sendControllerError(res, err, 'Failed to save daily report.');
     }
   }
 
@@ -620,7 +620,7 @@ export class DataEntryController {
       });
     } catch (err: any) {
       console.error('Failed to list data entries:', err);
-      res.status(500).json({ error: 'Failed to retrieve data entry records.' });
+      sendControllerError(res, err, 'Failed to retrieve data entry records.');
     }
   }
 
@@ -665,7 +665,7 @@ export class DataEntryController {
       });
     } catch (err: any) {
       console.error('Get entry error:', err);
-      res.status(500).json({ error: 'Failed to fetch entry details.' });
+      sendControllerError(res, err, 'Failed to fetch entry details.');
     }
   }
 
@@ -863,7 +863,7 @@ export class DataEntryController {
       });
     } catch (err: any) {
       console.error('Update entry error:', err);
-      res.status(500).json({ error: 'Failed to update entry: ' + err.message });
+      sendControllerError(res, err, 'Failed to update entry.');
     }
   }
 
@@ -915,7 +915,7 @@ export class DataEntryController {
       });
     } catch (err: any) {
       console.error('Delete entry error:', err);
-      res.status(500).json({ error: 'Failed to delete entry: ' + err.message });
+      sendControllerError(res, err, 'Failed to delete entry.');
     }
   }
 
@@ -1009,7 +1009,7 @@ export class DataEntryController {
       });
     } catch (err: any) {
       console.error('Failed to export Excel report:', err);
-      res.status(500).json({ error: 'Failed to generate Excel report: ' + err.message });
+      sendControllerError(res, err, 'Failed to generate Excel report.');
     }
   }
 
@@ -1056,7 +1056,7 @@ export class DataEntryController {
       await ExcelExportService.generateOperationalExcel(records, filters, res);
     } catch (err: any) {
       console.error('One-page Excel POST export error:', err);
-      res.status(500).json({ error: 'Failed to generate one-page Excel report: ' + err.message });
+      sendControllerError(res, err, 'Failed to generate one-page Excel report.');
     }
   }
 
@@ -1150,7 +1150,7 @@ export class DataEntryController {
       res.status(200).send(csvContent);
     } catch (err: any) {
       console.error('CSV export error:', err);
-      res.status(500).json({ error: 'Failed to export records to CSV.' });
+      sendControllerError(res, err, 'Failed to export records to CSV.');
     }
   }
 
@@ -1202,7 +1202,7 @@ export class DataEntryController {
       });
     } catch (err: any) {
       console.error('Send entry email error:', err);
-      res.status(500).json({ error: 'Failed to send entry by email: ' + err.message });
+      sendControllerError(res, err, 'Failed to send entry by email.');
     }
   }
 }

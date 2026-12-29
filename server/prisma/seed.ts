@@ -160,7 +160,20 @@ async function main() {
   }
   console.log(`  [OK] Ensured ${DEFAULT_BILL_TYPE_OPTIONS.length} standard BillTypeOption entries.`);
 
-  // 4. Canonical global ChargeMaster structure (defaultRate strictly 0; GST defaults intact at 18%)
+  // 4. Canonical global ChargeMaster structure (original pre-v1.1.4 default rates & SAC/GST preserved)
+  const DEFAULT_HT_RATES_BY_CODE: Record<string, number> = {
+    'HT-01': 45000,
+    'HT-02': 5000,
+    'HT-03': 8000,
+    'HT-04': 850,
+    'HT-05': 4200,
+    'HT-06': 0,
+    'HT-07': 2800,
+    'HT-08': 0,
+    'HT-09': 0,
+    'HT-10': 0,
+    'HT-11': 0,
+  };
   for (const spec of DEFAULT_HT_SERVICE_SPECS) {
     await prisma.chargeMaster.upsert({
       where: { code: spec.code },
@@ -171,14 +184,14 @@ async function main() {
         category: 'HANDLING_TRANSPORT',
         hsnSacCode: HT_DEFAULT_SAC_CODE,
         unit: 'PER_CONTAINER',
-        defaultRate: 0,
+        defaultRate: DEFAULT_HT_RATES_BY_CODE[spec.code] ?? 0,
         gstRate: 18.0,
         isActive: true,
         description: `Standard H&T service preset (SAC ${HT_DEFAULT_SAC_CODE})`,
       },
     });
   }
-  console.log(`  [OK] Ensured ${DEFAULT_HT_SERVICE_SPECS.length} canonical ChargeMaster presets (initial defaultRate = 0).`);
+  console.log(`  [OK] Ensured ${DEFAULT_HT_SERVICE_SPECS.length} canonical ChargeMaster presets with original default rates.`);
 
   // 5. WhatsApp system template definitions (no mock messages)
   const templates = [

@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import fs from 'fs';
+import https from 'https';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
@@ -158,19 +159,14 @@ app.use(
   })
 );
 
-// Health Check Handler (Reports real PostgreSQL connectivity without exposing secrets)
+// Health Check Handler (Reports real connectivity without exposing repo URLs, hostnames, or secrets)
 const healthHandler = async (_req: express.Request, res: express.Response) => {
   const configured = Boolean(process.env.DATABASE_URL);
-  const releaseChannelUrl = `https://github.com/${APP_META.publish.owner}/${APP_META.publish.repo}/releases`;
-  const buildInfo = getClientBuildMetadata();
   if (!configured) {
     return res.json({
       status: 'DEGRADED',
       app: 'MSK Logistic Solution ERP',
       version: APP_META.version,
-      buildId: buildInfo.buildId,
-      clientBundleEntry: buildInfo.clientBundleEntry,
-      releaseChannelUrl,
       timestamp: new Date().toISOString(),
       gstMode: config.gst.isMock ? 'MOCK_SANDBOX' : 'LIVE_GSP',
       whatsappMode: config.whatsapp.isMock ? 'MOCK_SANDBOX' : 'LIVE_META_CLOUD_API',
@@ -182,30 +178,14 @@ const healthHandler = async (_req: express.Request, res: express.Response) => {
   }
 
   const dbCheck = await verifyDatabaseConnection({ timeoutMs: 4000, maxCacheAgeMs: 15000 });
-  const rawDb = process.env.DATABASE_URL || '';
-  const databaseMode = rawDb.startsWith('file:') ? 'SQLITE_LOCAL' : 'CLOUD_POSTGRESQL';
-  let maskedHost = 'cloud-postgres';
-  try {
-    if (!rawDb.startsWith('file:')) {
-      const h = new URL(rawDb).hostname;
-      maskedHost = h.length > 16 ? `${h.slice(0, 8)}...${h.slice(-10)}` : h;
-    } else {
-      maskedHost = 'local-sqlite';
-    }
-  } catch { }
   return res.json({
     status: dbCheck.ok ? 'ONLINE' : 'DEGRADED',
     app: 'MSK Logistic Solution ERP',
     version: APP_META.version,
-    buildId: buildInfo.buildId,
-    clientBundleEntry: buildInfo.clientBundleEntry,
-    releaseChannelUrl,
     timestamp: new Date().toISOString(),
     gstMode: config.gst.isMock ? 'MOCK_SANDBOX' : 'LIVE_GSP',
     whatsappMode: config.whatsapp.isMock ? 'MOCK_SANDBOX' : 'LIVE_META_CLOUD_API',
     database: dbCheck.ok ? 'CONNECTED' : 'DISCONNECTED',
-    databaseMode,
-    databaseHost: maskedHost,
     databaseConfigured: true,
     databaseHealthy: dbCheck.ok,
     environment: config.environment,
@@ -220,16 +200,166 @@ app.get('/api/system/version', (_req: express.Request, res: express.Response) =>
   res.json({
     name: 'MSK Logistic Solution ERP',
     version: APP_META.version,
-    buildId: buildInfo.buildId,
-    buildHash: buildInfo.buildHash,
-    clientBundleEntry: buildInfo.clientBundleEntry,
     builtAt: buildInfo.builtAt,
-    releaseProvider: APP_META.publish.provider,
-    releaseOwner: APP_META.publish.owner,
-    releaseRepo: APP_META.publish.repo,
-    releaseChannelUrl: `https://github.com/${APP_META.publish.owner}/${APP_META.publish.repo}/releases`,
-    environment: config.environment,
   });
+});
+
+// Server-side update metadata proxy (keeps repository host/owner/name strictly private on the server)
+let cachedLatestUpdate: { fetchedAt: number; payload: any } | null = null;
+function fetchLatestReleaseFromUpstream(timeoutMs = 6000): Promise<{
+  statusCode: number;
+  data: any;
+}> {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      {
+        hostname: 'api.github.com',
+        path: `/repos/${encodeURIComponent(APP_META.publish.owner)}/${encodeURIComponent(APP_META.publish.repo)}/releases/latest`,
+        headers: {
+          'User-Agent': `MSK-Logistics-ERP/${APP_META.version}`,
+          Accept: 'application/vnd.github+json',
+        },
+        timeout: timeoutMs,
+      },
+      (upstreamRes) => {
+        let raw = '';
+        upstreamRes.setEncoding('utf8');
+        upstreamRes.on('data', (chunk) => {
+          raw += chunk;
+          if (raw.length > 524288) req.destroy();
+        });
+        upstreamRes.on('end', () => {
+          try {
+            resolve({
+              statusCode: upstreamRes.statusCode || 500,
+              data: raw ? JSON.parse(raw) : null,
+            });
+          } catch {
+            resolve({ statusCode: 502, data: null });
+          }
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('Update service request timed out'));
+    });
+    req.on('error', (err) => reject(err));
+  });
+}
+
+function sanitizeReleaseNotesForClient(rawNotes: string): string {
+  if (!rawNotes || typeof rawNotes !== 'string') return '';
+  const out: string[] = [];
+  for (const rawLine of rawNotes.replace(/\r\n/g, '\n').split('\n')) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      out.push('');
+      continue;
+    }
+    if (/^#{1,6}\s+/.test(trimmed)) {
+      const heading = trimmed.replace(/^#{1,6}\s+/, '');
+      if (/unsigned|pipeline|ci\/cd|github|developer|repository/i.test(heading)) {
+        out.push('### Important Changes');
+      } else {
+        out.push(trimmed);
+      }
+      continue;
+    }
+    const lower = trimmed.toLowerCase();
+    if (
+      /certificate-free release pipeline|allow_unsigned_windows_release|verify-win-unsigned|asar parity|github actions|workflow|ci\/cd|reset-operational-data\.cjs|commit\s+[0-9a-f]{7,}|pull request|push to main|git tag/.test(
+        lower
+      )
+    ) {
+      continue;
+    }
+    if (/unsigned installer notice/.test(lower)) {
+      out.push(
+        '- **Installation Notice**: Windows may display a SmartScreen or Unknown Publisher prompt during installation. Choose More info -> Run anyway to continue installing MSK Logistics ERP.'
+      );
+      continue;
+    }
+    if (/important upgrade note/.test(lower)) {
+      out.push(
+        '- **Upgrade Guidance**: Existing v1.1.4 desktop users can update directly from Check for Updates. Earlier versions should run the new Setup installer over the existing installation without uninstalling so all settings and records remain preserved.'
+      );
+      continue;
+    }
+    if (/clean client-ready seed|server\/prisma\/seed\.ts/.test(lower)) {
+      out.push(
+        '- **Clean Client Setup**: Removed all sample/test records and demo accounts while preserving company profile, official contact details, GST rates, standard invoice terms, bill types, and service presets.'
+      );
+      continue;
+    }
+    if (/zero-state form defaults/.test(lower)) {
+      out.push(
+        '- **Cleaner Invoice Forms**: Empty Container, Credit Note, and Charge Master forms now start with ₹0 default rates and require selecting a party before billing.'
+      );
+      continue;
+    }
+    if (/canonical 4-clause terms default|companysettings\.termsandconditions/.test(lower)) {
+      out.push(
+        '- **Standard Invoice Terms**: Updated default Terms & Conditions to the approved four-clause MSMED payment and GST format.'
+      );
+      continue;
+    }
+    if (/all v1\.1\.4 features preserved/.test(lower)) {
+      out.push(
+        '- **Included Modules**: Party-Wise Charges & Tariffs, official contact number 8425070994, two-table H&T invoice layout, Remarks section, custom Bill Type options, Copy Type selection, and 20/40 container size options.'
+      );
+      continue;
+    }
+    const clean = trimmed
+      .replace(/https?:\/\/(?:api\.)?github\.com\/\S+/gi, '')
+      .replace(/\b(?:tanish0545|msk-logisitics|msk-logistics)\b/gi, '')
+      .replace(/\b(?:verifyUpdateCodeSignature|ALLOW_UNSIGNED_WINDOWS_RELEASE|electron-updater|latest\.yml|app-update\.yml|blockmap|SHA-512|sha512|ASAR|Prisma|Neon PostgreSQL|PostgreSQL|seed\.ts|reset-operational-data\.cjs|verify-win-unsigned\.cjs)\b/gi, '')
+      .replace(/\b(?:server|client|scripts|resources)\/[a-zA-Z0-9._/-]+/g, '')
+      .replace(/\b[0-9a-f]{7,40}\b/g, (m) => (/^[0-9]+$/.test(m) ? m : ''))
+      .replace(/\(\s*[,;:\s]*\)/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (clean && clean !== '-' && clean.length >= 6) out.push(clean);
+  }
+  return out.join('\n').trim();
+}
+
+app.get('/api/system/updates/latest', async (_req: express.Request, res: express.Response) => {
+  const now = Date.now();
+  if (cachedLatestUpdate && now - cachedLatestUpdate.fetchedAt < 60000) {
+    return res.json(cachedLatestUpdate.payload);
+  }
+  try {
+    const { statusCode, data } = await fetchLatestReleaseFromUpstream();
+    if (statusCode === 404) {
+      return res.status(404).json({
+        error: 'No software update is currently available. Please check again later.',
+      });
+    }
+    if (statusCode < 200 || statusCode >= 300 || !data) {
+      return res.status(502).json({
+        error: 'Unable to reach the software update service right now. Please try again later.',
+      });
+    }
+    const assets = Array.isArray(data?.assets) ? data.assets : [];
+    const exeAsset = assets.find((a: any) => String(a?.name || '').toLowerCase().endsWith('.exe'));
+    const hasUpdaterManifest = assets.some((a: any) => String(a?.name || '').toLowerCase() === 'latest.yml');
+    const tag = String(data?.tag_name || '').replace(/^v/i, '').trim();
+    const payload = {
+      version: tag || APP_META.version,
+      releaseDate: data?.published_at || null,
+      releaseName: `MSK Logistics ERP v${tag || APP_META.version}`,
+      releaseNotes: sanitizeReleaseNotesForClient(typeof data?.body === 'string' ? data.body : ''),
+      fileSize: exeAsset?.size ? Number(exeAsset.size) : null,
+      hasDesktopInstaller: Boolean(exeAsset && hasUpdaterManifest),
+    };
+    cachedLatestUpdate = { fetchedAt: now, payload };
+    return res.json(payload);
+  } catch (err: any) {
+    console.warn('[Updates] Failed to fetch latest software release metadata:', err?.message || err);
+    return res.status(502).json({
+      error: 'Unable to reach the software update service right now. Please try again later.',
+    });
+  }
 });
 
 // Read-only live database connectivity verification endpoint (always runs fresh ping)

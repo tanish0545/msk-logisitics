@@ -30,7 +30,7 @@ export function normalizeDatabaseUrl(rawUrl?: string): string | undefined {
     const params = new URLSearchParams(qIdx >= 0 ? trimmed.slice(qIdx + 1) : '');
     if (!params.has('pgbouncer')) params.set('pgbouncer', 'true');
     const existingLimit = parseInt(params.get('connection_limit') || '0', 10) || 0;
-    if (existingLimit < 12) params.set('connection_limit', '12');
+    if (existingLimit <= 0) params.set('connection_limit', '5');
     if (!params.has('connect_timeout')) params.set('connect_timeout', '15');
     if (!params.has('pool_timeout')) params.set('pool_timeout', '20');
     return `${base}?${params.toString()}`;

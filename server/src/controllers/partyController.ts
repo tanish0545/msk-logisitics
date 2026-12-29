@@ -1,5 +1,5 @@
 import { Response } from 'express';
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { logAudit } from '../middleware/audit.js';
 import { GSTService } from '../services/gstService.js';
@@ -75,7 +75,7 @@ export class PartyController {
 
       return res.json(enriched);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -116,7 +116,7 @@ export class PartyController {
         outstanding,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -228,7 +228,7 @@ export class PartyController {
       invalidateDashboardCache();
       return res.status(201).json(party);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -282,7 +282,7 @@ export class PartyController {
       invalidateDashboardCache();
       return res.json(updated);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -323,7 +323,7 @@ export class PartyController {
         party: updated,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -363,7 +363,7 @@ export class PartyController {
         party: updated,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -425,7 +425,7 @@ export class PartyController {
           canArchive: true,
         });
       }
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -559,7 +559,7 @@ export class PartyController {
         rates,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -579,8 +579,6 @@ export class PartyController {
 
       const cleanRates = rates.map((r: any, idx: number) => ({
         id: r.id || `pr-${Date.now()}-${idx + 1}`,
-        chargeMasterId: r.chargeMasterId || null,
-        code: r.code || undefined,
         srNo: idx + 1,
         description: String(r.description || '').trim(),
         hsnSacCode: String(r.hsnSacCode || '996719').trim(),
@@ -619,7 +617,7 @@ export class PartyController {
         rates: cleanRates,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -737,7 +735,7 @@ export class PartyController {
         items: resolvedItems,
       });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -778,7 +776,7 @@ export class PartyController {
         }));
       return res.json(charges);
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -837,7 +835,7 @@ export class PartyController {
 
       return res.status(existingIdx >= 0 ? 200 : 201).json({ ...record, partyId });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 
@@ -874,7 +872,7 @@ export class PartyController {
       });
       return res.json({ message: 'Party charge configuration removed successfully.' });
     } catch (err: any) {
-      return res.status(500).json({ error: err.message });
+      return sendControllerError(res, err, 'Unable to process party request. Please try again.');
     }
   }
 }

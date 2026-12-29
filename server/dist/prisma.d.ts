@@ -16,6 +16,11 @@ export declare function handleDatabaseError(res: {
         json: (body: any) => any;
     };
 }, err: unknown): boolean;
+export declare function sendControllerError(res: {
+    status: (code: number) => {
+        json: (body: any) => any;
+    };
+}, err: unknown, fallbackMessage?: string): any;
 export declare function getDatabaseHealthState(): DatabaseHealthState;
 export declare const prisma: PrismaClientType;
 /**

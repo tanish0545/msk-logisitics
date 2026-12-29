@@ -1,4 +1,4 @@
-import prisma from '../prisma.js';
+import prisma, { sendControllerError } from '../prisma.js';
 const searchCache = new Map();
 const SEARCH_CACHE_TTL_MS = 15 * 1000; // 15 seconds
 const MAX_CACHE_ENTRIES = 200;
@@ -104,7 +104,7 @@ export class SearchController {
             return res.json(result);
         }
         catch (err) {
-            return res.status(500).json({ error: err.message });
+            return sendControllerError(res, err, 'Unable to complete search. Please try again.');
         }
     }
 }
