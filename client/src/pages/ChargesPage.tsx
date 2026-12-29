@@ -502,7 +502,7 @@ export const ChargesPage: React.FC = () => {
       category: 'LOGISTICS',
       hsnSacCode: '996719',
       unit: 'PER_CONTAINER',
-      defaultRate: 1000,
+      defaultRate: 0,
       gstRate: 18.0,
       isActive: true,
       description: '',

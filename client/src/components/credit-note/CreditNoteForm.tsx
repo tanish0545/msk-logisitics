@@ -92,10 +92,10 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
       id: 'row-1',
       containerNumber: '',
       containerSize: '40 FT',
-      description: 'Handling & Transportation Rate Adjustment',
-      rate: 5000,
+      description: '',
+      rate: 0,
       quantity: 1,
-      amount: 5000,
+      amount: 0,
     },
   ]);
 
@@ -190,9 +190,9 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
           containerNumber: c.containerNumber,
           containerSize: c.containerSize || '40ft',
           description: `Credit adjustment on container ${c.containerNumber}`,
-          rate: 2000,
+          rate: 0,
           quantity: 1,
-          amount: 2000,
+          amount: 0,
         }));
         setRows(newRows);
       } else if (full.items && full.items.length > 0) {
@@ -201,9 +201,9 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
           containerNumber: item.containerNumber || '',
           containerSize: item.containerSize || '40ft',
           description: `Rate adjustment: ${item.description}`,
-          rate: Math.round(item.amount * 0.1) || 1000, // default 10% credit or 1000
+          rate: 0,
           quantity: 1,
-          amount: Math.round(item.amount * 0.1) || 1000,
+          amount: 0,
         }));
         setRows(newRows);
       }

@@ -1,5 +1,21 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.5
+
+> **Unsigned Windows Release Notice**: This Windows installer is **unsigned** (no Authenticode certificate). Windows may display **Unknown Publisher** and **Microsoft Defender SmartScreen ("Windows protected your PC")** warnings during download or installation. SHA-512 checksum verification remains enabled via `latest.yml`.
+
+> **Upgrade Note**: Installations already on **v1.1.4** carry `verifyUpdateCodeSignature: false` in `resources/app-update.yml` and can update directly via **Check for Updates → Download & Install Update → Restart & Apply Update**. Installations on **v1.1.2 or earlier** should download the Setup EXE manually and install directly over the existing installation **without uninstalling first** (`%APPDATA%` and database records are preserved).
+
+### Improvements
+- **Zero-State Invoice Form Defaults**: Zeroed hardcoded rates in Empty Container Bill, Credit Note, and General Charge Master add modal, and removed automatic preselection of the first customer in Empty Container Bill creation.
+- **Clean Client-Ready Database Seed (`server/prisma/seed.ts`)**: Permanently removed all fabricated demo transactions and hardcoded demo login accounts/passwords while preserving canonical MSK/ICICI defaults, GST rates (`9/9/18`), 4-clause Terms & Conditions, 3 Bill Type options, 11 canonical H&T presets (`defaultRate = 0`), and 3 WhatsApp templates.
+- **Secure One-Time Operational Data Reset Script (`scripts/reset-operational-data.cjs`)**: Dry-run by default with strict guards, verified backup outside the repository, FK-safe transactional deletion, sequence reset, and active `ADMIN` lockout protection.
+
+### Important Changes
+- **Preserved Features**: All v1.1.4 features (Party-Wise Charges & Tariffs, official contact number `8425070994`, H&T two-table layout, Remarks, persistent Bill Type options, Copy Type, and `20`/`40` container sizes) remain intact.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.4
 
 > **Unsigned Windows Release Notice**: This Windows installer is **unsigned** (no Authenticode certificate). Windows may display **Unknown Publisher** and **Microsoft Defender SmartScreen ("Windows protected your PC")** warnings during download or installation. SHA-512 checksum verification remains enabled via `latest.yml`.

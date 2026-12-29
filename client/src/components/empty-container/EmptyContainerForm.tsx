@@ -55,11 +55,11 @@ interface ChargeRow {
 }
 
 const PRESET_CHARGES = [
-  { label: 'Transportation', description: 'Transportation Charges (From CFS to To CFS)', hsnSacCode: '996519', defaultRate: 4500, linkToContainers: true },
-  { label: 'Lift-On (LoLo)', description: 'Empty Container Lift-On (LoLo) Fees', hsnSacCode: '996719', defaultRate: 1500, linkToContainers: true },
-  { label: 'Storage', description: 'Empty Depot Ground Storage Charges', hsnSacCode: '996711', defaultRate: 450, linkToContainers: true },
-  { label: 'Haulage', description: 'Empty Container Terminal Drayage & Haulage', hsnSacCode: '996511', defaultRate: 3800, linkToContainers: true },
-  { label: 'Survey / Cleaning', description: 'Terminal Survey & Cleaning Charges', hsnSacCode: '996713', defaultRate: 850, linkToContainers: true },
+  { label: 'Transportation', description: 'Transportation Charges (From CFS to To CFS)', hsnSacCode: '996519', defaultRate: 0, linkToContainers: true },
+  { label: 'Lift-On (LoLo)', description: 'Empty Container Lift-On (LoLo) Fees', hsnSacCode: '996719', defaultRate: 0, linkToContainers: true },
+  { label: 'Storage', description: 'Empty Depot Ground Storage Charges', hsnSacCode: '996711', defaultRate: 0, linkToContainers: true },
+  { label: 'Haulage', description: 'Empty Container Terminal Drayage & Haulage', hsnSacCode: '996511', defaultRate: 0, linkToContainers: true },
+  { label: 'Survey / Cleaning', description: 'Terminal Survey & Cleaning Charges', hsnSacCode: '996713', defaultRate: 0, linkToContainers: true },
 ];
 
 export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
@@ -262,12 +262,10 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
         if (settingsData) setSettings(settingsData);
 
         if (!initialInvoice) {
-          // Apply initial party if provided
+          // Apply initial party ONLY if explicitly passed (never preselect a customer)
           if (initialParty && initialParty.id) {
             const match = partiesData.find((p: Party) => p.id === initialParty.id);
             if (match) applyParty(match);
-          } else if (partiesData.length > 0 && !partyId) {
-            applyParty(partiesData[0]);
           }
         }
       })
@@ -358,7 +356,7 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
     const newId = `ch-${Date.now()}`;
     const nextSr = charges.length + 1;
     const qty = preset?.linkToContainers ? Math.max(1, containers.length) : 1;
-    const rate = preset ? preset.defaultRate : 1000;
+    const rate = preset ? Number(preset.defaultRate || 0) : 0;
     const newCharge: ChargeRow = {
       id: newId,
       srNo: nextSr,

@@ -1,6 +1,20 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.4`**
+> Current release: **`v1.1.5`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.5
+
+> **Unsigned Windows Release Notice**: This Windows installer is **unsigned** (no Authenticode certificate). Windows may show **Unknown Publisher** and **Microsoft Defender SmartScreen ("Windows protected your PC")** warnings. SHA-512 integrity metadata is published in `latest.yml` and verified by `electron-updater`.
+
+### Improvements
+- **Clean Client-Ready Seed (`server/prisma/seed.ts`)**: Removed all fabricated demo parties, exporters, jobs, containers, invoices, payments, WhatsApp logs, audit logs, and hardcoded demo login accounts/passwords. Preserves canonical `CompanySettings` (phone `8425070994`, ICICI bank details, 4-clause T&C, GST `9/9/18`), 3 `BillTypeOption` entries, 11 canonical H&T `ChargeMaster` presets with `defaultRate = 0`, 3 `WhatsAppTemplate` definitions, and requires an existing active `ADMIN` (or `INITIAL_ADMIN_EMAIL` / `INITIAL_ADMIN_PASSWORD` env vars).
+- **Zero-State Invoice Form Defaults**: Zeroed hardcoded initial rates in `EmptyContainerForm.tsx`, `CreditNoteForm.tsx`, and `ChargesPage.tsx` (`Add Default Charge`), and removed automatic preselection of the first party in `EmptyContainerForm.tsx`.
+- **Canonical 4-Clause Terms Default**: Updated `CompanySettings.termsAndConditions` schema default to the standard 4-clause MSMED terms.
+
+### Important Changes
+- **Secure One-Time Operational Data Reset Utility (`scripts/reset-operational-data.cjs`)**: Defaults to `--dry-run`, enforces `RESET_OPERATIONAL_DATA=true` + `--confirm="RESET MSK OPERATIONAL DATA"`, creates & validates a timestamped backup outside the repo before deletion, deletes operational data in FK-safe transaction order, resets sequence counters to `0` (`nextInvoiceSeq = 1`), and zeros `ChargeMaster.defaultRate`. Never runs automatically.
 
 ---
 
