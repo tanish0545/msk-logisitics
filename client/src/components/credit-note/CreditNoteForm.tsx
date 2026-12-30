@@ -39,13 +39,13 @@ interface AdjustmentRow {
 }
 
 const REASON_OPTIONS = [
-  'Rate Difference / Overcharge',
-  'Volume Rebate / Special Discount',
-  'Container Detention Charges Waiver',
-  'Handling & Transportation Rate Correction',
-  'Cargo Shortage / Discrepancy Adjustment',
-  'Service Quality Credit Adjustment',
-  'Other Operational Credit Adjustment',
+  'RATE DIFFERENCE / OVERCHARGE',
+  'VOLUME REBATE / SPECIAL DISCOUNT',
+  'CONTAINER DETENTION CHARGES WAIVER',
+  'HANDLING & TRANSPORTATION RATE CORRECTION',
+  'CARGO SHORTAGE / DISCREPANCY ADJUSTMENT',
+  'SERVICE QUALITY CREDIT ADJUSTMENT',
+  'OTHER OPERATIONAL CREDIT ADJUSTMENT',
 ];
 
 export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
@@ -92,10 +92,10 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
       id: 'row-1',
       containerNumber: '',
       containerSize: '40 FT',
-      description: 'Handling & Transportation Rate Adjustment',
-      rate: 5000,
+      description: 'HANDLING & TRANSPORTATION RATE ADJUSTMENT',
+      rate: 0,
       quantity: 1,
-      amount: 5000,
+      amount: 0,
     },
   ]);
 

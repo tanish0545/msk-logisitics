@@ -1,6 +1,17 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.9`**
+> Current release: **`v1.1.10`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.10
+
+### Improvements
+- **Standardized UPPERCASE Charge Master & Deduplication**: Merged case-only duplicate service entries (`CHG-FUM-06` → `HT-07`, `CHG-HAZ-04` → `HT-04`, `CHG-PLY-05` → `HT-05`) while strictly preserving historical invoice item descriptions, SAC codes, units, and rates. Standardized all 16 remaining Charge Master descriptions to trimmed uppercase with `no-store` live reads.
+- **Automation-First Billing Forms**: Standardized service presets across Credit Note, Empty Container, Forwarding, and H&T bills to uppercase, connected Forwarding and Empty Container forms directly to the live Charge Master dropdowns (with deduplication), and removed hardcoded non-zero demo defaults (`₹5,000` Credit Note row, `₹1,000` custom charge row).
+
+### Bug Fixes
+- **Duplicate Prevention & Audit Logging**: Added case-insensitive `409 Conflict` duplicate protection on Charge Master create/update, deletion protection for referenced services, and `UPDATE` / `DELETE` audit logging.
 
 ---
 

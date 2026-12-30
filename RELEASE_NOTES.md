@@ -1,5 +1,19 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.10
+
+> **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
+
+### Improvements
+- **Clean, Standardized Charge Master**: Removed case-only duplicate service entries and standardized all shared service descriptions to UPPERCASE across Charge Master and billing forms while keeping all historical invoice descriptions and approved default rates intact.
+- **Automation-First Service Selection**: Forwarding and Empty Container billing forms now pull live services directly from Charge Master with automatic default SAC, GST, and rate population while retaining full manual override support.
+
+### Bug Fixes
+- **Duplicate & Reference Protection**: Blocked duplicate case-insensitive service names on create/edit, blocked deletion of services already used on invoices, and zeroed hardcoded demo rate defaults on new Credit Note and custom charge rows.
+- **Audit History**: Added full audit logging for Charge Master updates and deletions.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.9
 
 > **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.

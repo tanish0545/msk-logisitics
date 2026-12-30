@@ -1,5 +1,6 @@
 import { Response } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
+export declare function normalizeChargeName(name?: unknown): string;
 export declare function ensureDefaultHtChargesInDb(): Promise<{
     ensured: number;
 }>;

@@ -7,6 +7,14 @@ import { DEFAULT_HT_SERVICE_SPECS, HT_DEFAULT_SAC_CODE } from '../constants/htCh
 let htSeedPromise: Promise<void> | null = null;
 let htSeedDone = false;
 
+export function normalizeChargeName(name?: unknown): string {
+  return String(name ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+function normalizeUnitCode(unit?: unknown): string {
+  return String(unit ?? 'PER_CONTAINER').trim().replace(/\s+/g, '_').toUpperCase() || 'PER_CONTAINER';
+}
+
 export async function ensureDefaultHtChargesInDb(): Promise<{ ensured: number }> {
   if (htSeedDone) return { ensured: DEFAULT_HT_SERVICE_SPECS.length };
   if (htSeedPromise) {
@@ -31,12 +39,14 @@ export async function ensureDefaultHtChargesInDb(): Promise<{ ensured: number }>
   htSeedPromise = (async () => {
     try {
       const existing = await prisma.chargeMaster.findMany({
-        select: { id: true, code: true, defaultRate: true },
+        select: { id: true, code: true, name: true, defaultRate: true },
       });
       const byCode = new Map(existing.map((c) => [c.code, c]));
+      const byNormName = new Set(existing.map((c) => normalizeChargeName(c.name)));
 
       for (const spec of DEFAULT_HT_SERVICE_SPECS) {
-        if (byCode.has(spec.code)) continue;
+        const normSpecName = normalizeChargeName(spec.name);
+        if (byCode.has(spec.code) || byNormName.has(normSpecName)) continue;
         const legacySource = spec.legacyRateSourceCode ? byCode.get(spec.legacyRateSourceCode) : undefined;
         const fallbackRate = legacySource && legacySource.defaultRate > 0
           ? legacySource.defaultRate
@@ -48,7 +58,7 @@ export async function ensureDefaultHtChargesInDb(): Promise<{ ensured: number }>
           update: {},
           create: {
             code: spec.code,
-            name: spec.name,
+            name: normSpecName,
             category: 'HANDLING_TRANSPORT',
             hsnSacCode: HT_DEFAULT_SAC_CODE,
             unit: 'PER_CONTAINER',
@@ -58,6 +68,7 @@ export async function ensureDefaultHtChargesInDb(): Promise<{ ensured: number }>
             description: `Standard H&T service preset (SAC ${HT_DEFAULT_SAC_CODE})`,
           },
         });
+        byNormName.add(normSpecName);
       }
       htSeedDone = true;
     } catch (err) {
@@ -90,6 +101,8 @@ export class ChargeController {
   }
   static async getAll(req: AuthRequest, res: Response) {
     try {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
       await ensureDefaultHtChargesInDb();
       const { category, activeOnly } = req.query;
       const where: any = {};
@@ -126,12 +139,20 @@ export class ChargeController {
   static async create(req: AuthRequest, res: Response) {
     try {
       const { code, name, category = 'LOGISTICS', hsnSacCode = '996719', unit = 'PER_CONTAINER', defaultRate = 0, gstRate = 18.0, isActive = true, description } = req.body;
-      const trimmedName = String(name || '').trim();
+      const trimmedName = normalizeChargeName(name);
       if (!trimmedName) return res.status(400).json({ error: 'Charge Name is required' });
 
-      let chargeCode = String(code || '').trim();
+      const allExisting = await prisma.chargeMaster.findMany({ select: { id: true, code: true, name: true } });
+      const dupName = allExisting.find((row) => normalizeChargeName(row.name) === trimmedName);
+      if (dupName) {
+        return res.status(409).json({
+          error: `Service description "${trimmedName}" already exists (${dupName.code}). Please edit the existing Charge Master entry instead of creating a duplicate.`,
+        });
+      }
+
+      let chargeCode = String(code || '').trim().toUpperCase();
       if (chargeCode) {
-        const duplicate = await prisma.chargeMaster.findUnique({ where: { code: chargeCode } });
+        const duplicate = allExisting.find((row) => String(row.code || '').toUpperCase() === chargeCode);
         if (duplicate) {
           return res.status(409).json({
             error: `Charge code '${chargeCode}' already exists (${duplicate.name}). Please edit the existing record or choose a different code.`,
@@ -139,9 +160,8 @@ export class ChargeController {
         }
       } else {
         // Allocate max numeric CHG-NNN + 1 (never count + 1, which collides after deletions)
-        const existingCodes = await prisma.chargeMaster.findMany({ select: { code: true } });
         let maxNum = 0;
-        for (const row of existingCodes) {
+        for (const row of allExisting) {
           const m = String(row.code || '').match(/^CHG-(\d+)$/i);
           if (m) {
             const n = parseInt(m[1], 10);
@@ -157,11 +177,11 @@ export class ChargeController {
           name: trimmedName,
           category,
           hsnSacCode: String(hsnSacCode || '996719').trim(),
-          unit: String(unit || 'PER_CONTAINER').trim(),
+          unit: normalizeUnitCode(unit),
           defaultRate: Number(defaultRate || 0),
           gstRate: Number(gstRate !== undefined ? gstRate : 18.0),
           isActive: Boolean(isActive),
-          description: description !== undefined ? String(description) : null,
+          description: description !== undefined && description !== null ? String(description).trim() || null : null,
         },
       });
 
@@ -182,15 +202,51 @@ export class ChargeController {
   static async update(req: AuthRequest, res: Response) {
     try {
       const { id } = req.params;
-      const data = { ...req.body };
-      delete data.id;
+      const existing = await prisma.chargeMaster.findUnique({ where: { id } });
+      if (!existing) return res.status(404).json({ error: 'Charge Master record not found.' });
 
+      const data: any = { ...req.body };
+      delete data.id;
+      delete data.createdAt;
+      delete data.updatedAt;
+
+      if (data.name !== undefined) {
+        const canonical = normalizeChargeName(data.name);
+        if (!canonical) return res.status(400).json({ error: 'Charge Name cannot be blank.' });
+        const others = await prisma.chargeMaster.findMany({
+          where: { id: { not: id } },
+          select: { code: true, name: true },
+        });
+        const dup = others.find((r) => normalizeChargeName(r.name) === canonical);
+        if (dup) {
+          return res.status(409).json({
+            error: `Service description "${canonical}" already exists (${dup.code}). Duplicate service names are not allowed.`,
+          });
+        }
+        data.name = canonical;
+      }
+      if (data.code !== undefined) data.code = String(data.code).trim().toUpperCase();
+      if (data.hsnSacCode !== undefined) data.hsnSacCode = String(data.hsnSacCode).trim();
+      if (data.unit !== undefined) data.unit = normalizeUnitCode(data.unit);
+      if (data.description !== undefined) {
+        data.description = data.description !== null ? String(data.description).trim() || null : null;
+      }
       if (data.defaultRate !== undefined) data.defaultRate = Number(data.defaultRate);
       if (data.gstRate !== undefined) data.gstRate = Number(data.gstRate);
 
       const updated = await prisma.chargeMaster.update({
         where: { id },
         data,
+      });
+
+      await logAudit({
+        action: 'UPDATE',
+        entityType: 'CHARGE',
+        entityId: updated.id,
+        details: `Updated charge: ${updated.name} (${updated.code})`,
+        oldValues: existing,
+        newValues: updated,
+        req,
       });
 
       return res.json(updated);
@@ -202,7 +258,25 @@ export class ChargeController {
   static async delete(req: AuthRequest, res: Response) {
     try {
       const { id } = req.params;
+      const existing = await prisma.chargeMaster.findUnique({
+        where: { id },
+        include: { _count: { select: { invoiceItems: true } } },
+      });
+      if (!existing) return res.status(404).json({ error: 'Charge Master record not found.' });
+      if (existing._count.invoiceItems > 0) {
+        return res.status(400).json({
+          error: `Cannot delete "${existing.name}" because it is referenced by ${existing._count.invoiceItems} historical invoice item(s). Deactivate it instead.`,
+        });
+      }
       await prisma.chargeMaster.delete({ where: { id } });
+      await logAudit({
+        action: 'DELETE',
+        entityType: 'CHARGE',
+        entityId: id,
+        details: `Deleted unused charge: ${existing.name} (${existing.code})`,
+        oldValues: existing,
+        req,
+      });
       return res.json({ message: 'Charge deleted successfully' });
     } catch (err: any) {
       return sendControllerError(res, err, 'Unable to process charge request. Please try again.');

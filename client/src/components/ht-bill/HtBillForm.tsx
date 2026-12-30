@@ -852,29 +852,30 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
   const handleSyncDaysToCharges = () => {
     setCharges((prev) =>
       prev.map((ch) => {
-        if (ch.description.includes('Empty Container Depot Supervision')) {
+        const upper = ch.description.toUpperCase();
+        if (upper.includes('EMPTY CONTAINER DEPOT SUPERVISION')) {
           const qty = totalContainerDays.emptyDays || 1;
           return {
             ...ch,
-            description: `Empty Container Depot Supervision & Detention Fees (Total ${qty} Days)`,
+            description: `EMPTY CONTAINER DEPOT SUPERVISION & DETENTION FEES (TOTAL ${qty} DAYS)`,
             quantity: qty,
             amount: ch.rate * qty,
           };
         }
-        if (ch.description.includes('Cargo Staging & Warehouse Handling') || ch.description.includes('Carting Days')) {
+        if (upper.includes('CARGO STAGING & WAREHOUSE HANDLING') || upper.includes('CARTING DAYS')) {
           const qty = totalContainerDays.cargoDays || 1;
           return {
             ...ch,
-            description: `Cargo Staging & Warehouse Handling (Carting Days: Total ${qty} Days)`,
+            description: `CARGO STAGING & WAREHOUSE HANDLING (CARTING DAYS: TOTAL ${qty} DAYS)`,
             quantity: qty,
             amount: ch.rate * qty,
           };
         }
-        if (ch.description.includes('Loaded Ground Rent')) {
+        if (upper.includes('LOADED GROUND RENT')) {
           const qty = totalContainerDays.loadedDays || 1;
           return {
             ...ch,
-            description: `Loaded Ground Rent & Port Terminal Storage (Loaded Days: Total ${qty} Days)`,
+            description: `LOADED GROUND RENT & PORT TERMINAL STORAGE (LOADED DAYS: TOTAL ${qty} DAYS)`,
             quantity: qty,
             amount: ch.rate * qty,
           };

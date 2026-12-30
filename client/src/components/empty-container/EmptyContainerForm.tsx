@@ -55,11 +55,11 @@ interface ChargeRow {
 }
 
 const PRESET_CHARGES = [
-  { label: 'Transportation', description: 'Transportation Charges (From CFS to To CFS)', hsnSacCode: '996519', defaultRate: 4500, linkToContainers: true },
-  { label: 'Lift-On (LoLo)', description: 'Empty Container Lift-On (LoLo) Fees', hsnSacCode: '996719', defaultRate: 1500, linkToContainers: true },
-  { label: 'Storage', description: 'Empty Depot Ground Storage Charges', hsnSacCode: '996711', defaultRate: 450, linkToContainers: true },
-  { label: 'Haulage', description: 'Empty Container Terminal Drayage & Haulage', hsnSacCode: '996511', defaultRate: 3800, linkToContainers: true },
-  { label: 'Survey / Cleaning', description: 'Terminal Survey & Cleaning Charges', hsnSacCode: '996713', defaultRate: 850, linkToContainers: true },
+  { label: 'TRANSPORTATION', description: 'TRANSPORTATION CHARGES (FROM CFS TO TO CFS)', hsnSacCode: '996519', defaultRate: 4500, linkToContainers: true },
+  { label: 'LIFT-ON (LOLO)', description: 'EMPTY CONTAINER LIFT-ON (LOLO) FEES', hsnSacCode: '996719', defaultRate: 1500, linkToContainers: true },
+  { label: 'STORAGE', description: 'EMPTY DEPOT GROUND STORAGE CHARGES', hsnSacCode: '996711', defaultRate: 450, linkToContainers: true },
+  { label: 'HAULAGE', description: 'EMPTY CONTAINER TERMINAL DRAYAGE & HAULAGE', hsnSacCode: '996511', defaultRate: 3800, linkToContainers: true },
+  { label: 'SURVEY / CLEANING', description: 'TERMINAL SURVEY & CLEANING CHARGES', hsnSacCode: '996713', defaultRate: 850, linkToContainers: true },
 ];
 
 export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
@@ -72,6 +72,7 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
   // Master Data
   const [parties, setParties] = useState<Party[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [masterCharges, setMasterCharges] = useState<any[]>([]);
   const [loadingMasters, setLoadingMasters] = useState(false);
   const [settings, setSettings] = useState<any>(null);
   const { submittingRef, createdInvoiceIdRef, getSubmissionKey, markSaved } = useInvoiceSubmissionGuard(
@@ -255,11 +256,13 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
       api.getParties().catch(() => []),
       api.getJobs().catch(() => []),
       api.getSettings().catch(() => null),
+      api.getCharges(true).catch(() => []),
     ])
-      .then(([partiesData, jobsData, settingsData]) => {
+      .then(([partiesData, jobsData, settingsData, chargesData]) => {
         setParties(partiesData);
         setJobs(jobsData);
         if (settingsData) setSettings(settingsData);
+        setMasterCharges(Array.isArray(chargesData) ? chargesData : []);
 
         if (!initialInvoice) {
           // Apply initial party ONLY if explicitly passed (never preselect a customer)
@@ -356,12 +359,15 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
     const newId = `ch-${Date.now()}`;
     const nextSr = charges.length + 1;
     const qty = preset?.linkToContainers ? Math.max(1, containers.length) : 1;
-    const rate = preset ? preset.defaultRate : 1000;
+    const rate = preset ? Number(preset.defaultRate ?? 0) : 0;
+    const desc = preset
+      ? String(preset.description || preset.name || '').trim().replace(/\s+/g, ' ').toUpperCase()
+      : 'CUSTOM DEPOT HANDLING CHARGE';
     const newCharge: ChargeRow = {
       id: newId,
       srNo: nextSr,
-      description: preset ? preset.description : 'Custom Depot Handling Charge',
-      hsnSacCode: preset ? preset.hsnSacCode : '996719',
+      description: desc,
+      hsnSacCode: preset ? (preset.hsnSacCode || '996719') : '996719',
       rate,
       quantity: qty,
       amount: Math.round(rate * qty * 100) / 100,
@@ -987,6 +993,24 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-[10px] text-slate-500 font-semibold mr-1">Add Preset:</span>
+                {masterCharges.length > 0 && (
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      const picked = masterCharges.find((mc) => mc.id === e.target.value);
+                      if (picked) addChargeRow({ description: picked.name, hsnSacCode: picked.hsnSacCode, defaultRate: picked.defaultRate });
+                      e.target.value = '';
+                    }}
+                    className="px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-700 font-semibold text-[10.5px]"
+                  >
+                    <option value="">+ From Charge Master...</option>
+                    {masterCharges.map((mc) => (
+                      <option key={mc.id} value={mc.id}>
+                        {String(mc.name || '').toUpperCase()} ({mc.hsnSacCode})
+                      </option>
+                    ))}
+                  </select>
+                )}
                 {PRESET_CHARGES.map((preset, idx) => (
                   <button
                     key={idx}

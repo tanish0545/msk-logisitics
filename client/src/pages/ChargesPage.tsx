@@ -55,6 +55,7 @@ const UNIT_OPTIONS = [
 
 const formatUnitLabel = (unit?: string) => String(unit || 'PER_CONTAINER').replace(/_/g, ' ');
 const normalizeDescKey = (desc?: string) => String(desc || '').trim().replace(/\s+/g, ' ').toLowerCase();
+const canonicalUpper = (desc?: string) => String(desc || '').trim().replace(/\s+/g, ' ').toUpperCase();
 
 const makeBlankDraftRow = (): DraftTariffInput => ({
   tempId: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -75,7 +76,7 @@ const normalizePartyTariffs = (raw?: PartyCharge[] | any[]): PartyTariffRow[] =>
       chargeMasterId: r.chargeMasterId || null,
       code: r.code || undefined,
       srNo: idx + 1,
-      description: String(r.description || r.chargeName || '').trim(),
+      description: canonicalUpper(r.description || r.chargeName || ''),
       hsnSacCode: String(r.hsnSacCode || '996719').trim(),
       unit: String(r.unit || 'PER_CONTAINER').trim(),
       rate: Number(r.rate) || 0,
@@ -289,7 +290,7 @@ export const ChargesPage: React.FC = () => {
     }
 
     const validDrafts = tariffDraftRows
-      .map((r) => ({ ...r, description: r.description.trim() }))
+      .map((r) => ({ ...r, description: canonicalUpper(r.description) }))
       .filter((r) => r.description.length > 0);
 
     if (validDrafts.length === 0) {
@@ -502,7 +503,7 @@ export const ChargesPage: React.FC = () => {
       category: 'LOGISTICS',
       hsnSacCode: '996719',
       unit: 'PER_CONTAINER',
-      defaultRate: 1000,
+      defaultRate: 0,
       gstRate: 18.0,
       isActive: true,
       description: '',
@@ -520,15 +521,21 @@ export const ChargesPage: React.FC = () => {
     e.preventDefault();
     setSavingGeneral(true);
     try {
+      const normalizedPayload = {
+        ...generalForm,
+        name: canonicalUpper(generalForm.name),
+        hsnSacCode: String(generalForm.hsnSacCode || '').trim(),
+      };
       if (isEditingGeneral) {
-        await api.updateCharge(generalForm.id, generalForm);
+        await api.updateCharge(generalForm.id, normalizedPayload);
       } else {
-        await api.createCharge(generalForm);
+        await api.createCharge(normalizedPayload);
       }
       setIsGeneralModalOpen(false);
       fetchCharges();
     } catch (err: any) {
-      alert(err.message);
+      showPartyFeedback('error', err?.message || 'Unable to save charge.');
+      alert(err?.message || 'Unable to save charge.');
     } finally {
       setSavingGeneral(false);
     }
@@ -1206,8 +1213,8 @@ export const ChargesPage: React.FC = () => {
           </div>
 
           <datalist id="charge-master-suggestions">
-            {charges.map((c) => (
-              <option key={c.id} value={c.name} />
+            {Array.from(new Map(charges.map((c) => [canonicalUpper(c.name), c])).values()).map((c) => (
+              <option key={c.id} value={canonicalUpper(c.name)} />
             ))}
           </datalist>
 
@@ -1260,9 +1267,9 @@ export const ChargesPage: React.FC = () => {
                 type="text"
                 required
                 value={generalForm.name}
-                onChange={(e) => setGeneralForm({ ...generalForm, name: e.target.value })}
-                placeholder="e.g. Handling & Transportation Loaded Container"
-                className="w-full rounded border border-slate-300 p-2"
+                onChange={(e) => setGeneralForm({ ...generalForm, name: e.target.value.toUpperCase() })}
+                placeholder="e.g. HANDLING & TRANSPORTATION LOADED CONTAINER"
+                className="w-full rounded border border-slate-300 p-2 uppercase"
               />
             </div>
             <div>

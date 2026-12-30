@@ -47,18 +47,18 @@ export interface ForwardingChargeItem {
 }
 
 export const EXCEL_DEFAULT_SERVICES = [
-  { id: 'srv-1', description: 'Ocean Freight', hsnSacCode: '996511', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-2', description: 'Transportation Charges', hsnSacCode: '996511', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-3', description: 'CFS Charges', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-4', description: 'Terminal Handling Charges', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-5', description: 'Port / Terminal Charges', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-6', description: 'Documentation Charges', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-7', description: 'Customs Clearance Charges', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-8', description: 'CHA / Agency Charges', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-9', description: 'Loading / Unloading', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-10', description: 'Stuffing / Destuffing', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-11', description: 'Detention / Demurrage', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
-  { id: 'srv-12', description: 'Other Logistics Charges', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-1', description: 'OCEAN FREIGHT', hsnSacCode: '996511', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-2', description: 'TRANSPORTATION CHARGES', hsnSacCode: '996511', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-3', description: 'CFS CHARGES', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-4', description: 'TERMINAL HANDLING CHARGES', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-5', description: 'PORT / TERMINAL CHARGES', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-6', description: 'DOCUMENTATION CHARGES', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-7', description: 'CUSTOMS CLEARANCE CHARGES', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-8', description: 'CHA / AGENCY CHARGES', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-9', description: 'LOADING / UNLOADING', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-10', description: 'STUFFING / DESTUFFING', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-11', description: 'DETENTION / DEMURRAGE', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
+  { id: 'srv-12', description: 'OTHER LOGISTICS CHARGES', hsnSacCode: '996719', defaultRate: 0, defaultGstRate: 18 },
 ];
 
 export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
@@ -70,6 +70,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
   // Master Data
   const [parties, setParties] = useState<Party[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [masterCharges, setMasterCharges] = useState<any[]>([]);
   const [settings, setSettings] = useState<any>(null);
   const [loadingMasters, setLoadingMasters] = useState(false);
   const { submittingRef, createdInvoiceIdRef, getSubmissionKey, markSaved } = useInvoiceSubmissionGuard(isOpen);
@@ -139,14 +140,16 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
     const loadData = async () => {
       setLoadingMasters(true);
       try {
-        const [partiesRes, jobsRes, settingsRes] = await Promise.all([
+        const [partiesRes, jobsRes, settingsRes, chargesRes] = await Promise.all([
           api.getParties().catch(() => []),
           api.getJobs().catch(() => []),
           api.getSettings().catch(() => null),
+          api.getCharges(true).catch(() => []),
         ]);
         setParties(partiesRes);
         setJobs(jobsRes);
         if (settingsRes) setSettings(settingsRes);
+        setMasterCharges(Array.isArray(chargesRes) ? chargesRes : []);
 
         // Preview next sequence number for Forwarding Bill
         try {
@@ -209,7 +212,7 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
               return {
                 id: `party-fwd-${idx + 1}`,
                 srNo: idx + 1,
-                description: pc.chargeName + (pc.description ? ` (${pc.description})` : ''),
+                description: String(pc.chargeName + (pc.description ? ` (${pc.description})` : '')).trim().toUpperCase(),
                 hsnSacCode: pc.chargeMaster?.hsnSacCode || '996719',
                 quantity: q,
                 rate: r,
@@ -301,8 +304,28 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
     ]);
   };
 
+  const mergedServiceCatalog = React.useMemo(() => {
+    const byUpper = new Map<string, { id: string; description: string; hsnSacCode: string; defaultRate: number; defaultGstRate: number }>();
+    for (const mc of masterCharges) {
+      const key = String(mc.name || '').trim().replace(/\s+/g, ' ').toUpperCase();
+      if (!key || byUpper.has(key)) continue;
+      byUpper.set(key, {
+        id: `mc-${mc.id}`,
+        description: key,
+        hsnSacCode: mc.hsnSacCode || '996719',
+        defaultRate: Number(mc.defaultRate) || 0,
+        defaultGstRate: mc.gstRate !== undefined ? Number(mc.gstRate) : 18,
+      });
+    }
+    for (const s of EXCEL_DEFAULT_SERVICES) {
+      const key = s.description.toUpperCase();
+      if (!byUpper.has(key)) byUpper.set(key, { ...s, description: key });
+    }
+    return Array.from(byUpper.values());
+  }, [masterCharges]);
+
   const handleAddPresetService = (serviceDescription: string) => {
-    const preset = EXCEL_DEFAULT_SERVICES.find((s) => s.description === serviceDescription);
+    const preset = mergedServiceCatalog.find((s) => s.description === serviceDescription);
     if (!preset) return;
     const nextSr = chargeItems.length + 1;
     setChargeItems([
@@ -998,8 +1021,8 @@ export const ForwardingBillForm: React.FC<ForwardingBillFormProps> = ({
                     onChange={(e) => handleAddPresetService(e.target.value)}
                     className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-white focus:outline-none focus:ring-1 focus:ring-red-500"
                   >
-                    <option value="">+ Add from 12 Standard Services...</option>
-                    {EXCEL_DEFAULT_SERVICES.map((s) => (
+                    <option value="">+ Add from Standard &amp; Master Services...</option>
+                    {mergedServiceCatalog.map((s) => (
                       <option key={s.id} value={s.description}>
                         {s.description} ({s.hsnSacCode})
                       </option>
