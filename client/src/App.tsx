@@ -32,6 +32,7 @@ const DataEntryModule = lazy(() => import('./pages/DataEntryModule').then((m) =>
 const OperatorDashboard = lazy(() => import('./pages/OperatorDashboard').then((m) => ({ default: m.OperatorDashboard })));
 const CartingDetailsPage = lazy(() => import('./pages/CartingDetailsPage').then((m) => ({ default: m.CartingDetailsPage })));
 const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
+const HelpGuidePage = lazy(() => import('./pages/HelpGuidePage').then((m) => ({ default: m.HelpGuidePage })));
 
 // Heavy Modals & Print Views
 const GlobalSearchModal = lazy(() => import('./components/layout/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })));
@@ -81,7 +82,7 @@ const MainApp: React.FC = () => {
     const matchInvoice = p.match(/\/(?:admin|account|operator)\/invoices(?:\/(.+))?/);
     if (matchInvoice) return 'invoices';
     const matchTab = p.match(/\/(?:admin|account|operator)\/([a-z\-]+)/);
-    if (matchTab && ['dashboard', 'parties', 'exporters', 'jobs', 'containers', 'carting', 'charges', 'invoices', 'payments', 'reports', 'settings', 'audit', 'users'].includes(matchTab[1])) {
+    if (matchTab && ['dashboard', 'parties', 'exporters', 'jobs', 'containers', 'carting', 'charges', 'invoices', 'payments', 'reports', 'settings', 'audit', 'users', 'help'].includes(matchTab[1])) {
       return matchTab[1];
     }
     return 'dashboard';
@@ -133,7 +134,7 @@ const MainApp: React.FC = () => {
         if (tab === 'invoices') {
           setCurrentTab('invoices');
           setSelectedInvoiceId(null);
-        } else if (['dashboard', 'parties', 'exporters', 'jobs', 'containers', 'carting', 'charges', 'payments', 'reports', 'settings', 'audit', 'users'].includes(tab)) {
+        } else if (['dashboard', 'parties', 'exporters', 'jobs', 'containers', 'carting', 'charges', 'payments', 'reports', 'settings', 'audit', 'users', 'help'].includes(tab)) {
           setCurrentTab(tab);
           setSelectedPartyId(null);
           setSelectedInvoiceId(null);
@@ -605,6 +606,9 @@ const MainApp: React.FC = () => {
 
             {/* Audit Log (ADMIN ONLY) */}
             {currentTab === 'audit' && user.role === 'ADMIN' && <AuditLogPage />}
+
+            {/* Software Guide & Help (All Roles) */}
+            {currentTab === 'help' && <HelpGuidePage />}
           </Suspense>
         </main>
       </div>

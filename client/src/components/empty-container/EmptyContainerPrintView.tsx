@@ -51,7 +51,7 @@ export const EmptyContainerPrintView: React.FC<EmptyContainerPrintViewProps> = (
   const verifyToken = invoice.verificationToken;
   const origin = window.location.origin;
   const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
-  const base = isLocal ? 'https://logistics-rouge-omega.vercel.app' : origin;
+  const base = isLocal ? 'https://msk-logisticsolution-erp.vercel.app' : origin;
   const verifyUrl = verifyToken
     ? `${base}/bills/${verifyToken}.pdf`
     : `${base}/invoices`;

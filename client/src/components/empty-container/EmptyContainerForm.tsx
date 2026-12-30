@@ -245,8 +245,8 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
         .then((res) => setInvoiceNumber(res.nextInvoiceNumber))
         .catch(() => {
           const safe = new Date();
-          const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-          const period = `${months[safe.getMonth()] || 'JAN'}${String(safe.getFullYear()).slice(-2)}`;
+          const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+          const period = `${months[safe.getMonth()] || 'Jan'}${String(safe.getFullYear()).slice(-2)}`;
           setInvoiceNumber(`MSK/EC0001/${period}`);
         });
     }

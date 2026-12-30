@@ -33,6 +33,7 @@ import {
   Save,
   X,
   ShieldAlert,
+  ExternalLink,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -106,8 +107,9 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(15);
 
-  // Active downloading invoice IDs to show spinner per row
+  // Active downloading / opening invoice IDs to show spinner per row
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [openingPdfId, setOpeningPdfId] = useState<string | null>(null);
 
   // Email Modal State
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -293,6 +295,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
       setEditModalOpen(false);
       setEditingInvoice(null);
       await fetchInvoices(true);
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
     } catch (err: any) {
       setEditError(err.message || 'Failed to update invoice.');
     } finally {
@@ -388,10 +391,17 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
   };
 
   const openDeleteModal = (inv: Invoice) => {
-    if (!isAdmin) {
+    if (!canFinalizeOrCreate) {
       setFeedbackBanner({
         type: 'error',
-        text: 'Permanent invoice deletion requires Admin authorization.',
+        text: 'You do not have permission to delete draft invoices.',
+      });
+      return;
+    }
+    if (inv.status !== 'DRAFT') {
+      setFeedbackBanner({
+        type: 'error',
+        text: `Issued invoice ${inv.invoiceNumber} (${inv.status}) cannot be permanently deleted. Use Void / Cancel to preserve the audit trail.`,
       });
       return;
     }
@@ -429,6 +439,22 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
       setFeedbackBanner({ type: 'error', text: err.message || 'Failed to download invoice PDF.' });
     } finally {
       setDownloadingId(null);
+    }
+  };
+
+  const handleOpenPdf = async (inv: Invoice) => {
+    if (openingPdfId) return;
+    setOpeningPdfId(inv.id);
+    try {
+      await api.openInvoicePdf(inv.id, inv.invoiceNumber);
+      setFeedbackBanner({
+        type: 'success',
+        text: `Opened latest generated PDF for ${inv.invoiceNumber} in your PDF viewer.`,
+      });
+    } catch (err: any) {
+      setFeedbackBanner({ type: 'error', text: err.message || 'Failed to open invoice PDF.' });
+    } finally {
+      setOpeningPdfId(null);
     }
   };
 
@@ -993,6 +1019,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                 const paid = inv.paidAmount || 0;
                 const balance = inv.balanceAmount || 0;
                 const isDownloading = downloadingId === inv.id;
+                const isOpeningPdf = openingPdfId === inv.id;
                 const partyName = inv.party?.legalName || inv.billToName || 'Direct Customer';
                 const gstin = inv.party?.gstin || inv.billToGstin || 'URP';
                 const exporterName = inv.exporter?.name || '';
@@ -1129,6 +1156,15 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                       >
                         {isDownloading ? <Loader2 className="w-3.5 h-3.5 animate-spin text-red-600" /> : <Download className="w-3.5 h-3.5" />} PDF
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPdf(inv)}
+                        disabled={isOpeningPdf}
+                        data-testid={`open-pdf-card-btn-${inv.id}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {isOpeningPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" /> : <ExternalLink className="w-3.5 h-3.5" />} Open PDF
+                      </button>
                       {canEdit && (
                         <button
                           type="button"
@@ -1174,13 +1210,14 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                           <RotateCcw className="w-3.5 h-3.5" /> Restore
                         </button>
                       )}
-                      {isAdmin && (
+                      {canFinalizeOrCreate && inv.status === 'DRAFT' && (
                         <button
                           type="button"
                           onClick={() => openDeleteModal(inv)}
+                          data-testid={`delete-draft-card-btn-${inv.id}`}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                          <Trash2 className="w-3.5 h-3.5" /> Delete Draft
                         </button>
                       )}
                     </div>
@@ -1208,6 +1245,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                     const paid = inv.paidAmount || 0;
                     const balance = inv.balanceAmount || 0;
                     const isDownloading = downloadingId === inv.id;
+                    const isOpeningPdf = openingPdfId === inv.id;
                     const partyName = inv.party?.legalName || inv.billToName || 'Direct Customer';
                     const gstin = inv.party?.gstin || inv.billToGstin || 'URP';
                     const exporterName = inv.exporter?.name || '';
@@ -1353,6 +1391,15 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                               {isDownloading ? <Loader2 className="w-3.5 h-3.5 animate-spin text-red-600" /> : <Download className="w-3.5 h-3.5" />}
                             </button>
                             <button
+                              onClick={() => handleOpenPdf(inv)}
+                              disabled={isOpeningPdf}
+                              title="Open Fresh PDF in PDF Viewer"
+                              data-testid={`open-pdf-btn-${inv.id}`}
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-indigo-50 hover:text-indigo-700 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {isOpeningPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" /> : <ExternalLink className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
                               onClick={() => handleOpenEmail(inv)}
                               title="Email Invoice PDF"
                               className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-red-600 transition-colors cursor-pointer"
@@ -1407,10 +1454,10 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                                 <RotateCcw className="w-3.5 h-3.5" />
                               </button>
                             )}
-                            {isAdmin && (
+                            {canFinalizeOrCreate && inv.status === 'DRAFT' && (
                               <button
                                 onClick={() => openDeleteModal(inv)}
-                                title="Delete Invoice (Admin Only)"
+                                title="Delete Draft Invoice"
                                 data-testid={`delete-invoice-btn-${inv.id}`}
                                 className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition-colors cursor-pointer"
                               >
@@ -1598,8 +1645,8 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
         <Modal
           isOpen={Boolean(deleteTarget)}
           onClose={() => !deleteSubmitting && setDeleteTarget(null)}
-          title={`Delete Invoice ${deleteTarget.invoiceNumber}`}
-          subtitle="Permanent deletion is only allowed when no payments are recorded."
+          title={`Delete Draft Invoice ${deleteTarget.invoiceNumber}`}
+          subtitle="Only unissued DRAFT invoices can be permanently deleted. Issued bills must be Voided / Cancelled."
           maxWidth="md"
         >
           <div className="space-y-4 text-xs">
@@ -1610,8 +1657,8 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
               </div>
             )}
             <p className="text-slate-700">
-              Are you sure you want to permanently delete invoice <strong className="font-mono">{deleteTarget.invoiceNumber}</strong> for{' '}
-              <strong>{deleteTarget.party?.legalName || deleteTarget.billToName}</strong>? For issued bills, prefer <strong>Void / Cancel</strong> so the audit trail stays intact.
+              Are you sure you want to permanently delete draft invoice <strong className="font-mono">{deleteTarget.invoiceNumber}</strong> for{' '}
+              <strong>{deleteTarget.party?.legalName || deleteTarget.billToName}</strong>? It will be removed from the register and dashboard counts immediately.
             </p>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button
@@ -1811,6 +1858,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
               setEditingFullHt(null);
               setInvoices((prev) => prev.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
               await fetchInvoices(true);
+              window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
               onPrintInvoice(saved);
             }}
           />
@@ -1824,6 +1872,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
               setEditingFullEc(null);
               setInvoices((prev) => prev.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
               await fetchInvoices(true);
+              window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
               onPrintInvoice(saved);
             }}
           />
@@ -1837,6 +1886,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
               setEditingFullClearance(null);
               setInvoices((prev) => prev.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
               await fetchInvoices(true);
+              window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
               onPrintInvoice(saved);
             }}
           />
@@ -1850,6 +1900,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
               setEditingFullTaxInvoice(null);
               setInvoices((prev) => prev.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)));
               await fetchInvoices(true);
+              window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
               onPrintInvoice(saved);
             }}
           />

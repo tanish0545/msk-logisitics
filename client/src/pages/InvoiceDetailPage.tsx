@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   Printer,
   Download,
+  ExternalLink,
   Mail,
   ArrowLeft,
   CheckCircle2,
@@ -44,6 +45,7 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
 
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [openingPdf, setOpeningPdf] = useState(false);
   const [voidModalOpen, setVoidModalOpen] = useState(false);
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
@@ -58,6 +60,18 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
       alert(err.message || 'Failed to download PDF. Please try again.');
     } finally {
       setDownloadingPdf(false);
+    }
+  };
+
+  const handleOpenPdf = async () => {
+    if (!invoice || openingPdf) return;
+    setOpeningPdf(true);
+    try {
+      await api.openInvoicePdf(invoice.id, invoice.invoiceNumber);
+    } catch (err: any) {
+      alert(err.message || 'Failed to open PDF externally. Please try again.');
+    } finally {
+      setOpeningPdf(false);
     }
   };
 
@@ -84,6 +98,7 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
     if (!invoice) return;
     try {
       await api.finalizeInvoice(invoice.id);
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
       fetchInvoice();
     } catch (e: any) {
       alert(e.message);
@@ -103,6 +118,8 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
         notes: payNotes,
       });
       setIsPayModalOpen(false);
+      window.dispatchEvent(new CustomEvent('msk:invoices-updated'));
+      window.dispatchEvent(new CustomEvent('msk:payments-updated'));
       fetchInvoice();
     } catch (e: any) {
       alert(e.message);
@@ -216,8 +233,19 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
           )}
 
           <button
+            onClick={handleOpenPdf}
+            disabled={openingPdf}
+            data-testid="detail-open-pdf-btn"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-[#0F294A]" />
+            <span>{openingPdf ? 'Opening...' : 'Open PDF'}</span>
+          </button>
+
+          <button
             onClick={handleDownloadPdf}
             disabled={downloadingPdf}
+            data-testid="detail-download-pdf-btn"
             className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-2xs transition-colors disabled:opacity-50 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 text-red-600" />

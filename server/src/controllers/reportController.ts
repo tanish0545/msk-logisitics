@@ -14,6 +14,8 @@ export function invalidateDashboardCache() {
 export class ReportController {
   static async getDashboardStats(req: AuthRequest, res: Response) {
     try {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
       const nowMs = Date.now();
       if (cachedDashboard && cachedDashboard.expiresAt > nowMs) {
         return res.json(cachedDashboard.data);
@@ -71,6 +73,7 @@ export class ReportController {
             },
           }),
           prisma.invoice.findMany({
+            where: { status: { not: 'CANCELLED' } },
             take: 8,
             orderBy: { invoiceDate: 'desc' },
             include: {
@@ -109,6 +112,7 @@ export class ReportController {
           }),
           prisma.invoice.findMany({
             where: {
+              status: { not: 'CANCELLED' },
               dueDate: { not: null },
               balanceAmount: { gt: 0 },
             },
@@ -268,10 +272,15 @@ export class ReportController {
 
       const thisMonthCollections = thisMonthPaymentsAgg._sum.amount || 0;
 
+      const totalActiveInvoices = Object.entries(invoiceStatusCounts)
+        .filter(([st]) => st !== 'CANCELLED')
+        .reduce((sum, [, c]) => sum + c, 0);
+
       const payload = {
         totalParties,
         activeJobs,
         totalContainers,
+        totalActiveInvoices,
         invoicesThisMonth,
         thisMonthBilling,
         thisMonthCollections,

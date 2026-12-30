@@ -137,8 +137,8 @@ export const CreditNoteForm: React.FC<CreditNoteFormProps> = ({
             .catch(() => {
               const d = issueDate ? new Date(issueDate) : new Date();
               const safe = isNaN(d.getTime()) ? new Date() : d;
-              const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-              const period = `${months[safe.getMonth()] || 'JAN'}${String(safe.getFullYear()).slice(-2)}`;
+              const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+              const period = `${months[safe.getMonth()] || 'Jan'}${String(safe.getFullYear()).slice(-2)}`;
               setCreditNoteNumber(`MSK/CN0001/${period}`);
             });
         }

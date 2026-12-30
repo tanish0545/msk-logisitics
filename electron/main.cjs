@@ -1,4 +1,5 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 // Ensure the main process runs in GUI mode even if invoked in an environment with ELECTRON_RUN_AS_NODE
@@ -38,7 +39,7 @@ let staticServer = null;
 let activeCloudOrigin = '';
 let activeApiBaseUrl = '/api';
 
-const DEFAULT_CLOUD_API_ORIGIN = 'https://logistics-rouge-omega.vercel.app';
+const DEFAULT_CLOUD_API_ORIGIN = 'https://msk-logisticsolution-erp.vercel.app';
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
@@ -640,6 +641,45 @@ async function loadMainApp() {
     }, 1000);
   });
 }
+
+ipcMain.handle('pdf:open-buffer', async (_event, payload) => {
+  try {
+    const rawBytes = payload?.bytes;
+    const requestedName = String(payload?.fileName || 'Invoice.pdf');
+    if (!rawBytes || !(rawBytes instanceof Uint8Array || Array.isArray(rawBytes) || Buffer.isBuffer(rawBytes))) {
+      return { success: false, error: 'Invalid PDF data received.' };
+    }
+    const buf = Buffer.from(rawBytes);
+    if (buf.length < 5 || buf.slice(0, 5).toString('ascii') !== '%PDF-') {
+      return { success: false, error: 'Generated file is not a valid PDF document.' };
+    }
+    const pdfDir = path.join(os.tmpdir(), 'msk-erp-pdfs');
+    fs.mkdirSync(pdfDir, { recursive: true });
+    // Prune temporary preview PDFs older than 24h
+    try {
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      for (const name of fs.readdirSync(pdfDir)) {
+        const fp = path.join(pdfDir, name);
+        try {
+          if (fs.statSync(fp).mtimeMs < cutoff) fs.unlinkSync(fp);
+        } catch { }
+      }
+    } catch { }
+    const baseName = requestedName.replace(/\.pdf$/i, '').replace(/[/\\?%*:|"<>]/g, '_').slice(0, 120) || 'Invoice';
+    const filePath = path.join(pdfDir, `${baseName}_${Date.now()}.pdf`);
+    fs.writeFileSync(filePath, buf);
+    const openErr = await shell.openPath(filePath);
+    if (openErr) {
+      logToFile(`[PDF Open Error] ${openErr} (${filePath})`);
+      return { success: false, error: openErr, filePath };
+    }
+    logToFile(`[PDF Open] Opened fresh PDF in external viewer: ${filePath} (${buf.length} bytes)`);
+    return { success: true, filePath, size: buf.length };
+  } catch (err) {
+    logToFile(`[PDF Open Exception] ${err.message}`);
+    return { success: false, error: err.message || 'Unable to open PDF externally.' };
+  }
+});
 
 // Application Lifecycle
 ipcMain.handle('app:get-runtime-info', () => ({

@@ -141,7 +141,7 @@ function getPublicBillUrl(invoice: any): string {
     process.env.PUBLIC_APP_URL ||
     process.env.APP_URL ||
     process.env.CLIENT_URL ||
-    'https://logistics-rouge-omega.vercel.app';
+    'https://msk-logisticsolution-erp.vercel.app';
   const cleanBase = baseUrl.replace(/\/+$/, '');
   return invoice?.verificationToken
     ? `${cleanBase}/bills/${invoice.verificationToken}.pdf`
@@ -2157,7 +2157,7 @@ export class PDFService {
 
       const items = Array.isArray(invoice.items) ? invoice.items : [];
       const pageLimitY = 812;
-      const bottomBoxH = 152;
+      const bottomBoxH = 168;
 
       if (items.length === 0) {
         const emptyH = 22;
@@ -2691,11 +2691,15 @@ export class PDFService {
       const termsW = 310;
       const ecTermsList = resolveStandardInvoiceTermsLines(invoice.terms);
       const measuredEcTermsH = measureTermsBlockHeight(doc, ecTermsList, termsW - 12, 5.6, 0.8, 1.8, 15, 6);
+      const ecRemarksText = getCleanRemarksText(invoice);
+      doc.font('Helvetica').fontSize(7.0);
+      const ecRemTextH = ecRemarksText ? doc.heightOfString(ecRemarksText, { width: contentWidth - 12, lineGap: 1.1 }) : 9;
+      const ecRemBoxH = Math.max(22, Math.ceil(15 + ecRemTextH + 5));
       const totalRowsH = (isInterState ? 2 : 3) * 13 + 16; // Subtotal + GST rows + Grand Total
       const wordsH = 15;
       const bottomColsH = Math.max(64, measuredEcTermsH);
       const signFooterH = 50;
-      const combinedEcFooterH = totalRowsH + 5 + wordsH + 4 + bottomColsH + 4 + signFooterH;
+      const combinedEcFooterH = totalRowsH + 5 + wordsH + 3 + ecRemBoxH + 4 + bottomColsH + 4 + signFooterH;
 
       const targetEcFooterTop = pageLimitY - combinedEcFooterH;
       if (y <= targetEcFooterTop - 16) {
@@ -3152,7 +3156,11 @@ export class PDFService {
       const totalsBlockH = (isInterState ? 2 : 3) * totRowH + gtH;
       const fwdTermsLines = resolveStandardInvoiceTermsLines(invoice.terms);
       const fwdTermsH = measureTermsBlockHeight(doc, fwdTermsLines, contentWidth - 12, 5.7, 0.8, 1.5, 14, 5);
-      const combinedFwdBottomH = totalsBlockH + 4 + 16 + 4 + 16 + 4 + fwdTermsH + 4 + 46 + 14;
+      const fwdRemarksText = getCleanRemarksText(invoice);
+      doc.font('Helvetica').fontSize(7.0);
+      const fwdRemTextH = fwdRemarksText ? doc.heightOfString(fwdRemarksText, { width: contentWidth - 12, lineGap: 1.1 }) : 9;
+      const fwdRemBoxH = Math.max(22, Math.ceil(15 + fwdRemTextH + 5));
+      const combinedFwdBottomH = totalsBlockH + 4 + 14 + 3 + fwdRemBoxH + 4 + 16 + 4 + fwdTermsH + 4 + 46 + 24;
       const targetFwdBottomStart = pageLimitY - combinedFwdBottomH;
 
       if (y <= targetFwdBottomStart - 16) {

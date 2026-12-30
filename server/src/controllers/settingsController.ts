@@ -2,6 +2,7 @@ import { Response } from 'express';
 import prisma, { sendControllerError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { logAudit } from '../middleware/audit.js';
+import { SequenceService } from '../services/sequenceService.js';
 
 const SECRET_SETTINGS_KEYS = new Set([
   'whatsappAccessToken',
@@ -19,6 +20,10 @@ function sanitizeSettingsForClient(settings: Record<string, any>) {
   }
   safe.whatsappConfigured = Boolean(settings.whatsappAccessToken && settings.whatsappPhoneId);
   safe.gstConfigured = Boolean(settings.gstApiKey);
+  safe.invoiceNumberingConfig = SequenceService.parseNumberingConfig(
+    settings.invoiceNumberingConfig,
+    settings.invoicePrefix
+  );
   return safe;
 }
 
@@ -51,7 +56,7 @@ export class SettingsController {
       const allowedFields = [
         'companyName', 'tradeName', 'gstin', 'pan', 'tan', 'address', 'city', 'state', 'stateCode',
         'pincode', 'phone', 'email', 'website', 'logoUrl', 'isoLogoUrl', 'signatureUrl', 'invoiceTitle',
-        'invoicePrefix', 'nextInvoiceSeq', 'bankName', 'bankAccountName', 'bankAccountNo', 'bankIfsc',
+        'invoicePrefix', 'nextInvoiceSeq', 'invoiceNumberingConfig', 'bankName', 'bankAccountName', 'bankAccountNo', 'bankIfsc',
         'bankBranch', 'termsAndConditions', 'invoiceNotes', 'freeEmptyGroundDays', 'freeLoadedGroundDays',
         'cgstDefaultRate', 'sgstDefaultRate', 'igstDefaultRate', 'whatsappPhoneId', 'whatsappBusinessAccountId',
         'whatsappAccessToken', 'whatsappVerifyToken', 'defaultCurrency'
@@ -70,6 +75,18 @@ export class SettingsController {
       if (data.cgstDefaultRate !== undefined) data.cgstDefaultRate = Number(data.cgstDefaultRate);
       if (data.sgstDefaultRate !== undefined) data.sgstDefaultRate = Number(data.sgstDefaultRate);
       if (data.igstDefaultRate !== undefined) data.igstDefaultRate = Number(data.igstDefaultRate);
+      if (data.invoiceNumberingConfig !== undefined) {
+        const sanitizedCfg = SequenceService.sanitizeConfigForSave(
+          data.invoiceNumberingConfig,
+          data.invoicePrefix || raw.invoicePrefix
+        );
+        data.invoiceNumberingConfig = JSON.stringify(sanitizedCfg);
+        // Keep legacy invoicePrefix cleanly synchronized with the H&T rule root/code
+        data.invoicePrefix = `${sanitizedCfg.HT_BILL.prefix}/${sanitizedCfg.HT_BILL.code}`;
+      } else if (data.invoicePrefix !== undefined) {
+        const root = SequenceService.getCompanyRoot(String(data.invoicePrefix));
+        data.invoicePrefix = `${root}/HT`;
+      }
 
       const updated = await prisma.companySettings.update({
         where: { id: 'default' },

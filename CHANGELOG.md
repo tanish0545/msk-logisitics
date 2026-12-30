@@ -1,6 +1,23 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.8`**
+> Current release: **`v1.1.9`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.9
+
+### New Features
+- **Configurable Invoice Numbering for All 6 Bill Types + Proforma**: Added a dedicated Invoice Numbering Format panel in Company Settings with live Preview Date testing for Tax Invoice (`TI`), H & T Bill (`HT`), Empty Container (`EC`), Credit Note (`CN`), Forwarding (`FWD`), Clearance (`CLR`), and Proforma (`PI`). Default format is `MSK/HT0001/Dec26` (Title-Case month abbreviation, atomic monthly sequence). Existing historical invoice numbers remain untouched.
+- **Fresh External PDF Viewer (`Open PDF`)**: Added an **Open PDF** button across the Invoice Register and Invoice Detail screens so desktop users open a freshly generated PDF copy in their external PDF viewer using the exact same template and data as **Download PDF**.
+- **Built-In Software Guide & Offline PDF Manual**: Added a searchable **Software Guide** module in the sidebar covering all 13 ERP sections, bundled with an illustrated A4 PDF user manual (`MSK_Logistics_ERP_User_Guide.pdf`).
+
+### Bug Fixes
+- **Consistent PDF Templates & QR Links**: Updated invoice QR verification links to point to the live document service so downloaded PDFs, external PDF copies, and scanned QR PDFs always render the exact same latest template.
+- **Single-Page A4 PDF Polish**: Adjusted layout spacing so Credit Note statutory notes fit cleanly inside borders and Empty Container & Forwarding invoices stay neatly on a single A4 page.
+- **Draft Delete vs Void / Cancel Lifecycle**: Allowed authorized billing roles to delete unissued `DRAFT` bills (immediately removing them from Dashboard counts), strictly blocked permanent deletion of issued/finalized bills in favor of audited Void/Cancel with mandatory reason, excluded cancelled bills from active Dashboard lists, and checked active posted payments before voiding.
+
+### Improvements
+- **Faster Charge Master Loading**: Reduced repeated startup synchronization overhead so Charges & Rates opens cleanly even on slower connections.
 
 ---
 

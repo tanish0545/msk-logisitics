@@ -1,5 +1,24 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.9
+
+> **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
+
+### New Features
+- **Invoice Numbering Format Controls**: Configure Prefix, Code, Separators, Sequence Digits, Period Format (default `MSK/HT0001/Dec26`), and Reset Cadence separately for all 6 bill types plus Proforma in Company Settings, with a live Preview Date checker. Existing historical bill numbers are preserved.
+- **One-Click Open PDF**: Open freshly generated A4 PDFs directly in your PDF viewer from the Invoice Register and Invoice Detail pages, guaranteed to match Download PDF.
+- **Interactive Software Guide & PDF Manual**: Added a new **Software Guide** entry in the left sidebar with step-by-step workflows, validations, and an offline illustrated A4 PDF manual for all 13 modules.
+
+### Bug Fixes
+- **Unified Latest PDF Template & QR Links**: Fixed QR PDF links so scanned bills, downloaded PDFs, and externally opened PDFs all render identically using the latest template.
+- **A4 Single-Page Layout Fixes**: Tightened Credit Note border padding and Empty Container / Forwarding invoice spacing so all formats fit cleanly on a single A4 page.
+- **Invoice Deletion & Dashboard Accuracy**: Unissued Draft bills can now be deleted cleanly and disappear from Dashboard totals immediately, while issued/finalized bills are protected from deletion and use audited Void/Cancel with reason. Cancelled bills are excluded from active Dashboard lists and recent/upcoming activity.
+
+### Improvements
+- **Faster Charges & Rates Startup**: Eliminated redundant preset updates when standard charges are already configured.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.8
 
 > **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.

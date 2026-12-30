@@ -22,9 +22,67 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { CompanySettings, UpdaterStatus, UpdateInfo, DownloadProgress } from '../types/index';
+import {
+  CompanySettings,
+  UpdaterStatus,
+  UpdateInfo,
+  DownloadProgress,
+  InvoiceNumberingConfig,
+  InvoiceNumberingRule,
+  NumberingBillTypeKey,
+  PeriodFormat,
+  SequenceResetMode,
+  DEFAULT_INVOICE_NUMBERING_CONFIG,
+  formatInvoiceNumberPreview,
+} from '../types/index';
 import { MSK_REGISTERED_OFFICE_ADDRESS, MSK_GOOGLE_MAPS_URL, resolveStandardInvoiceTermsLines } from '../constants/company';
 import { WhatsNewPanel } from '../components/common/WhatsNewPanel';
+
+const NUMBERING_BILL_ORDER: NumberingBillTypeKey[] = [
+  'TAX_INVOICE',
+  'HT_BILL',
+  'EMPTY_CONTAINER',
+  'CREDIT_NOTE',
+  'FORWARDING',
+  'CLEARANCE_BILL',
+  'PROFORMA',
+];
+
+const SEPARATOR_OPTIONS = [
+  { value: '/', label: '/' },
+  { value: '-', label: '-' },
+  { value: '_', label: '_' },
+  { value: '.', label: '.' },
+  { value: '', label: 'None' },
+];
+
+const PERIOD_FORMAT_OPTIONS: { value: PeriodFormat; label: string }[] = [
+  { value: 'MonYY', label: 'Dec26 (Title)' },
+  { value: 'MMMYY', label: 'DEC26 (Upper)' },
+  { value: 'MMYY', label: '1226 (MMYY)' },
+  { value: 'FY', label: '2026-27 (FY)' },
+  { value: 'YYYY', label: '2026 (Year)' },
+  { value: 'NONE', label: 'No Period' },
+];
+
+const RESET_PERIOD_OPTIONS: { value: SequenceResetMode; label: string }[] = [
+  { value: 'MONTHLY', label: 'Monthly' },
+  { value: 'YEARLY_FY', label: 'Yearly (FY)' },
+  { value: 'NEVER', label: 'Continuous' },
+];
+
+const mergeNumberingConfig = (incoming?: Partial<InvoiceNumberingConfig> | null): InvoiceNumberingConfig => {
+  const merged = {} as InvoiceNumberingConfig;
+  for (const key of NUMBERING_BILL_ORDER) {
+    merged[key] = {
+      ...DEFAULT_INVOICE_NUMBERING_CONFIG[key],
+      ...(incoming?.[key] || {}),
+      billType: key,
+      label: DEFAULT_INVOICE_NUMBERING_CONFIG[key].label,
+    };
+  }
+  return merged;
+};
 
 const compareSemver = (a: string, b: string): number => {
   const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -42,6 +100,13 @@ export const SettingsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [sampleNumberDate, setSampleNumberDate] = useState<string>(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  });
 
   const isDesktop = typeof window !== 'undefined' && Boolean(window.electronAPI?.isDesktop);
   const [currentVersion, setCurrentVersion] = useState<string>(() => window.electronAPI?.version || '');
@@ -64,6 +129,7 @@ export const SettingsPage: React.FC = () => {
         setSettings(data ? {
           ...data,
           termsAndConditions: resolveStandardInvoiceTermsLines(data.termsAndConditions).join('\n'),
+          invoiceNumberingConfig: mergeNumberingConfig(data.invoiceNumberingConfig),
         } : data);
         if (verRes?.version && !window.electronAPI?.isDesktop) {
           setCurrentVersion(verRes.version);
@@ -231,8 +297,18 @@ export const SettingsPage: React.FC = () => {
     setSaving(true);
     setSavedSuccess(false);
     try {
-      const updated = await api.updateSettings(settings);
-      setSettings(updated);
+      const normalizedConfig = mergeNumberingConfig(settings.invoiceNumberingConfig);
+      const payload = {
+        ...settings,
+        invoicePrefix: `${normalizedConfig.HT_BILL.prefix}/${normalizedConfig.HT_BILL.code}`,
+        invoiceNumberingConfig: normalizedConfig,
+      };
+      const updated = await api.updateSettings(payload);
+      setSettings(updated ? {
+        ...updated,
+        termsAndConditions: resolveStandardInvoiceTermsLines(updated.termsAndConditions).join('\n'),
+        invoiceNumberingConfig: mergeNumberingConfig(updated.invoiceNumberingConfig),
+      } : updated);
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3000);
     } catch (e) {
@@ -240,6 +316,20 @@ export const SettingsPage: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const updateNumberingRule = (key: NumberingBillTypeKey, patch: Partial<InvoiceNumberingRule>) => {
+    setSettings((prev) => {
+      if (!prev) return prev;
+      const cfg = mergeNumberingConfig(prev.invoiceNumberingConfig);
+      const nextRule: InvoiceNumberingRule = { ...cfg[key], ...patch, billType: key, label: DEFAULT_INVOICE_NUMBERING_CONFIG[key].label };
+      const nextCfg: InvoiceNumberingConfig = { ...cfg, [key]: nextRule };
+      return {
+        ...prev,
+        invoicePrefix: `${nextCfg.HT_BILL.prefix}/${nextCfg.HT_BILL.code}`,
+        invoiceNumberingConfig: nextCfg,
+      };
+    });
   };
 
   const handleSignatureFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -293,7 +383,7 @@ export const SettingsPage: React.FC = () => {
   if (!settings) return null;
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-6 max-w-6xl mx-auto">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-6 rounded-xl border border-slate-200 shadow-xs">
         <div>
@@ -838,24 +928,168 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">Invoice Prefix (supports auto-increment format e.g. MSK/HT)</label>
-              <input
-                type="text"
-                value={settings.invoicePrefix}
-                onChange={(e) => setSettings({ ...settings, invoicePrefix: e.target.value })}
-                className="w-full rounded border border-slate-300 p-2 font-mono font-bold"
-              />
-              <span className="text-[10px] text-slate-500">Shared monthly structure uses each bill&apos;s code: MSK/HT0001/DEC26, MSK/CLR0001/DEC26, MSK/TI0001/DEC26, MSK/EC0001/DEC26, MSK/FWD0001/DEC26, MSK/CN0001/DEC26, MSK/PI0001/DEC26</span>
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">Next Sequence Number</label>
-              <input
-                type="number"
-                value={settings.nextInvoiceSeq}
-                onChange={(e) => setSettings({ ...settings, nextInvoiceSeq: parseInt(e.target.value) || 1 })}
-                className="w-full rounded border border-slate-300 p-2 font-mono"
-              />
+            {/* Configurable Per-Bill-Type Invoice Numbering Matrix (All 6 Bill Types + Proforma) */}
+            <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3" data-testid="settings-invoice-numbering-section">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-slate-900">
+                    Invoice Numbering Format — All 6 Bill Types &amp; Proforma
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Default pattern: <span className="font-mono font-bold text-[#0F294A]">MSK/HT0001/Dec26</span>. Period uses the invoice date automatically. Existing saved invoice numbers are never modified.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                    <span>Preview Date:</span>
+                    <input
+                      type="date"
+                      value={sampleNumberDate}
+                      onChange={(e) => setSampleNumberDate(e.target.value)}
+                      className="px-2 py-1 rounded border border-slate-300 bg-white font-mono text-[11px] text-slate-800"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const defaults = mergeNumberingConfig(DEFAULT_INVOICE_NUMBERING_CONFIG);
+                      setSettings((prev) => prev ? {
+                        ...prev,
+                        invoicePrefix: `${defaults.HT_BILL.prefix}/${defaults.HT_BILL.code}`,
+                        invoiceNumberingConfig: defaults,
+                      } : prev);
+                    }}
+                    className="px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer"
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto bg-white rounded-lg border border-slate-200">
+                <table className="w-full text-left border-collapse text-[11px]">
+                  <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 px-2.5 whitespace-nowrap">Bill Type</th>
+                      <th className="py-2 px-1.5 whitespace-nowrap">Prefix</th>
+                      <th className="py-2 px-1 whitespace-nowrap">Sep</th>
+                      <th className="py-2 px-1.5 whitespace-nowrap">Code</th>
+                      <th className="py-2 px-1 whitespace-nowrap">Sep</th>
+                      <th className="py-2 px-1.5 whitespace-nowrap">Digits</th>
+                      <th className="py-2 px-1 whitespace-nowrap">Sep</th>
+                      <th className="py-2 px-1.5 whitespace-nowrap">Period Format</th>
+                      <th className="py-2 px-1.5 whitespace-nowrap">Reset</th>
+                      <th className="py-2 px-2.5 whitespace-nowrap">Live Preview</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {NUMBERING_BILL_ORDER.map((key) => {
+                      const cfg = mergeNumberingConfig(settings.invoiceNumberingConfig);
+                      const rule = cfg[key];
+                      const previewDateObj = sampleNumberDate ? new Date(`${sampleNumberDate}T12:00:00`) : new Date();
+                      const preview = formatInvoiceNumberPreview(rule, previewDateObj, 1);
+                      return (
+                        <tr key={key} data-testid={`numbering-row-${key}`} className="hover:bg-slate-50/70">
+                          <td className="py-2 px-2.5 font-semibold text-slate-800 whitespace-nowrap">
+                            {rule.label}
+                          </td>
+                          <td className="py-1.5 px-1.5">
+                            <input
+                              type="text"
+                              value={rule.prefix}
+                              maxLength={10}
+                              aria-label={`${rule.label} prefix`}
+                              onChange={(e) => updateNumberingRule(key, { prefix: e.target.value })}
+                              className="w-16 rounded border border-slate-300 px-1.5 py-1 font-mono font-bold text-slate-900"
+                            />
+                          </td>
+                          <td className="py-1.5 px-1">
+                            <select
+                              value={rule.separator1}
+                              aria-label={`${rule.label} prefix separator`}
+                              onChange={(e) => updateNumberingRule(key, { separator1: e.target.value })}
+                              className="rounded border border-slate-300 px-1 py-1 font-mono bg-white"
+                            >
+                              {SEPARATOR_OPTIONS.map((o) => <option key={o.label} value={o.value}>{o.label}</option>)}
+                            </select>
+                          </td>
+                          <td className="py-1.5 px-1.5">
+                            <input
+                              type="text"
+                              value={rule.code}
+                              maxLength={8}
+                              aria-label={`${rule.label} code`}
+                              onChange={(e) => updateNumberingRule(key, { code: e.target.value })}
+                              className="w-14 rounded border border-slate-300 px-1.5 py-1 font-mono font-bold text-slate-900"
+                            />
+                          </td>
+                          <td className="py-1.5 px-1">
+                            <select
+                              value={rule.codeSeqSeparator}
+                              aria-label={`${rule.label} code sequence separator`}
+                              onChange={(e) => updateNumberingRule(key, { codeSeqSeparator: e.target.value })}
+                              className="rounded border border-slate-300 px-1 py-1 font-mono bg-white"
+                            >
+                              {SEPARATOR_OPTIONS.map((o) => <option key={o.label} value={o.value}>{o.label}</option>)}
+                            </select>
+                          </td>
+                          <td className="py-1.5 px-1.5">
+                            <select
+                              value={rule.padding}
+                              aria-label={`${rule.label} sequence digits`}
+                              onChange={(e) => updateNumberingRule(key, { padding: Number(e.target.value) || 4 })}
+                              className="rounded border border-slate-300 px-1.5 py-1 font-mono bg-white"
+                            >
+                              {[2, 3, 4, 5, 6].map((d) => <option key={d} value={d}>{d}</option>)}
+                            </select>
+                          </td>
+                          <td className="py-1.5 px-1">
+                            <select
+                              value={rule.separator2}
+                              aria-label={`${rule.label} period separator`}
+                              onChange={(e) => updateNumberingRule(key, { separator2: e.target.value })}
+                              className="rounded border border-slate-300 px-1 py-1 font-mono bg-white"
+                            >
+                              {SEPARATOR_OPTIONS.map((o) => <option key={o.label} value={o.value}>{o.label}</option>)}
+                            </select>
+                          </td>
+                          <td className="py-1.5 px-1.5">
+                            <select
+                              value={rule.periodFormat}
+                              aria-label={`${rule.label} period format`}
+                              onChange={(e) => updateNumberingRule(key, { periodFormat: e.target.value as PeriodFormat })}
+                              className="rounded border border-slate-300 px-1.5 py-1 bg-white"
+                            >
+                              {PERIOD_FORMAT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                            </select>
+                          </td>
+                          <td className="py-1.5 px-1.5">
+                            <select
+                              value={rule.resetPeriod}
+                              aria-label={`${rule.label} reset mode`}
+                              onChange={(e) => updateNumberingRule(key, { resetPeriod: e.target.value as SequenceResetMode })}
+                              className="rounded border border-slate-300 px-1.5 py-1 bg-white"
+                            >
+                              {RESET_PERIOD_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                            </select>
+                          </td>
+                          <td className="py-1.5 px-2.5 whitespace-nowrap">
+                            <span
+                              data-testid={`numbering-preview-${key}`}
+                              className="inline-block px-2 py-0.5 rounded bg-[#EEF3F8] border border-slate-300 font-mono font-bold text-[#0F294A]"
+                            >
+                              {preview}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[10.5px] text-slate-500">
+                Sequences increment safely per bill type inside atomic database transactions and never reuse finalized or cancelled bill numbers.
+              </p>
             </div>
 
             <div>

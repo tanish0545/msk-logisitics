@@ -461,7 +461,7 @@ export class InvoiceController {
       const nextNumber = await SequenceService.peekNextInvoiceNumber(
         effectiveBillType,
         d,
-        settings?.invoicePrefix
+        settings
       );
       return res.json({ nextInvoiceNumber: nextNumber });
     } catch (err: any) {
@@ -928,20 +928,20 @@ export class InvoiceController {
                   seqBillType,
                   invoiceNumber,
                   invDate,
-                  settings?.invoicePrefix
+                  settings
                 );
 
                 if (isStandardFormat) {
                   console.log(`[InvoiceController] Sequence number "${invoiceNumber}" already in use. Reallocating next available number...`);
-                  invoiceNumber = await SequenceService.getNextInvoiceNumber(tx, seqBillType, invDate, settings?.invoicePrefix);
+                  invoiceNumber = await SequenceService.getNextInvoiceNumber(tx, seqBillType, invDate, settings);
                 } else {
                   throw new Error(`Invoice number "${invoiceNumber}" is already in use by another invoice.`);
                 }
               } else {
-                await SequenceService.synchronizeSequenceIfHigher(tx, seqBillType, invoiceNumber, invDate, settings?.invoicePrefix);
+                await SequenceService.synchronizeSequenceIfHigher(tx, seqBillType, invoiceNumber, invDate, settings);
               }
             } else {
-              invoiceNumber = await SequenceService.getNextInvoiceNumber(tx, seqBillType, invDate, settings?.invoicePrefix);
+              invoiceNumber = await SequenceService.getNextInvoiceNumber(tx, seqBillType, invDate, settings);
             }
 
             // Atomic create (children inserted via createMany below to avoid N+1 nested queries)
@@ -1089,7 +1089,7 @@ export class InvoiceController {
 
           const canReallocateNumber =
             !requestedInvoiceNumber ||
-            SequenceService.isManagedInvoiceNumber(seqBillType, requestedInvoiceNumber, invDate, settings?.invoicePrefix);
+            SequenceService.isManagedInvoiceNumber(seqBillType, requestedInvoiceNumber, invDate, settings);
 
           if (isSequenceOrConcurrencyConflict && canReallocateNumber && attempt < maxAttempts) {
             console.warn(`[InvoiceController] Transient sequence/concurrency conflict (${txErr.code || rawCode || 'conflict'}, attempt ${attempt}/${maxAttempts}). Retrying...`);
@@ -1660,7 +1660,7 @@ export class InvoiceController {
 
       const invoice = await prisma.invoice.findUnique({
         where: { id },
-        include: { payments: { select: { id: true, amount: true } } },
+        include: { payments: { where: { status: 'POSTED' }, select: { id: true, amount: true } } },
       });
       if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
 
@@ -1673,7 +1673,7 @@ export class InvoiceController {
       const paid = Number(invoice.paidAmount || 0);
       if (paid > 0 || (invoice.payments && invoice.payments.length > 0)) {
         return res.status(400).json({
-          error: `Cannot void invoice ${invoice.invoiceNumber} because payments (₹${paid.toLocaleString('en-IN')}) are already recorded against it. Reverse or adjust recorded payments first.`,
+          error: `Cannot void invoice ${invoice.invoiceNumber} because active payments (₹${paid.toLocaleString('en-IN')}) are recorded against it. Reverse or adjust recorded payments first.`,
         });
       }
 
@@ -1797,9 +1797,16 @@ export class InvoiceController {
         return res.status(404).json({ error: 'Invoice not found' });
       }
 
+      // Preserve audit trail & accounting history: only unissued DRAFT bills may be permanently deleted.
+      if (invoice.status !== 'DRAFT') {
+        return res.status(400).json({
+          error: `Issued/finalized invoice ${invoice.invoiceNumber} (${invoice.status}) cannot be permanently deleted. Use Void / Cancel with a reason to preserve the audit trail and accounting history.`,
+        });
+      }
+
       if (invoice.payments && invoice.payments.length > 0) {
         return res.status(400).json({
-          error: 'Cannot delete invoice with recorded payments. Please void or cancel the payments first.',
+          error: 'Cannot delete invoice with recorded payments. Please reverse or cancel the payments first.',
         });
       }
 

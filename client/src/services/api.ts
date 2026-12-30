@@ -457,6 +457,7 @@ export const api = {
     const params = new URLSearchParams();
     if (templateId) params.set('templateId', templateId);
     params.set('download', '1');
+    params.set('_t', String(Date.now()));
     if (token) params.set('token', token);
 
     const headers: Record<string, string> = {};
@@ -466,6 +467,7 @@ export const api = {
 
     const res = await fetch(`${API_BASE}/invoices/${id}/pdf?${params.toString()}`, {
       headers,
+      cache: 'no-store',
     });
 
     if (!res.ok) {
@@ -489,6 +491,52 @@ export const api = {
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
+  },
+  openInvoicePdf: async (id: string, invoiceNumber: string, templateId?: string): Promise<{ openedExternally: boolean; filePath?: string }> => {
+    const token = localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token');
+    const params = new URLSearchParams();
+    if (templateId) params.set('templateId', templateId);
+    params.set('_t', String(Date.now()));
+    if (token) params.set('token', token);
+
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const res = await fetch(`${API_BASE}/invoices/${id}/pdf?${params.toString()}`, {
+      headers,
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      let errMessage = 'Failed to generate invoice PDF';
+      try {
+        const data = await res.json();
+        if (data.error) errMessage = data.error;
+      } catch {
+        // ignore
+      }
+      throw new Error(errMessage);
+    }
+
+    const safeNumber = (invoiceNumber || 'Invoice').replace(/[/\\?%*:|"<>]/g, '_');
+    const fileName = `Invoice_${safeNumber}.pdf`;
+    const arrayBuffer = await res.arrayBuffer();
+
+    if (typeof window !== 'undefined' && typeof window.electronAPI?.openPdfBuffer === 'function') {
+      const opened = await window.electronAPI.openPdfBuffer(new Uint8Array(arrayBuffer), fileName);
+      if (!opened?.success) {
+        throw new Error(opened?.error || 'Unable to open PDF in the default PDF application.');
+      }
+      return { openedExternally: true, filePath: opened.filePath };
+    }
+
+    const blob = new Blob([arrayBuffer], { type: 'application/pdf' });
+    const blobUrl = window.URL.createObjectURL(blob);
+    window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60_000);
+    return { openedExternally: true };
   },
   // Unified Bill Verification API (Scannable QR Verification)
   verifyBill: (token: string) => request<any>(`/verify-bill/${token}`),

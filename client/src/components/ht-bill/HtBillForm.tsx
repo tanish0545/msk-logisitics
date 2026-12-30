@@ -491,8 +491,8 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
         if (!active) return;
         const d = invoiceDate ? new Date(invoiceDate) : new Date();
         const safe = isNaN(d.getTime()) ? new Date() : d;
-        const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-        const period = `${months[safe.getMonth()] || 'JAN'}${String(safe.getFullYear()).slice(-2)}`;
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const period = `${months[safe.getMonth()] || 'Jan'}${String(safe.getFullYear()).slice(-2)}`;
         const fallback = htSubtype === 'Proforma' ? `MSK/PI0001/${period}` : `MSK/HT0001/${period}`;
         setAutoNumber(fallback);
         setInvoiceNumber((prev) => (!prev || !isCustomNumber ? fallback : prev));

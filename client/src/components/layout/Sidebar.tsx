@@ -17,6 +17,7 @@ import {
   ClipboardList,
   BarChart3,
   RefreshCw,
+  BookOpen,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
@@ -139,6 +140,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         items: [
           { id: 'users', label: 'User Management', icon: Users },
           { id: 'settings', label: 'Company Settings', icon: Settings },
+          { id: 'help', label: 'Software Guide', icon: BookOpen },
         ],
       },
     ]
@@ -153,6 +155,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             { id: 'containers', label: 'Containers Operations', icon: Box },
             { id: 'jobs', label: 'Jobs & Shipments', icon: Ship },
             { id: 'exporters', label: 'Exporters Master', icon: Truck },
+          ],
+        },
+        {
+          id: 'support',
+          label: 'SUPPORT',
+          items: [
+            { id: 'help', label: 'Software Guide', icon: BookOpen },
           ],
         },
       ]
@@ -177,6 +186,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             { id: 'invoices', label: 'Invoices & Billing', icon: FileText },
             { id: 'payments', label: 'Payment Register', icon: CreditCard },
             { id: 'reports', label: 'Reports & Ledgers', icon: BarChart3 },
+          ],
+        },
+        {
+          id: 'support',
+          label: 'SUPPORT',
+          items: [
+            { id: 'help', label: 'Software Guide', icon: BookOpen },
           ],
         },
       ];

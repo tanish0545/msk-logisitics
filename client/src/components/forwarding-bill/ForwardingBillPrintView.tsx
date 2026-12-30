@@ -43,7 +43,7 @@ export const ForwardingBillPrintView: React.FC<ForwardingBillPrintViewProps> = (
     const token = invoice.verificationToken;
     const origin = window.location.origin;
     const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
-    const base = isLocal ? 'https://logistics-rouge-omega.vercel.app' : origin;
+    const base = isLocal ? 'https://msk-logisticsolution-erp.vercel.app' : origin;
     const directPdfUrl = token ? `${base}/bills/${token}.pdf` : `${base}/invoices`;
 
     QRCode.toDataURL(directPdfUrl, {
@@ -127,8 +127,7 @@ export const ForwardingBillPrintView: React.FC<ForwardingBillPrintViewProps> = (
       await api.downloadInvoicePdf(invoice.id, invoice.invoiceNumber);
     } catch (err: any) {
       console.error('PDF download error:', err);
-      // Fallback direct url
-      window.open(api.getInvoicePdfUrl(invoice.id, 'format-1', true), '_blank');
+      alert(err?.message || 'Failed to download invoice PDF. Please try again.');
     } finally {
       setDownloading(false);
     }

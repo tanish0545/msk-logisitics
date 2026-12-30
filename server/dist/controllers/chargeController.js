@@ -30,6 +30,8 @@ export async function ensureDefaultHtChargesInDb() {
             });
             const byCode = new Map(existing.map((c) => [c.code, c]));
             for (const spec of DEFAULT_HT_SERVICE_SPECS) {
+                if (byCode.has(spec.code))
+                    continue;
                 const legacySource = spec.legacyRateSourceCode ? byCode.get(spec.legacyRateSourceCode) : undefined;
                 const fallbackRate = legacySource && legacySource.defaultRate > 0
                     ? legacySource.defaultRate

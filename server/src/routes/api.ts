@@ -150,7 +150,7 @@ router.put('/invoices/:id', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING'])
 router.post('/invoices/:id/finalize', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.finalize);
 router.post('/invoices/:id/cancel', requireRole(['ADMIN', 'ACCOUNT_MANAGER']), InvoiceController.cancel);
 router.post('/invoices/:id/restore', requireRole(['ADMIN']), InvoiceController.restore);
-router.delete('/invoices/:id', requireRole(['ADMIN']), InvoiceController.delete);
+router.delete('/invoices/:id', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.delete);
 router.get('/invoices/:id/pdf', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING']), InvoiceController.getPdf);
 router.post('/invoices/:id/email', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING', 'OPERATIONS']), InvoiceController.sendEmail);
 

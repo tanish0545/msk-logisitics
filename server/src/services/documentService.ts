@@ -6,9 +6,13 @@ import prisma from '../prisma.js';
 
 export class DocumentService {
   private static get storageBaseDir(): string {
-    return process.env.VERCEL
+    const cwd = process.cwd();
+    const isReadOnlyOrPackaged =
+      Boolean(process.env.VERCEL) ||
+      /\\programs\\|\\program files|app\.asar/i.test(cwd);
+    return isReadOnlyOrPackaged
       ? path.resolve(os.tmpdir(), 'msk_storage/documents')
-      : path.resolve(process.cwd(), 'storage/documents');
+      : path.resolve(cwd, 'storage/documents');
   }
 
   /**

@@ -42,6 +42,7 @@ model CompanySettings {
   invoiceTitle          String   @default("TAX INVOICE (EXPORT STUFFING CONTAINER)")
   invoicePrefix         String   @default("MSK/HT")
   nextInvoiceSeq        Int      @default(1)
+  invoiceNumberingConfig String?
   bankName              String   @default("ICICI Bank")
   bankAccountName       String   @default("MSK LOGISTIC SOLUTION")
   bankAccountNo         String   @default("574005000006")

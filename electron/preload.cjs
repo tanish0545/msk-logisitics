@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   checkForUpdates: () => ipcRenderer.invoke('updater:check-for-updates'),
   downloadUpdate: () => ipcRenderer.invoke('updater:download-update'),
   installUpdate: () => ipcRenderer.invoke('updater:install-update'),
+  openPdfBuffer: (bytes, fileName) => ipcRenderer.invoke('pdf:open-buffer', { bytes, fileName }),
 
   // Event Listeners with safe teardown callbacks
   onUpdaterStatus: (callback) => {

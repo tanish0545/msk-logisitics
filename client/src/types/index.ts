@@ -286,6 +286,7 @@ export interface CompanySettings {
   logoUrl?: string;
   invoicePrefix: string;
   nextInvoiceSeq: number;
+  invoiceNumberingConfig?: InvoiceNumberingConfig;
   bankName: string;
   bankAccountNo: string;
   bankIfsc: string;
@@ -857,8 +858,62 @@ export interface ElectronAPI {
   checkForUpdates: () => Promise<CheckUpdateResult>;
   downloadUpdate: () => Promise<{ success: boolean; error?: string }>;
   installUpdate: () => Promise<void>;
+  openPdfBuffer?: (bytes: Uint8Array, fileName: string) => Promise<{ success: boolean; filePath?: string; error?: string; size?: number }>;
   onUpdaterStatus: (callback: (payload: UpdaterStatusPayload) => void) => () => void;
   onDownloadProgress: (callback: (progress: DownloadProgress) => void) => () => void;
+}
+
+export type NumberingBillTypeKey =
+  | 'TAX_INVOICE'
+  | 'HT_BILL'
+  | 'EMPTY_CONTAINER'
+  | 'CREDIT_NOTE'
+  | 'FORWARDING'
+  | 'CLEARANCE_BILL'
+  | 'PROFORMA';
+
+export type PeriodFormat = 'MonYY' | 'MMMYY' | 'FY' | 'MMYY' | 'YYYY' | 'NONE';
+export type SequenceResetMode = 'MONTHLY' | 'YEARLY_FY' | 'NEVER';
+
+export interface InvoiceNumberingRule {
+  billType: NumberingBillTypeKey;
+  label: string;
+  prefix: string;
+  code: string;
+  padding: number;
+  separator1: string;
+  codeSeqSeparator: string;
+  separator2: string;
+  periodFormat: PeriodFormat;
+  resetPeriod: SequenceResetMode;
+}
+
+export type InvoiceNumberingConfig = Record<NumberingBillTypeKey, InvoiceNumberingRule>;
+
+export const DEFAULT_INVOICE_NUMBERING_CONFIG: InvoiceNumberingConfig = {
+  TAX_INVOICE: { billType: 'TAX_INVOICE', label: 'Tax Invoice', prefix: 'MSK', code: 'TI', padding: 4, separator1: '/', codeSeqSeparator: '', separator2: '/', periodFormat: 'MonYY', resetPeriod: 'MONTHLY' },
+  HT_BILL: { billType: 'HT_BILL', label: 'H & T Bill', prefix: 'MSK', code: 'HT', padding: 4, separator1: '/', codeSeqSeparator: '', separator2: '/', periodFormat: 'MonYY', resetPeriod: 'MONTHLY' },
+  EMPTY_CONTAINER: { billType: 'EMPTY_CONTAINER', label: 'Empty Container Bill', prefix: 'MSK', code: 'EC', padding: 4, separator1: '/', codeSeqSeparator: '', separator2: '/', periodFormat: 'MonYY', resetPeriod: 'MONTHLY' },
+  CREDIT_NOTE: { billType: 'CREDIT_NOTE', label: 'Credit Note Bill', prefix: 'MSK', code: 'CN', padding: 4, separator1: '/', codeSeqSeparator: '', separator2: '/', periodFormat: 'MonYY', resetPeriod: 'MONTHLY' },
+  FORWARDING: { billType: 'FORWARDING', label: 'Forwarding Bill', prefix: 'MSK', code: 'FWD', padding: 4, separator1: '/', codeSeqSeparator: '', separator2: '/', periodFormat: 'MonYY', resetPeriod: 'MONTHLY' },
+  CLEARANCE_BILL: { billType: 'CLEARANCE_BILL', label: 'Clearance Bill', prefix: 'MSK', code: 'CLR', padding: 4, separator1: '/', codeSeqSeparator: '', separator2: '/', periodFormat: 'MonYY', resetPeriod: 'MONTHLY' },
+  PROFORMA: { billType: 'PROFORMA', label: 'Proforma Bill (H&T Subtype)', prefix: 'MSK', code: 'PI', padding: 4, separator1: '/', codeSeqSeparator: '', separator2: '/', periodFormat: 'MonYY', resetPeriod: 'MONTHLY' },
+};
+
+export function formatInvoiceNumberPreview(rule: InvoiceNumberingRule, sampleDate: Date = new Date(), seq: number = 1): string {
+  const d = isNaN(sampleDate.getTime()) ? new Date() : sampleDate;
+  const titleMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const upperMonths = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const yr2 = String(d.getFullYear()).slice(-2);
+  let period = '';
+  if (rule.periodFormat === 'MonYY') period = `${titleMonths[d.getMonth()]}${yr2}`;
+  else if (rule.periodFormat === 'MMMYY') period = `${upperMonths[d.getMonth()]}${yr2}`;
+  else if (rule.periodFormat === 'FY') period = d.getMonth() >= 3 ? `${d.getFullYear()}-${String(d.getFullYear() + 1).slice(-2)}` : `${d.getFullYear() - 1}-${yr2}`;
+  else if (rule.periodFormat === 'MMYY') period = `${String(d.getMonth() + 1).padStart(2, '0')}${yr2}`;
+  else if (rule.periodFormat === 'YYYY') period = String(d.getFullYear());
+  const padded = String(Math.max(1, seq)).padStart(Math.min(6, Math.max(2, rule.padding || 4)), '0');
+  const suffix = period ? `${rule.separator2}${period}` : '';
+  return `${rule.prefix || 'MSK'}${rule.separator1}${rule.code || 'INV'}${rule.codeSeqSeparator}${padded}${suffix}`;
 }
 
 declare global {
