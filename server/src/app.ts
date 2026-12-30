@@ -267,7 +267,7 @@ function sanitizeReleaseNotesForClient(rawNotes: string): string {
     }
     const lower = trimmed.toLowerCase();
     if (
-      /certificate-free release pipeline|allow_unsigned_windows_release|verify-win-unsigned|asar parity|github actions|workflow|ci\/cd|reset-operational-data\.cjs|commit\s+[0-9a-f]{7,}|pull request|push to main|git tag/.test(
+      /certificate-free release pipeline|allow_unsigned_windows_release|verify-win-unsigned|asar parity|github actions|github release|deployment pipeline|workflow|ci\/cd|reset-operational-data\.cjs|commit\s+[0-9a-f]{7,}|pull request|push to main|git tag/.test(
         lower
       )
     ) {
@@ -293,7 +293,7 @@ function sanitizeReleaseNotesForClient(rawNotes: string): string {
     }
     if (/zero-state form defaults/.test(lower)) {
       out.push(
-        '- **Cleaner Invoice Forms**: Empty Container, Credit Note, and Charge Master forms now start with ₹0 default rates and require selecting a party before billing.'
+        '- **Cleaner Invoice Forms**: Empty Container, Credit Note, and Charge Master forms keep clean defaults without preselecting a customer.'
       );
       continue;
     }
@@ -310,8 +310,9 @@ function sanitizeReleaseNotesForClient(rawNotes: string): string {
       continue;
     }
     const clean = trimmed
-      .replace(/https?:\/\/(?:api\.)?github\.com\/\S+/gi, '')
-      .replace(/\b(?:tanish0545|msk-logisitics|msk-logistics)\b/gi, '')
+      .replace(/https?:\/\/(?:api\.|raw\.)?(?:github(?:usercontent)?|gitlab|bitbucket)\.(?:com|io)\/\S+/gi, '')
+      .replace(/\b(?:github\s+releases?|github\s+actions|github|gitlab|bitbucket|repository\s+url|repository|release\s+page|release\s+feed|ci\/cd)\b/gi, '')
+      .replace(/\b(?:tanish0545|manasmhatre-2005|msk-logisitics|msk-logistics)\b/gi, '')
       .replace(/\b(?:verifyUpdateCodeSignature|ALLOW_UNSIGNED_WINDOWS_RELEASE|electron-updater|latest\.yml|app-update\.yml|blockmap|SHA-512|sha512|ASAR|Prisma|Neon PostgreSQL|PostgreSQL|seed\.ts|reset-operational-data\.cjs|verify-win-unsigned\.cjs)\b/gi, '')
       .replace(/\b(?:server|client|scripts|resources)\/[a-zA-Z0-9._/-]+/g, '')
       .replace(/\b[0-9a-f]{7,40}\b/g, (m) => (/^[0-9]+$/.test(m) ? m : ''))

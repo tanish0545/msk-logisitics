@@ -157,7 +157,7 @@ export const SettingsPage: React.FC = () => {
       return;
     }
 
-    // Web runtime: check via server-side update metadata proxy (no repository details exposed to client)
+    // Web runtime: check via server-side update metadata service (keeps provider details private)
     setUpdateStatus('checking');
     try {
       const [verRes, latest] = await Promise.all([
@@ -466,7 +466,7 @@ export const SettingsPage: React.FC = () => {
               <p className="font-bold text-xs">New Software Update Available: v{updateInfo.version}</p>
               <p className="text-[11px] text-amber-800 mt-0.5">
                 {isDesktop
-                  ? 'A newer version of MSK Logistics ERP is ready to download and install.'
+                  ? 'MSK Logistics ERP updates are available to improve your software experience, performance and reliability.'
                   : 'Open the installed MSK Logistics ERP desktop app and click Check for Updates to install this version.'}
               </p>
             </div>

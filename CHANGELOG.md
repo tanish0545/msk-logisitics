@@ -1,6 +1,14 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.7`**
+> Current release: **`v1.1.8`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.8
+
+### Improvements
+- **Branded Software Update Messaging**: Updated the Settings and Software Updates dialogs with MSK Logistics ERP branding ("MSK Logistics ERP updates are available to improve your software experience, performance and reliability.").
+- **Defense-in-Depth Release Note Filtering**: Strengthened filtering in both the desktop updater and server metadata endpoint so internal hosting, repository, or deployment terms never appear in client-facing release notes while keeping automatic updates intact.
 
 ---
 

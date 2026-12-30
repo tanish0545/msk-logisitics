@@ -1,5 +1,15 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.8
+
+> **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
+
+### Improvements
+- **Branded Software Updates Experience**: MSK Logistics ERP updates are available to improve your software experience, performance and reliability, with clean client-focused version history and status messaging across Settings and Update dialogs.
+- **Stronger Content Filtering**: Removed any remaining internal hosting or deployment wording from client-facing release notes while preserving automatic software updates.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.7
 
 > **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.

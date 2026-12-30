@@ -92,7 +92,7 @@ function normalizeRawNotesToText(rawNotes: unknown): string {
 
   if (!text.trim()) return '';
 
-  // Convert HTML GitHub release feed markup cleanly into structured Markdown-like lines
+  // Convert HTML release notes markup cleanly into structured Markdown-like lines
   if (/<[a-z][\s\S]*>/i.test(text)) {
     text = text
       .replace(/<\s*h[1-6][^>]*>/gi, '\n### ')
@@ -151,11 +151,6 @@ function inferBulletCategory(bullet: string, fallback: ReleaseCategoryId = 'impr
 function sanitizeClientBullet(raw: string): { categoryOverride?: ReleaseCategoryId; text: string } | null {
   const plain = raw.replace(/\*\*/g, '').trim();
   if (!plain) return null;
-  const lower = plain.toLowerCase();
-
-  if (/\b(?:ci\/cd|pull request|commit\s+[0-9a-f]{7,}|git tag|push to main)\b/.test(lower)) {
-    return null;
-  }
 
   const sanitized = plain
     .replace(/https?:\/\/\S+/gi, '')

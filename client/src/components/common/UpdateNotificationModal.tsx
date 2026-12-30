@@ -76,7 +76,7 @@ export const UpdateNotificationModal: React.FC = () => {
       return;
     }
 
-    // Web runtime: check via server-side update metadata proxy (no repository details exposed to client)
+    // Web runtime: check via server-side update metadata service (keeps provider details private)
     try {
       const [verRes, latest] = await Promise.all([
         api.getSystemVersion().catch(() => null),
@@ -373,7 +373,7 @@ export const UpdateNotificationModal: React.FC = () => {
               </div>
               <p className="text-xs text-slate-300 mt-0.5">
                 {status === 'available'
-                  ? 'Review what is new in this release before downloading.'
+                  ? 'MSK Logistics ERP updates are available to improve your software experience, performance and reliability.'
                   : status === 'downloaded'
                   ? 'Download completed. Restart to install and finish updating.'
                   : status === 'installing'
