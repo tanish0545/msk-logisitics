@@ -3,6 +3,9 @@ import prisma, { sendControllerError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { logAudit } from '../middleware/audit.js';
 import { SequenceService } from '../services/sequenceService.js';
+import { sendJsonWithEtag } from '../utils/httpCache.js';
+import { invalidateTemplateConfigCache } from './templateController.js';
+import { invalidateDashboardCache } from './reportController.js';
 
 const SECRET_SETTINGS_KEYS = new Set([
   'whatsappAccessToken',
@@ -36,7 +39,12 @@ export class SettingsController {
           data: { id: 'default' },
         });
       }
-      return res.json(sanitizeSettingsForClient(settings as Record<string, any>));
+      return sendJsonWithEtag(
+        req,
+        res,
+        sanitizeSettingsForClient(settings as Record<string, any>),
+        'private, max-age=30, must-revalidate'
+      );
     } catch (err: any) {
       return sendControllerError(res, err, 'Unable to load company settings. Please try again.');
     }
@@ -94,6 +102,8 @@ export class SettingsController {
       });
 
       const safeUpdated = sanitizeSettingsForClient(updated as Record<string, any>);
+      invalidateTemplateConfigCache();
+      invalidateDashboardCache();
 
       await logAudit({
         action: 'UPDATE',

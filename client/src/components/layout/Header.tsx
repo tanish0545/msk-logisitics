@@ -9,9 +9,23 @@ import {
   Loader2,
   Menu,
   RefreshCw,
+  Wifi,
+  WifiOff,
+  CloudOff,
+  CheckCircle2,
+  AlertCircle,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
+import {
+  subscribeNetwork,
+  NetworkSnapshot,
+  listPendingDrafts,
+  syncPendingDrafts,
+  removePendingDraft,
+  PendingDraft,
+} from '../../services/networkCache';
 
 interface HeaderProps {
   onOpenSearch: () => void;
@@ -38,6 +52,42 @@ export const Header: React.FC<HeaderProps> = ({
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [appVersion, setAppVersion] = useState<string>(() => window.electronAPI?.version || '');
+  const [netSnap, setNetSnap] = useState<NetworkSnapshot>({
+    state: 'online',
+    latencyMs: null,
+    pendingCount: 0,
+    lastSyncAt: null,
+    lastSyncMessage: null,
+    syncError: null,
+    usingCachedData: false,
+    cachedDataAt: null,
+  });
+  const [netMenuOpen, setNetMenuOpen] = useState(false);
+  const [pendingList, setPendingList] = useState<PendingDraft[]>([]);
+  const netMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const unsub = subscribeNetwork((snap) => {
+      setNetSnap(snap);
+      if (snap.pendingCount > 0 || netMenuOpen) {
+        setPendingList(listPendingDrafts());
+      } else {
+        setPendingList([]);
+      }
+    });
+    return unsub;
+  }, [netMenuOpen]);
+
+  useEffect(() => {
+    if (!netMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (netMenuRef.current && !netMenuRef.current.contains(e.target as Node)) {
+        setNetMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [netMenuOpen]);
 
   useEffect(() => {
     if (window.electronAPI?.isDesktop) {
@@ -127,8 +177,138 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
       </div>
 
-      {/* Right: Quick Action Buttons & User Profile */}
+      {/* Right: Connection Status, Quick Action Buttons & User Profile */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        {/* Live Connection & Offline Draft Sync Status Pill */}
+        <div className="relative" ref={netMenuRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setPendingList(listPendingDrafts());
+              setNetMenuOpen((v) => !v);
+            }}
+            data-testid="connection-status-pill"
+            className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
+              netSnap.state === 'offline'
+                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                : netSnap.state === 'syncing'
+                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                  : netSnap.syncError
+                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : netSnap.pendingCount > 0
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : netSnap.state === 'slow'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-emerald-50/70 text-emerald-700 border-emerald-200/80'
+            }`}
+            title="Connection & offline draft sync status"
+          >
+            {netSnap.state === 'offline' ? (
+              <WifiOff className="w-3.5 h-3.5 shrink-0" />
+            ) : netSnap.state === 'syncing' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : netSnap.syncError ? (
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            ) : netSnap.pendingCount > 0 ? (
+              <CloudOff className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Wifi className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="hidden xl:inline whitespace-nowrap">
+              {netSnap.state === 'offline'
+                ? 'Offline'
+                : netSnap.state === 'syncing'
+                  ? 'Synchronizing...'
+                  : netSnap.syncError
+                    ? 'Unable to sync'
+                    : netSnap.pendingCount > 0
+                      ? `${netSnap.pendingCount} pending sync`
+                      : netSnap.state === 'slow'
+                        ? 'Slow connection'
+                        : netSnap.lastSyncMessage || 'Connected'}
+            </span>
+          </button>
+
+          {netMenuOpen && (
+            <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] bg-white border border-slate-200 rounded-xl shadow-xl p-3 z-50 text-xs space-y-2.5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <span className="font-bold text-slate-900">Network &amp; Sync Status</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  netSnap.state === 'offline' ? 'bg-rose-100 text-rose-700' :
+                  netSnap.state === 'slow' ? 'bg-amber-100 text-amber-800' :
+                  'bg-emerald-100 text-emerald-700'
+                }`}>
+                  {netSnap.state === 'offline' ? 'Offline' : netSnap.state === 'slow' ? 'Slow' : netSnap.state === 'syncing' ? 'Syncing' : 'Connected'}
+                  {netSnap.latencyMs !== null && netSnap.state !== 'offline' ? ` · ${netSnap.latencyMs}ms` : ''}
+                </span>
+              </div>
+
+              {netSnap.usingCachedData && (
+                <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px]">
+                  Showing cached data{netSnap.cachedDataAt ? ` from ${new Date(netSnap.cachedDataAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : ''}. Final invoices &amp; payments require live connection.
+                </div>
+              )}
+
+              {netSnap.syncError && (
+                <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] flex items-center justify-between gap-2">
+                  <span>{netSnap.syncError}</span>
+                  <button
+                    type="button"
+                    onClick={() => syncPendingDrafts()}
+                    className="px-2 py-1 rounded bg-rose-600 text-white font-bold text-[10px] cursor-pointer shrink-0"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {pendingList.length === 0 ? (
+                <div className="flex items-center gap-2 text-slate-500 text-[11px] py-1">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>All drafts are synchronized.{netSnap.lastSyncAt ? ` Last sync ${new Date(netSnap.lastSyncAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.` : ''}</span>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-700 text-[11px]">Pending Offline Drafts ({pendingList.length})</span>
+                    <button
+                      type="button"
+                      onClick={() => syncPendingDrafts()}
+                      disabled={netSnap.state === 'offline' || netSnap.state === 'syncing'}
+                      className="px-2 py-0.5 rounded bg-[#0F294A] text-white font-bold text-[10px] disabled:opacity-40 cursor-pointer"
+                    >
+                      Sync Now
+                    </button>
+                  </div>
+                  <div className="max-h-40 overflow-y-auto space-y-1">
+                    {pendingList.map((d) => (
+                      <div key={d.localId} className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-800 truncate">{d.label}</p>
+                          <p className="text-[10px] text-slate-500">
+                            {new Date(d.createdAt).toLocaleString('en-IN')} · {d.status === 'failed' ? (d.lastError || 'Sync failed') : 'Pending sync'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await removePendingDraft(d.localId);
+                            setPendingList(listPendingDrafts());
+                          }}
+                          title="Discard local draft"
+                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Create Invoice Primary Button (Billing / Admin / Accounts only) */}
         {canBill && (
           <button

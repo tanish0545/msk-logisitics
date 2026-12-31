@@ -40,15 +40,15 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           if (isCurrent) {
             setResults(res);
           }
-        } catch (e) {
-          if (isCurrent) console.error(e);
+        } catch (e: any) {
+          if (isCurrent && !e?.isCancelled) console.error(e);
         } finally {
           if (isCurrent) setLoading(false);
         }
       } else {
         setResults({ parties: [], invoices: [], containers: [], jobs: [] });
       }
-    }, 200);
+    }, 300);
 
     return () => {
       isCurrent = false;

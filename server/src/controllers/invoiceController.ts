@@ -9,6 +9,12 @@ import { EmailService } from '../services/emailService.js';
 import { SequenceService } from '../services/sequenceService.js';
 import { DocumentService } from '../services/documentService.js';
 import { invalidateDashboardCache } from './reportController.js';
+import { sendJsonWithEtag } from '../utils/httpCache.js';
+
+let billTypesSeeded = false;
+let cachedSuggestions: { payload: any; expiresAt: number } | null = null;
+const SUGGESTIONS_CACHE_TTL_MS = 60_000;
+export function invalidateSuggestionsCache() { cachedSuggestions = null; }
 import { normalizeWaraiVehicles } from '../utils/warai.js';
 import {
   MSK_REGISTERED_OFFICE_ADDRESS,
@@ -1140,6 +1146,7 @@ export class InvoiceController {
       });
 
       invalidateDashboardCache();
+      invalidateSuggestionsCache();
       return res.status(201).json(enrichInvoiceWithMetadata(invoice));
     } catch (err: any) {
       console.error('Invoice create error:', err);
@@ -1588,6 +1595,7 @@ export class InvoiceController {
       });
 
       invalidateDashboardCache();
+      invalidateSuggestionsCache();
       return res.json(enrichInvoiceWithMetadata(updated));
     } catch (err: any) {
       if (handleDatabaseError(res, err)) return;
@@ -1642,6 +1650,7 @@ export class InvoiceController {
       });
 
       invalidateDashboardCache();
+      invalidateSuggestionsCache();
       return res.json(enrichInvoiceWithMetadata(updated));
     } catch (err: any) {
       return res.status(500).json({ error: err.message });
@@ -1715,6 +1724,7 @@ export class InvoiceController {
       });
 
       invalidateDashboardCache();
+      invalidateSuggestionsCache();
       return res.json(enrichInvoiceWithMetadata(updated));
     } catch (err: any) {
       return res.status(500).json({ error: err.message });
@@ -1779,6 +1789,7 @@ export class InvoiceController {
       });
 
       invalidateDashboardCache();
+      invalidateSuggestionsCache();
       return res.json(enrichInvoiceWithMetadata(updated));
     } catch (err: any) {
       return res.status(500).json({ error: err.message });
@@ -1828,6 +1839,7 @@ export class InvoiceController {
       });
 
       invalidateDashboardCache();
+      invalidateSuggestionsCache();
       return res.json({ success: true, message: `Invoice ${invoice.invoiceNumber} deleted successfully` });
     } catch (err: any) {
       return res.status(500).json({ error: err.message });
@@ -2197,8 +2209,12 @@ export class InvoiceController {
    * Connected company-configured defaults and real master/historical suggestions
    * for Shipping Bills (number + date), CHAs, Vessels, Ports, and Shipping Lines.
    */
-  static async getSuggestions(_req: AuthRequest, res: Response) {
+  static async getSuggestions(req: AuthRequest, res: Response) {
     try {
+      const nowMs = Date.now();
+      if (cachedSuggestions && cachedSuggestions.expiresAt > nowMs) {
+        return sendJsonWithEtag(req, res, cachedSuggestions.payload, 'private, max-age=60, must-revalidate');
+      }
       const [settings, jobs, invoices, dataEntries] = await Promise.all([
         prisma.companySettings.findUnique({ where: { id: 'default' } }),
         prisma.job.findMany({
@@ -2352,7 +2368,7 @@ export class InvoiceController {
         if (de.shippingLine?.trim()) shippingLineSet.add(de.shippingLine.trim());
       }
 
-      return res.json({
+      const payload = {
         companyConfig: settings
           ? {
             companyName: settings.companyName,
@@ -2375,7 +2391,9 @@ export class InvoiceController {
         portsOfDischarge: Array.from(podSet),
         shippingLines: Array.from(shippingLineSet),
         billTypeLabels: Array.from(billTypeLabelSet),
-      });
+      };
+      cachedSuggestions = { payload, expiresAt: nowMs + SUGGESTIONS_CACHE_TTL_MS };
+      return sendJsonWithEtag(req, res, payload, 'private, max-age=60, must-revalidate');
     } catch (err: any) {
       console.error('Error building suggestions:', err);
       return res.status(500).json({ error: 'Unable to load reference suggestions' });
@@ -2386,22 +2404,25 @@ export class InvoiceController {
    * GET /api/invoices/bill-types
    * Ensures default Bill Types ('Docks stuff', 'Buffer', 'On wheel') exist and returns all active options.
    */
-  static async getBillTypes(_req: AuthRequest, res: Response) {
+  static async getBillTypes(req: AuthRequest, res: Response) {
     try {
-      const defaults = [
-        { id: 'bt-default-docks-stuff', label: 'Docks stuff', normalizedKey: 'docks stuff', isDefault: true, isActive: true },
-        { id: 'bt-default-buffer', label: 'Buffer', normalizedKey: 'buffer', isDefault: true, isActive: true },
-        { id: 'bt-default-on-wheel', label: 'On wheel', normalizedKey: 'on wheel', isDefault: true, isActive: true },
-      ];
-      await prisma.billTypeOption.createMany({
-        data: defaults,
-        skipDuplicates: true,
-      });
+      if (!billTypesSeeded) {
+        const defaults = [
+          { id: 'bt-default-docks-stuff', label: 'Docks stuff', normalizedKey: 'docks stuff', isDefault: true, isActive: true },
+          { id: 'bt-default-buffer', label: 'Buffer', normalizedKey: 'buffer', isDefault: true, isActive: true },
+          { id: 'bt-default-on-wheel', label: 'On wheel', normalizedKey: 'on wheel', isDefault: true, isActive: true },
+        ];
+        await prisma.billTypeOption.createMany({
+          data: defaults,
+          skipDuplicates: true,
+        });
+        billTypesSeeded = true;
+      }
       const options = await prisma.billTypeOption.findMany({
         where: { isActive: true },
         orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }, { label: 'asc' }],
       });
-      return res.json(options);
+      return sendJsonWithEtag(req, res, options, 'private, max-age=120, must-revalidate');
     } catch (err: any) {
       if (handleDatabaseError(res, err)) return;
       console.error('Error fetching bill type options:', err);
@@ -2442,6 +2463,7 @@ export class InvoiceController {
           createdBy: req.user?.id || null,
         },
       });
+      invalidateSuggestionsCache();
       return res.status(201).json(created);
     } catch (err: any) {
       if (handleDatabaseError(res, err)) return;

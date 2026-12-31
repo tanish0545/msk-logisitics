@@ -85,7 +85,14 @@ function logToFile(msg) {
     if (!fs.existsSync(logDir)) {
       fs.mkdirSync(logDir, { recursive: true });
     }
-    fs.appendFileSync(path.join(logDir, 'app-runtime.log'), line);
+    const logPath = path.join(logDir, 'app-runtime.log');
+    // Rotate log if larger than 2 MB so disk usage and startup remain fast
+    try {
+      if (fs.existsSync(logPath) && fs.statSync(logPath).size > 2 * 1024 * 1024) {
+        fs.renameSync(logPath, `${logPath}.old`);
+      }
+    } catch { }
+    fs.appendFileSync(logPath, line);
   } catch { }
 }
 
@@ -269,6 +276,10 @@ async function startStaticRendererServer(preferredPort) {
       res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
       if (target === indexHtml) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      } else if (/[\\/]assets[\\/].*-[A-Za-z0-9_-]{6,}\.(js|css|woff2?)$/i.test(target)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      } else if (/[\\/]images[\\/]/i.test(target)) {
+        res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
       }
       fs.createReadStream(target).pipe(res);
     });
@@ -681,6 +692,33 @@ ipcMain.handle('pdf:open-buffer', async (_event, payload) => {
   }
 });
 
+// Durable offline DRAFT invoice queue persistence in userData (never stores finalized/payments)
+const getOfflineDraftsPath = () => path.join(app.getPath('userData'), 'offline-drafts.json');
+ipcMain.handle('drafts:load-queue', () => {
+  try {
+    const p = getOfflineDraftsPath();
+    if (!fs.existsSync(p)) return [];
+    const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return Array.isArray(parsed) ? parsed.filter((d) => d?.payload?.status === 'DRAFT') : [];
+  } catch {
+    return [];
+  }
+});
+ipcMain.handle('drafts:save-queue', (_event, drafts) => {
+  try {
+    const safe = Array.isArray(drafts) ? drafts.filter((d) => d?.payload?.status === 'DRAFT') : [];
+    const p = getOfflineDraftsPath();
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    const tmp = `${p}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(safe), 'utf8');
+    fs.renameSync(tmp, p);
+    return { success: true };
+  } catch (err) {
+    logToFile(`[Drafts Save Error] ${err.message}`);
+    return { success: false };
+  }
+});
+
 // Application Lifecycle
 ipcMain.handle('app:get-runtime-info', () => ({
   version: app.getVersion(),
@@ -706,8 +744,8 @@ app.whenReady().then(async () => {
     await startStaticRendererServer(EXPLICIT_PROCESS_PORT || (app.isPackaged ? 5150 : 5000));
   } else {
     activeApiBaseUrl = '/api';
-    // Pre-flight check network reachability to cloud database
-    const reachability = await testDatabaseReachability(process.env.DATABASE_URL);
+    // Pre-flight check network reachability with fast 3s timeout so slow links don't stall launch
+    const reachability = await testDatabaseReachability(process.env.DATABASE_URL, 3000);
     if (!reachability.ok) {
       logToFile(`Database unreachable: ${reachability.error}`);
       console.warn('Database host is currently unreachable. Launching application in offline/recovery mode.');
@@ -717,9 +755,9 @@ app.whenReady().then(async () => {
     await startServerIfNeeded();
 
     if (!isDev) {
-      const ready = await waitForServer(serverPort, 25000);
+      const ready = await waitForServer(serverPort, 10000);
       if (!ready) {
-        logToFile('Backend server took longer than expected to report healthy, opening window anyway.');
+        logToFile('Backend server still warming up; opening window immediately for fast UX.');
       }
     }
   }

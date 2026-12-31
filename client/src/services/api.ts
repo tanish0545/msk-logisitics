@@ -20,6 +20,46 @@ import {
   CartingRecord,
   CartingReferenceData,
 } from '../types/index';
+import {
+  getCachedEntry,
+  setCachedEntry,
+  touchCachedEntry,
+  invalidateCachePrefix,
+  clearAllAppCache,
+  getInFlight,
+  setInFlight,
+  recordRequestLatency,
+  markUsingCachedData,
+  clearCachedDataFlag,
+  enqueueOfflineDraft,
+  registerDraftSyncHandler,
+  initOfflineDrafts,
+  syncPendingDrafts,
+  getNetworkSnapshot,
+} from './networkCache';
+
+export function isLikelyNetworkError(err: any): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    err?.name === 'TypeError' ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('load failed') ||
+    msg.includes('request timed out') ||
+    msg.includes('econnrefused') ||
+    msg.includes('err_internet_disconnected')
+  );
+}
+
+let activeSearchController: AbortController | null = null;
+
+function dispatchErpEvent(name: string) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(name));
+  }
+}
 
 const isFile = typeof window !== 'undefined' && window.location.protocol === 'file:';
 export const API_BASE = (() => {
@@ -51,11 +91,34 @@ export function generateIdempotencyKey(): string {
   return `ik_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
 }
 
-async function request<T>(
-  endpoint: string,
-  options: RequestInit & { timeoutMs?: number } = {}
-): Promise<T> {
-  const { timeoutMs = 45000, signal: externalSignal, ...fetchOptions } = options;
+interface RequestOptions extends RequestInit {
+  timeoutMs?: number;
+  cacheKey?: string;
+  cacheTtlMs?: number;
+  allowOfflineCache?: boolean;
+  forceRefresh?: boolean;
+  skipRetry?: boolean;
+}
+
+function getEffectiveAuthScope(): string {
+  const token =
+    typeof localStorage !== 'undefined'
+      ? localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token') || ''
+      : '';
+  // Never store the raw token in cache keys; use a tiny non-sensitive hash suffix
+  let h = 0;
+  for (let i = 0; i < token.length; i++) {
+    h = (Math.imul(31, h) + token.charCodeAt(i)) | 0;
+  }
+  return h.toString(36);
+}
+
+async function fetchWithTimeout(
+  url: string,
+  fetchOptions: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal | null
+): Promise<Response> {
   const controller = new AbortController();
   let timedOut = false;
 
@@ -73,17 +136,18 @@ async function request<T>(
     }
   }
 
-  let res: Response;
   try {
-    res = await fetch(`${API_BASE}${endpoint}`, {
+    return await fetch(url, {
       ...fetchOptions,
       signal: controller.signal,
-      headers: {
-        ...getHeaders(),
-        ...(fetchOptions.headers || {}),
-      },
     });
   } catch (err: any) {
+    if (externalSignal?.aborted && !timedOut) {
+      const abortErr = new Error('Request cancelled') as Error & { isCancelled?: boolean };
+      abortErr.name = 'AbortError';
+      abortErr.isCancelled = true;
+      throw abortErr;
+    }
     if (timedOut || err?.name === 'AbortError') {
       throw new Error(
         'Request timed out waiting for the server. Please check Invoices/Drafts to confirm if it already saved before trying again.'
@@ -96,30 +160,146 @@ async function request<T>(
       externalSignal.removeEventListener('abort', onExternalAbort);
     }
   }
+}
 
-  if (!res.ok) {
-    if (res.status === 401 && !endpoint.includes('/auth/login')) {
-      localStorage.removeItem('logibill_token');
-      sessionStorage.removeItem('logibill_token');
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('auth:unauthorized'));
-      }
-    }
-    let errMsg = `Request failed (${res.status})`;
-    let errData: any = null;
-    try {
-      errData = await res.json();
-      errMsg = errData?.error || errData?.message || errMsg;
-    } catch {
-      // not json
-    }
-    const apiErr = new Error(errMsg) as Error & { status?: number; data?: any };
-    apiErr.status = res.status;
-    apiErr.data = errData;
-    throw apiErr;
+async function request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
+  const {
+    timeoutMs,
+    signal: externalSignal,
+    cacheKey,
+    cacheTtlMs = 0,
+    allowOfflineCache = false,
+    forceRefresh = false,
+    skipRetry = false,
+    ...fetchOptions
+  } = options;
+
+  const method = String(fetchOptions.method || 'GET').toUpperCase();
+  const isSafeRead = method === 'GET' || method === 'HEAD';
+  const isAuthEndpoint = endpoint.includes('/auth/');
+  const scopedCacheKey =
+    isSafeRead && cacheKey && !isAuthEndpoint ? `${cacheKey}:${getEffectiveAuthScope()}` : null;
+  const cached = scopedCacheKey ? getCachedEntry<T>(scopedCacheKey) : null;
+
+  // 1. Fresh cache hit (zero network bytes!)
+  if (scopedCacheKey && cached && !forceRefresh && Date.now() - cached.savedAt < cacheTtlMs) {
+    return cached.data;
   }
 
-  return res.json();
+  // 2. If offline & cached snapshot allowed, return immediately without hanging
+  if (
+    scopedCacheKey &&
+    allowOfflineCache &&
+    cached &&
+    typeof navigator !== 'undefined' &&
+    navigator.onLine === false
+  ) {
+    markUsingCachedData(cached.savedAt);
+    return cached.data;
+  }
+
+  // 3. In-flight GET deduplication (skip when caller passes an abortable signal)
+  const dedupKey = isSafeRead && !externalSignal && !forceRefresh ? `GET:${endpoint}:${getEffectiveAuthScope()}` : null;
+  if (dedupKey) {
+    const existing = getInFlight<T>(dedupKey);
+    if (existing) return existing;
+  }
+
+  const effectiveTimeout = timeoutMs ?? (isSafeRead ? 25000 : 45000);
+  const maxRetries = isSafeRead && !skipRetry ? 2 : 0;
+
+  const execute = async (): Promise<T> => {
+    const headers: Record<string, string> = {
+      ...(getHeaders() as Record<string, string>),
+      ...((fetchOptions.headers as Record<string, string>) || {}),
+    };
+    if (scopedCacheKey && cached?.etag && !forceRefresh) {
+      headers['If-None-Match'] = cached.etag;
+    }
+
+    let lastErr: any = null;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (attempt > 0) {
+        const delayMs = attempt === 1 ? 400 : 1000;
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+
+      const t0 = Date.now();
+      try {
+        const res = await fetchWithTimeout(
+          `${API_BASE}${endpoint}`,
+          { ...fetchOptions, method, headers },
+          effectiveTimeout,
+          externalSignal
+        );
+
+        // Conditional GET match: zero payload bytes transferred!
+        if (res.status === 304 && scopedCacheKey && cached) {
+          recordRequestLatency(Date.now() - t0, true, false);
+          touchCachedEntry(scopedCacheKey);
+          clearCachedDataFlag();
+          return cached.data;
+        }
+
+        // Retry transient upstream errors for safe GET/HEAD only
+        if (!res.ok && isSafeRead && attempt < maxRetries && (res.status === 502 || res.status === 503 || res.status === 504)) {
+          lastErr = new Error(`Request failed (${res.status})`);
+          continue;
+        }
+
+        if (!res.ok) {
+          recordRequestLatency(Date.now() - t0, false, false);
+          if (res.status === 401 && !endpoint.includes('/auth/login')) {
+            localStorage.removeItem('logibill_token');
+            sessionStorage.removeItem('logibill_token');
+            clearAllAppCache();
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+            }
+          }
+          let errMsg = `Request failed (${res.status})`;
+          let errData: any = null;
+          try {
+            errData = await res.json();
+            errMsg = errData?.error || errData?.message || errMsg;
+          } catch {
+            // not json
+          }
+          const apiErr = new Error(errMsg) as Error & { status?: number; data?: any };
+          apiErr.status = res.status;
+          apiErr.data = errData;
+          throw apiErr;
+        }
+
+        const data = (await res.json()) as T;
+        recordRequestLatency(Date.now() - t0, true, false);
+        clearCachedDataFlag();
+
+        if (scopedCacheKey && (cacheTtlMs > 0 || allowOfflineCache)) {
+          setCachedEntry(scopedCacheKey, data, cacheTtlMs, res.headers.get('ETag'));
+        }
+        return data;
+      } catch (err: any) {
+        if (err?.isCancelled) throw err;
+        lastErr = err;
+        const netFail = isLikelyNetworkError(err);
+        if (!netFail) throw err;
+        if (attempt < maxRetries && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          continue;
+        }
+        recordRequestLatency(Date.now() - t0, false, true);
+        if (scopedCacheKey && allowOfflineCache && cached) {
+          markUsingCachedData(cached.savedAt);
+          return cached.data;
+        }
+        throw err;
+      }
+    }
+    throw lastErr || new Error('Request failed');
+  };
+
+  const p = execute();
+  return dedupKey ? setInFlight(dedupKey, p) : p;
 }
 
 export const api = {
@@ -128,7 +308,14 @@ export const api = {
       name: string;
       version: string;
       builtAt?: string | null;
-    }>('/system/version'),
+    }>('/system/version', { cacheKey: 'systemVersion', cacheTtlMs: 300_000, allowOfflineCache: true }),
+  getActiveTemplate: (billType: string, forceRefresh = false) =>
+    request<any>(`/templates/active/${encodeURIComponent(billType)}`, {
+      cacheKey: `template:${billType.toUpperCase()}`,
+      cacheTtlMs: 300_000,
+      allowOfflineCache: true,
+      forceRefresh,
+    }),
   getLatestUpdateInfo: () =>
     request<{
       version: string;
@@ -152,10 +339,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
-  logout: () =>
-    request<{ success: boolean; message: string }>('/auth/logout', {
+  logout: () => {
+    clearAllAppCache();
+    return request<{ success: boolean; message: string }>('/auth/logout', {
       method: 'POST',
-    }),
+    });
+  },
   getMe: () => request<{ user: User }>('/auth/me'),
   getUsers: () => request<User[]>('/auth/users'),
   createUser: (data: { name: string; email: string; role: string; password: string }) =>
@@ -183,30 +372,38 @@ export const api = {
     if (options?.status) params.set('status', options.status);
     if (options?.includeArchived) params.set('includeArchived', 'true');
     const qs = params.toString();
-    return request<Party[]>(`/parties${qs ? `?${qs}` : ''}`);
+    return request<Party[]>(`/parties${qs ? `?${qs}` : ''}`, {
+      cacheKey: search ? undefined : `parties:${qs || 'all'}`,
+      cacheTtlMs: search ? 0 : 30_000,
+      allowOfflineCache: !search,
+    });
   },
   getParty: (id: string) => request<Party>(`/parties/${id}`),
   createParty: (data: Partial<Party>) =>
     request<Party>('/parties', {
       method: 'POST',
       body: JSON.stringify(data),
-    }),
+    }).then((r) => { invalidateCachePrefix('parties:'); invalidateCachePrefix('dashboard'); return r; }),
   updateParty: (id: string, data: Partial<Party>) =>
     request<Party>(`/parties/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }),
+    }).then((r) => { invalidateCachePrefix('parties:'); invalidateCachePrefix('dashboard'); return r; }),
   archiveParty: (id: string, reason?: string) =>
     request<{ success: boolean; message: string; party: Party }>(`/parties/${id}/archive`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
-    }),
+    }).then((r) => { invalidateCachePrefix('parties:'); invalidateCachePrefix('dashboard'); return r; }),
   restoreParty: (id: string) =>
     request<{ success: boolean; message: string; party: Party }>(`/parties/${id}/restore`, {
       method: 'POST',
-    }),
+    }).then((r) => { invalidateCachePrefix('parties:'); invalidateCachePrefix('dashboard'); return r; }),
   deleteParty: (id: string) =>
-    request<{ success?: boolean; message: string }>(`/parties/${id}`, { method: 'DELETE' }),
+    request<{ success?: boolean; message: string }>(`/parties/${id}`, { method: 'DELETE' }).then((r) => {
+      invalidateCachePrefix('parties:');
+      invalidateCachePrefix('dashboard');
+      return r;
+    }),
   getPartyRates: (id: string) =>
     request<{ partyId: string; partyName: string; hasCustomRates: boolean; rates: any[] }>(`/parties/${id}/rates`),
   updatePartyRates: (id: string, rates: any[]) =>
@@ -231,19 +428,27 @@ export const api = {
     request<{ message: string }>(`/parties/${partyId}/charges/${chargeId}`, { method: 'DELETE' }),
 
   // Exporters
-  getExporters: () => request<Exporter[]>('/exporters'),
+  getExporters: () =>
+    request<Exporter[]>('/exporters', {
+      cacheKey: 'exporters:all',
+      cacheTtlMs: 60_000,
+      allowOfflineCache: true,
+    }),
   createExporter: (data: Partial<Exporter>) =>
     request<Exporter>('/exporters', {
       method: 'POST',
       body: JSON.stringify(data),
-    }),
+    }).then((r) => { invalidateCachePrefix('exporters:'); return r; }),
   updateExporter: (id: string, data: Partial<Exporter>) =>
     request<Exporter>(`/exporters/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }),
+    }).then((r) => { invalidateCachePrefix('exporters:'); return r; }),
   deleteExporter: (id: string) =>
-    request<{ message: string }>(`/exporters/${id}`, { method: 'DELETE' }),
+    request<{ message: string }>(`/exporters/${id}`, { method: 'DELETE' }).then((r) => {
+      invalidateCachePrefix('exporters:');
+      return r;
+    }),
 
   // Jobs
   getJobs: (
@@ -317,19 +522,26 @@ export const api = {
 
   // Charges
   getCharges: (activeOnly = false) =>
-    request<ChargeMaster[]>(`/charges${activeOnly ? '?activeOnly=true' : ''}`),
+    request<ChargeMaster[]>(`/charges${activeOnly ? '?activeOnly=true' : ''}`, {
+      cacheKey: activeOnly ? 'charges:active' : 'charges:all',
+      cacheTtlMs: 300_000,
+      allowOfflineCache: true,
+    }),
   createCharge: (data: Partial<ChargeMaster>) =>
     request<ChargeMaster>('/charges', {
       method: 'POST',
       body: JSON.stringify(data),
-    }),
+    }).then((r) => { invalidateCachePrefix('charges:'); return r; }),
   updateCharge: (id: string, data: Partial<ChargeMaster>) =>
     request<ChargeMaster>(`/charges/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }),
+    }).then((r) => { invalidateCachePrefix('charges:'); return r; }),
   deleteCharge: (id: string) =>
-    request<{ message: string }>(`/charges/${id}`, { method: 'DELETE' }),
+    request<{ message: string }>(`/charges/${id}`, { method: 'DELETE' }).then((r) => {
+      invalidateCachePrefix('charges:');
+      return r;
+    }),
 
   // Invoices
   getNextInvoiceNumber: (billType: string, invoiceDate?: string, subtype?: string) => {
@@ -348,10 +560,15 @@ export const api = {
     portsOfDischarge: string[];
     shippingLines: string[];
     billTypeLabels?: string[];
-  }>('/invoices/suggestions'),
+  }>('/invoices/suggestions', {
+    cacheKey: 'suggestions',
+    cacheTtlMs: 60_000,
+    allowOfflineCache: true,
+  }),
   getBillTypes: () =>
     request<Array<{ id: string; label: string; normalizedKey: string; isDefault: boolean; isActive: boolean }>>(
-      '/invoices/bill-types'
+      '/invoices/bill-types',
+      { cacheKey: 'billTypes', cacheTtlMs: 300_000, allowOfflineCache: true }
     ),
   createBillType: (label: string) =>
     request<{ id: string; label: string; normalizedKey: string; isDefault: boolean; isActive: boolean }>(
@@ -360,7 +577,7 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ label }),
       }
-    ),
+    ).then((r) => { invalidateCachePrefix('billTypes'); invalidateCachePrefix('suggestions'); return r; }),
   getInvoices: (
     paramsOrStatus?: string | {
       status?: string;
@@ -407,42 +624,104 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  createInvoice: (data: any) => {
+  createInvoice: async (data: any) => {
     const idempotencyKey = data.idempotencyKey || generateIdempotencyKey();
-    return request<Invoice>('/invoices', {
-      method: 'POST',
-      timeoutMs: 70000,
-      headers: {
-        'Idempotency-Key': idempotencyKey,
-      },
-      body: JSON.stringify({ ...data, idempotencyKey }),
-    });
+    const isDraft = String(data?.status || 'DRAFT').toUpperCase() === 'DRAFT';
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (isDraft) {
+        const queued = await enqueueOfflineDraft({ ...data, status: 'DRAFT' }, idempotencyKey);
+        return {
+          ...data,
+          id: queued.localId,
+          invoiceNumber: 'PENDING-SYNC',
+          status: 'DRAFT',
+          offlineQueued: true,
+          localId: queued.localId,
+          idempotencyKey,
+        } as unknown as Invoice;
+      }
+      throw new Error(
+        'Cannot issue or finalize an invoice while offline. Please reconnect to the internet, or save it as an incomplete Draft instead.'
+      );
+    }
+
+    try {
+      const created = await request<Invoice>('/invoices', {
+        method: 'POST',
+        timeoutMs: 70000,
+        headers: {
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({ ...data, idempotencyKey }),
+      });
+      invalidateCachePrefix('dashboard');
+      invalidateCachePrefix('suggestions');
+      return created;
+    } catch (err: any) {
+      if (isLikelyNetworkError(err)) {
+        if (isDraft) {
+          const queued = await enqueueOfflineDraft({ ...data, status: 'DRAFT' }, idempotencyKey);
+          return {
+            ...data,
+            id: queued.localId,
+            invoiceNumber: 'PENDING-SYNC',
+            status: 'DRAFT',
+            offlineQueued: true,
+            localId: queued.localId,
+            idempotencyKey,
+          } as unknown as Invoice;
+        }
+        throw new Error(
+          'Connection lost before server confirmation. Final invoice issuance cannot be queued offline — please reconnect and check Invoices before retrying.'
+        );
+      }
+      throw err;
+    }
   },
   updateInvoice: (id: string, data: any) =>
     request<Invoice>(`/invoices/${id}`, {
       method: 'PUT',
       timeoutMs: 70000,
       body: JSON.stringify(data),
-    }),
-  finalizeInvoice: (id: string) =>
-    request<Invoice>(`/invoices/${id}/finalize`, {
+    }).then((r) => { invalidateCachePrefix('dashboard'); invalidateCachePrefix('suggestions'); return r; }),
+  finalizeInvoice: (id: string) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.reject(
+        new Error('Finalizing an invoice allocates a sequential tax invoice number and requires a live server connection.')
+      );
+    }
+    return request<Invoice>(`/invoices/${id}/finalize`, {
       method: 'POST',
       timeoutMs: 70000,
-    }),
-  cancelInvoice: (id: string, reason: string) =>
-    request<Invoice>(`/invoices/${id}/cancel`, {
+    }).then((r) => { invalidateCachePrefix('dashboard'); invalidateCachePrefix('suggestions'); return r; });
+  },
+  cancelInvoice: (id: string, reason: string) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.reject(new Error('Cancelling or voiding an invoice requires a live server connection.'));
+    }
+    return request<Invoice>(`/invoices/${id}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
-    }),
-  restoreInvoice: (id: string, reason: string) =>
-    request<Invoice>(`/invoices/${id}/restore`, {
+    }).then((r) => { invalidateCachePrefix('dashboard'); return r; });
+  },
+  restoreInvoice: (id: string, reason: string) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.reject(new Error('Restoring a cancelled invoice requires a live server connection.'));
+    }
+    return request<Invoice>(`/invoices/${id}/restore`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
-    }),
-  deleteInvoice: (id: string) =>
-    request<{ success: boolean; message: string }>(`/invoices/${id}`, {
+    }).then((r) => { invalidateCachePrefix('dashboard'); return r; });
+  },
+  deleteInvoice: (id: string) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.reject(new Error('Deleting a draft invoice requires a live server connection.'));
+    }
+    return request<{ success: boolean; message: string }>(`/invoices/${id}`, {
       method: 'DELETE',
-    }),
+    }).then((r) => { invalidateCachePrefix('dashboard'); invalidateCachePrefix('suggestions'); return r; });
+  },
   getInvoicePdfUrl: (id: string, templateId?: string, download?: boolean) => {
     const token = localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token');
     const params = new URLSearchParams();
@@ -604,11 +883,15 @@ export const api = {
       tdsRate?: number;
       tdsAmount?: number;
     }>;
-  }) =>
-    request<any>('/payments', {
+  }) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.reject(new Error('Recording a payment requires a live server connection and cannot be queued offline.'));
+    }
+    return request<any>('/payments', {
       method: 'POST',
       body: JSON.stringify(data),
-    }),
+    }).then((r) => { invalidateCachePrefix('dashboard'); return r; });
+  },
   updatePayment: (
     id: string,
     data: {
@@ -617,24 +900,42 @@ export const api = {
       referenceNumber?: string | null;
       notes?: string | null;
     }
-  ) =>
-    request<Payment>(`/payments/${id}`, {
+  ) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.reject(new Error('Updating a payment requires a live server connection.'));
+    }
+    return request<Payment>(`/payments/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }),
-  reversePayment: (id: string, reason: string) =>
-    request<any>(`/payments/${id}/reverse`, {
+    }).then((r) => { invalidateCachePrefix('dashboard'); return r; });
+  },
+  reversePayment: (id: string, reason: string) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.reject(new Error('Reversing a payment requires a live server connection.'));
+    }
+    return request<any>(`/payments/${id}/reverse`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
-    }),
-  deletePayment: (id: string, data: { reason: string; confirmPermanentDelete: boolean }) =>
-    request<any>(`/payments/${id}`, {
+    }).then((r) => { invalidateCachePrefix('dashboard'); return r; });
+  },
+  deletePayment: (id: string, data: { reason: string; confirmPermanentDelete: boolean }) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return Promise.reject(new Error('Deleting a payment requires a live server connection.'));
+    }
+    return request<any>(`/payments/${id}`, {
       method: 'DELETE',
       body: JSON.stringify(data),
-    }),
+    }).then((r) => { invalidateCachePrefix('dashboard'); return r; });
+  },
 
   // Reports & Dashboard
-  getDashboardStats: () => request<any>('/reports/dashboard'),
+  getDashboardStats: (forceRefresh = false) =>
+    request<any>('/reports/dashboard', {
+      cacheKey: 'dashboard',
+      cacheTtlMs: 20_000,
+      allowOfflineCache: true,
+      forceRefresh,
+    }),
   getPartyBillingReport: () => request<any[]>('/reports/party-billing'),
   getGstReport: () => request<any[]>('/reports/gst'),
 
@@ -645,22 +946,46 @@ export const api = {
       body: JSON.stringify(data),
     }),
   getWhatsAppMessages: () => request<WhatsAppMessage[]>('/whatsapp/messages'),
-  getWhatsAppTemplates: () => request<WhatsAppTemplate[]>('/whatsapp/templates'),
+  getWhatsAppTemplates: () =>
+    request<WhatsAppTemplate[]>('/whatsapp/templates', {
+      cacheKey: 'whatsappTemplates',
+      cacheTtlMs: 300_000,
+      allowOfflineCache: true,
+    }),
   testWhatsAppConnection: () => request<any>('/whatsapp/test-connection'),
 
   // Settings
-  getSettings: () => request<CompanySettings>('/settings'),
+  getSettings: (forceRefresh = false) =>
+    request<CompanySettings>('/settings', {
+      cacheKey: 'settings',
+      cacheTtlMs: 300_000,
+      allowOfflineCache: true,
+      forceRefresh,
+    }),
   updateSettings: (data: Partial<CompanySettings>) =>
     request<CompanySettings>('/settings', {
       method: 'PUT',
       body: JSON.stringify(data),
+    }).then((r) => {
+      invalidateCachePrefix('settings');
+      invalidateCachePrefix('template:');
+      invalidateCachePrefix('dashboard');
+      dispatchErpEvent('msk:settings-updated');
+      return r;
     }),
 
-  // Global Search
-  search: (query: string) =>
-    request<{ parties: Party[]; invoices: Invoice[]; containers: Container[]; jobs: Job[] }>(
-      `/search?q=${encodeURIComponent(query)}`
-    ),
+  // Global Search (aborts previous in-flight search request)
+  search: (query: string) => {
+    if (activeSearchController) {
+      activeSearchController.abort();
+    }
+    const ctrl = new AbortController();
+    activeSearchController = ctrl;
+    return request<{ parties: Party[]; invoices: Invoice[]; containers: Container[]; jobs: Job[] }>(
+      `/search?q=${encodeURIComponent(query)}`,
+      { signal: ctrl.signal, skipRetry: true, timeoutMs: 12000 }
+    );
+  },
 
   // Audit Logs
   getAuditLogs: (entityType?: string, entityId?: string) => {
@@ -812,3 +1137,21 @@ export const api = {
       method: 'DELETE',
     }),
 };
+
+// Initialize durable offline DRAFT queue & register idempotent sync uploader
+registerDraftSyncHandler(async (draft) => {
+  return request<Invoice>('/invoices', {
+    method: 'POST',
+    timeoutMs: 65000,
+    headers: { 'Idempotency-Key': draft.idempotencyKey },
+    body: JSON.stringify({ ...draft.payload, status: 'DRAFT', idempotencyKey: draft.idempotencyKey }),
+  });
+});
+
+if (typeof window !== 'undefined') {
+  void initOfflineDrafts().then((list) => {
+    if (list.length > 0 && navigator.onLine !== false && getNetworkSnapshot().state !== 'offline') {
+      void syncPendingDrafts();
+    }
+  });
+}

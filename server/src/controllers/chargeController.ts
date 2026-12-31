@@ -3,6 +3,7 @@ import prisma, { sendControllerError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
 import { logAudit } from '../middleware/audit.js';
 import { DEFAULT_HT_SERVICE_SPECS, HT_DEFAULT_SAC_CODE } from '../constants/htCharges.js';
+import { sendJsonWithEtag } from '../utils/httpCache.js';
 
 let htSeedPromise: Promise<void> | null = null;
 let htSeedDone = false;
@@ -101,8 +102,6 @@ export class ChargeController {
   }
   static async getAll(req: AuthRequest, res: Response) {
     try {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
       await ensureDefaultHtChargesInDb();
       const { category, activeOnly } = req.query;
       const where: any = {};
@@ -130,7 +129,7 @@ export class ChargeController {
         return a.code.localeCompare(b.code);
       });
 
-      return res.json(charges);
+      return sendJsonWithEtag(req, res, charges, 'private, max-age=60, must-revalidate');
     } catch (err: any) {
       return sendControllerError(res, err, 'Unable to process charge request. Please try again.');
     }

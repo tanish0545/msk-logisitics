@@ -772,8 +772,8 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
     return { success: true };
   });
 
-  // Automatically check for updates quietly in the background 4 seconds after startup
-  // (skipped if we just confirmed a successful upgrade or failed-upgrade notice so the user sees it cleanly!)
+  // Automatically check for updates quietly in the background 15 seconds after startup
+  // so launch, login, and initial dashboard loads get full bandwidth on slow 2G/3G links.
   if (app.isPackaged && initialStatus === 'idle') {
     setTimeout(() => {
       isQuietStartupCheck = true;
@@ -783,7 +783,7 @@ function setupUpdater(getMainWindow, getServerProcess, logToFile) {
         const formatted = formatUpdaterError(err);
         logToFile(`[Updater Startup Check] Quiet check handled: ${formatted.message}`);
       });
-    }, 4000);
+    }, 15000);
   }
 }
 

@@ -1709,7 +1709,7 @@ export class PDFService {
                 size: 'A4',
                 margin: 18,
                 bufferPages: true,
-                compress: false,
+                compress: true,
                 info: {
                     Title: `Tax Invoice - ${invoice.invoiceNumber}`,
                     Author: settings?.companyName || MSK_COMPANY_NAME,
@@ -1749,7 +1749,7 @@ export class PDFService {
                 size: 'A4',
                 margin: 20,
                 bufferPages: true,
-                compress: false,
+                compress: true,
                 info: {
                     Title: `Credit Note - ${invoice.invoiceNumber}`,
                     Author: settings?.companyName || MSK_COMPANY_NAME,
@@ -2105,7 +2105,7 @@ export class PDFService {
                 size: 'A4',
                 margin: 18,
                 bufferPages: true,
-                compress: false,
+                compress: true,
                 info: {
                     Title: `Empty Container Tax Invoice - ${invoice.invoiceNumber}`,
                     Author: settings?.companyName || MSK_COMPANY_NAME,
@@ -2495,7 +2495,7 @@ export class PDFService {
                 size: 'A4',
                 margin: 18,
                 bufferPages: true,
-                compress: false,
+                compress: true,
                 info: {
                     Title: docTitle,
                     Author: settings?.companyName || MSK_COMPANY_NAME,
@@ -2536,7 +2536,7 @@ export class PDFService {
                 size: 'A4',
                 margin: 18,
                 bufferPages: true,
-                compress: false,
+                compress: true,
                 info: {
                     Title: `Forwarding Tax Invoice - ${invoice.invoiceNumber}`,
                     Author: settings?.companyName || MSK_COMPANY_NAME,
@@ -2880,7 +2880,7 @@ export class PDFService {
                 size: 'A4',
                 margin: 18,
                 bufferPages: true,
-                compress: false,
+                compress: true,
                 info: {
                     Title: `${invoice.status === 'DRAFT' ? 'Clearance Bill (Draft)' : 'Tax Invoice - Clearance Bill'} - ${invoice.invoiceNumber}`,
                     Author: settings?.companyName || MSK_COMPANY_NAME,

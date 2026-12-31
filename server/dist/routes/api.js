@@ -12,6 +12,7 @@ import { PaymentController } from '../controllers/paymentController.js';
 import { ReportController } from '../controllers/reportController.js';
 import { WhatsAppController } from '../controllers/whatsAppController.js';
 import { SettingsController } from '../controllers/settingsController.js';
+import { TemplateController } from '../controllers/templateController.js';
 import { SearchController } from '../controllers/searchController.js';
 import { AuditController } from '../controllers/auditController.js';
 import { DataEntryController } from '../controllers/dataEntryController.js';
@@ -155,6 +156,8 @@ router.get('/whatsapp/test-connection', requireRole(['ADMIN']), WhatsAppControll
 // Company & Billing Settings (Admin Only for Updates)
 router.get('/settings', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT']), SettingsController.getSettings);
 router.put('/settings', requireRole(['ADMIN']), SettingsController.updateSettings);
+// Cloud-Managed Declarative Document Template Config (per billType, versioned with ETag/304)
+router.get('/templates/active/:billType', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING', 'OPERATIONS']), TemplateController.getActiveTemplate);
 // Global Search (Admin & Account Manager)
 router.get('/search', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), SearchController.globalSearch);
 // Audit Logs (Admin Only)

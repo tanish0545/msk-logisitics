@@ -1,11 +1,12 @@
 import { Response } from 'express';
 import prisma, { handleDatabaseError } from '../prisma.js';
 import { AuthRequest } from '../middleware/auth.js';
+import { sendJsonWithEtag } from '../utils/httpCache.js';
 
 // High-speed in-memory cache + in-flight request coalescing for dashboard aggregates
 let cachedDashboard: { data: any; expiresAt: number } | null = null;
 let inFlightDashboardPromise: Promise<any> | null = null;
-const DASHBOARD_CACHE_TTL_MS = 15 * 1000; // 15 seconds
+const DASHBOARD_CACHE_TTL_MS = 30 * 1000; // 30 seconds (also invalidated immediately on writes)
 
 export function invalidateDashboardCache() {
   cachedDashboard = null;
@@ -14,16 +15,14 @@ export function invalidateDashboardCache() {
 export class ReportController {
   static async getDashboardStats(req: AuthRequest, res: Response) {
     try {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
       const nowMs = Date.now();
       if (cachedDashboard && cachedDashboard.expiresAt > nowMs) {
-        return res.json(cachedDashboard.data);
+        return sendJsonWithEtag(req, res, cachedDashboard.data, 'private, max-age=15, must-revalidate');
       }
 
       if (inFlightDashboardPromise) {
         const payload = await inFlightDashboardPromise;
-        return res.json(payload);
+        return sendJsonWithEtag(req, res, payload, 'private, max-age=15, must-revalidate');
       }
 
       inFlightDashboardPromise = (async () => {
@@ -155,26 +154,36 @@ export class ReportController {
         ]);
 
         const [
-          total40Count,
-          today20Count,
-          today40Count,
-          month20Count,
-          month40Count,
-          active20Count,
-          active40Count,
+          allContainersMeta,
           containerStatusGroups,
           invoiceStatusGroups,
         ] = await Promise.all([
-          prisma.container.count({ where: { size: { contains: '40' } } }),
-          prisma.container.count({ where: { createdAt: { gte: startOfToday }, size: { not: { contains: '40' } } } }),
-          prisma.container.count({ where: { createdAt: { gte: startOfToday }, size: { contains: '40' } } }),
-          prisma.container.count({ where: { createdAt: { gte: startOfMonth }, size: { not: { contains: '40' } } } }),
-          prisma.container.count({ where: { createdAt: { gte: startOfMonth }, size: { contains: '40' } } }),
-          prisma.container.count({ where: { status: { notIn: ['COMPLETED', 'CANCELLED'] }, size: { not: { contains: '40' } } } }),
-          prisma.container.count({ where: { status: { notIn: ['COMPLETED', 'CANCELLED'] }, size: { contains: '40' } } }),
+          // Single lightweight read replaces 7 separate container.count round-trips!
+          prisma.container.findMany({
+            select: { size: true, status: true, createdAt: true },
+          }),
           prisma.container.groupBy({ by: ['status'], _count: { id: true } }),
           prisma.invoice.groupBy({ by: ['status'], _count: { id: true } }),
         ]);
+
+        let total40Count = 0;
+        let today20Count = 0;
+        let today40Count = 0;
+        let month20Count = 0;
+        let month40Count = 0;
+        let active20Count = 0;
+        let active40Count = 0;
+        for (const c of allContainersMeta) {
+          const is40 = (c.size || '').includes('40');
+          const cTime = c.createdAt ? new Date(c.createdAt).getTime() : 0;
+          const isToday = cTime >= startOfToday.getTime();
+          const isMonth = cTime >= startOfMonth.getTime();
+          const isActive = c.status !== 'COMPLETED' && c.status !== 'CANCELLED';
+          if (is40) total40Count++;
+          if (isToday) { if (is40) today40Count++; else today20Count++; }
+          if (isMonth) { if (is40) month40Count++; else month20Count++; }
+          if (isActive) { if (is40) active40Count++; else active20Count++; }
+        }
 
       const totalGstCollected = validInvoiceAgg._sum.totalGst || 0;
       const outstandingAmount = validInvoiceAgg._sum.balanceAmount || 0;
@@ -313,7 +322,7 @@ export class ReportController {
 
       try {
         const payload = await inFlightDashboardPromise;
-        return res.json(payload);
+        return sendJsonWithEtag(req, res, payload, 'private, max-age=15, must-revalidate');
       } finally {
         inFlightDashboardPromise = null;
       }

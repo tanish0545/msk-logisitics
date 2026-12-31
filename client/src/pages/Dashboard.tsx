@@ -22,6 +22,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { subscribeNetwork, NetworkSnapshot } from '../services/networkCache';
 import { Badge } from '../components/common/Badge';
 import { Invoice } from '../types/index';
 import { formatCurrencyWithSymbol } from '../utils/currency';
@@ -50,12 +51,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [netSnap, setNetSnap] = useState<NetworkSnapshot | null>(null);
+
+  useEffect(() => {
+    return subscribeNetwork(setNetSnap);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
-    const fetchDashboard = async () => {
+    const fetchDashboard = async (forceRefresh = false) => {
       try {
-        const data = await api.getDashboardStats();
+        const data = await api.getDashboardStats(forceRefresh);
         if (isMounted) setStats(data);
       } catch (e) {
         console.error('Failed to load dashboard stats:', e);
@@ -63,9 +69,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
         if (isMounted) setLoading(false);
       }
     };
-    fetchDashboard();
+    fetchDashboard(false);
     const onInvUpdated = () => {
-      fetchDashboard();
+      fetchDashboard(true);
     };
     window.addEventListener('msk:invoices-updated', onInvUpdated);
     window.addEventListener('msk:payments-updated', onInvUpdated);
@@ -196,6 +202,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <div className="space-y-6 pb-12 font-sans select-none">
+      {netSnap && (netSnap.state === 'offline' || netSnap.usingCachedData) && (
+        <div
+          data-testid="dashboard-offline-banner"
+          className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium shadow-2xs"
+        >
+          <span>
+            {netSnap.state === 'offline'
+              ? 'Offline mode — showing last saved snapshot.'
+              : 'Showing cached data.'}{' '}
+            {netSnap.cachedDataAt
+              ? `Last synced ${new Date(netSnap.cachedDataAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.`
+              : ''}{' '}
+            Final invoice issuance and payments require an active server connection.
+          </span>
+          {netSnap.pendingCount > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-950 font-bold text-[11px]">
+              {netSnap.pendingCount} draft{netSnap.pendingCount > 1 ? 's' : ''} pending sync
+            </span>
+          )}
+        </div>
+      )}
       {/* ========================================================
           1. EXACT SPLIT-LAYOUT HERO BANNER MATCHING REFERENCE
           ======================================================== */}

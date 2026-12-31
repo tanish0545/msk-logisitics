@@ -8,6 +8,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { config } from './config/index.js';
+import { gzipMiddleware } from './utils/httpCache.js';
 import {
   verifyDatabaseConnection,
   isDatabaseConnectionError,
@@ -115,6 +116,15 @@ app.use(
 // Secure JSON Body Parsing with reasonable payload boundaries
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Zero-dependency gzip compression for JSON payloads > 1 KB (cuts bandwidth 70-85% on slow links)
+app.use('/api/', gzipMiddleware);
+
+// Ultra-lightweight connectivity & latency probe (zero DB round trip)
+app.get('/api/system/ping', (_req: express.Request, res: express.Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.json({ ok: true, v: APP_META.version, t: Date.now() });
+});
 
 // Global API Rate Limiter (300 requests per minute per IP)
 const globalApiLimiter = rateLimit({
@@ -464,9 +474,15 @@ if (clientDist) {
   console.log(`[Express] Serving static client SPA from: ${clientDist}`);
   app.use(
     express.static(clientDist, {
+      maxAge: config.isProduction ? '7d' : '1h',
+      etag: true,
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('index.html')) {
           res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        } else if (/[\\/]assets[\\/].*-[A-Za-z0-9_-]{6,}\.(js|css|woff2?)$/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else if (/[\\/]images[\\/]/i.test(filePath)) {
+          res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
         }
       },
     })

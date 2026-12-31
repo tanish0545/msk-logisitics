@@ -1,5 +1,6 @@
 import { Response, Request } from 'express';
 import { AuthRequest } from '../middleware/auth.js';
+export declare function invalidateSuggestionsCache(): void;
 export declare class InvoiceController {
     static getAll(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     static getById(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
@@ -36,12 +37,12 @@ export declare class InvoiceController {
      * Connected company-configured defaults and real master/historical suggestions
      * for Shipping Bills (number + date), CHAs, Vessels, Ports, and Shipping Lines.
      */
-    static getSuggestions(_req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
+    static getSuggestions(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>>>;
     /**
      * GET /api/invoices/bill-types
      * Ensures default Bill Types ('Docks stuff', 'Buffer', 'On wheel') exist and returns all active options.
      */
-    static getBillTypes(_req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
+    static getBillTypes(req: AuthRequest, res: Response): Promise<Response<any, Record<string, any>> | undefined>;
     /**
      * POST /api/invoices/bill-types
      * Persists a new custom Bill Type option in PostgreSQL with case/whitespace duplicate prevention.

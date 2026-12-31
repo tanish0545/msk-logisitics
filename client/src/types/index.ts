@@ -859,6 +859,8 @@ export interface ElectronAPI {
   downloadUpdate: () => Promise<{ success: boolean; error?: string }>;
   installUpdate: () => Promise<void>;
   openPdfBuffer?: (bytes: Uint8Array, fileName: string) => Promise<{ success: boolean; filePath?: string; error?: string; size?: number }>;
+  loadOfflineDrafts?: () => Promise<any[]>;
+  saveOfflineDrafts?: (drafts: any[]) => Promise<{ success: boolean }>;
   onUpdaterStatus: (callback: (payload: UpdaterStatusPayload) => void) => () => void;
   onDownloadProgress: (callback: (progress: DownloadProgress) => void) => () => void;
 }

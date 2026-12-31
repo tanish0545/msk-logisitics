@@ -1,6 +1,7 @@
 import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 import { DEFAULT_HT_SERVICE_SPECS, HT_DEFAULT_SAC_CODE } from '../constants/htCharges.js';
+import { sendJsonWithEtag } from '../utils/httpCache.js';
 let htSeedPromise = null;
 let htSeedDone = false;
 export function normalizeChargeName(name) {
@@ -94,8 +95,6 @@ export class ChargeController {
     }
     static async getAll(req, res) {
         try {
-            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-            res.setHeader('Pragma', 'no-cache');
             await ensureDefaultHtChargesInDb();
             const { category, activeOnly } = req.query;
             const where = {};
@@ -126,7 +125,7 @@ export class ChargeController {
                     return 1;
                 return a.code.localeCompare(b.code);
             });
-            return res.json(charges);
+            return sendJsonWithEtag(req, res, charges, 'private, max-age=60, must-revalidate');
         }
         catch (err) {
             return sendControllerError(res, err, 'Unable to process charge request. Please try again.');

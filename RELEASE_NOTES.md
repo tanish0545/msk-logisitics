@@ -1,5 +1,18 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.11
+
+> **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
+
+### Performance & Low-Internet Improvements
+- **Much Faster & Lighter PDFs**: Invoice PDFs are now up to 91% smaller while keeping logos, watermarks, tables, and QR codes crisp and clear — making downloads, emails, and opens dramatically faster on slow networks.
+- **97.7% Smaller Images & Faster Launch**: Optimized all active branding and invoice images and removed unused legacy artwork for faster startup, lower internet usage, and a smaller desktop installer.
+- **Smart Compression & Data Caching**: Added automatic gzip compression, conditional `304` checks, smart caching, duplicate-request elimination, and non-blocking fonts so screens load much faster and reuse unchanged data instead of downloading it repeatedly.
+- **Live Connection Status & Offline Draft Queue**: The top bar now displays live network health (`Connected`, `Slow connection`, `Offline`, `Synchronizing...`, pending draft count). When temporarily disconnected, cached snapshots stay readable and incomplete **Draft** invoices can be saved locally and automatically synced upon reconnection without duplicates. Finalizing invoices and recording payments always require a live server connection for accounting safety.
+- **Smarter Background Sync & Desktop Startup**: Added faster startup checks, automatic log rotation, and quiet background update checks delayed until after the app opens.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.10
 
 > **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.

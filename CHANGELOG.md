@@ -1,6 +1,19 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.10`**
+> Current release: **`v1.1.11`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.11
+
+### Performance & Low-Internet Improvements
+- **Up to 91% Smaller A4 PDFs**: Enabled PDF stream compression across all 6 bill formats and Proforma (`HT_BILL`: `958 KB → 82.7 KB`, `TAX_INVOICE`: `375 KB → 53.4 KB`) with sharp, optimized embedded logos and watermark.
+- **97.7% Smaller Image Assets**: Optimized active app/invoice images (`18.01 MB → 0.41 MB`) and removed 18 unused legacy image files, slashing desktop launch transfer size and installer footprint.
+- **Gzip Compression & ETag / `304` Revalidation**: Added server-side gzip compression (up to 85% smaller Dashboard JSON) and weak ETag conditional requests (`0` body bytes on unchanged data) across Settings, Charges, Bill Types, Suggestions, Dashboard, and active document templates.
+- **Smart Caching & Request Deduplication**: Added in-flight GET deduplication, TTL + last-known-good offline caching (never caching tokens/secrets), non-blocking font loading, `AbortController` cancellation for global search, and stronger static `Cache-Control` headers.
+- **Low-Internet & Offline Draft Resilience**: Added a live Connection & Sync Status pill in the top header (`Connected`, `Slow connection`, `Offline`, `Synchronizing...`, `N pending sync`), a cached-snapshot banner on the Dashboard, a zero-DB `/api/system/ping` recovery probe, and a durable **DRAFT-only** offline queue with idempotent auto-sync on reconnect. Final invoice issuance, number allocation, voids, and payments strictly require a live server connection.
+- **Cloud Document Template Config Endpoint**: Added versioned `/api/templates/active/:billType` with ETag/`304` and per-bill-type QR/ISO rules.
+- **Desktop Startup & Log Efficiency**: Tightened DB reachability/wait timeouts, added 2 MB runtime log rotation, and delayed quiet startup update checks (`4s → 15s`) so opening the ERP feels immediate.
 
 ---
 

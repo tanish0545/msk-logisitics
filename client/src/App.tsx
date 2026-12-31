@@ -440,6 +440,25 @@ const MainApp: React.FC = () => {
     if (tab === 'invoices' && id) setSelectedInvoiceId(id);
   };
 
+  const handleInvoiceFormSuccess = (
+    saved: any,
+    closeModal: () => void,
+    openPrint?: (inv: any) => void
+  ) => {
+    closeModal();
+    if (saved?.offlineQueued) {
+      alert(
+        'Saved locally as an offline Draft (PENDING-SYNC). It will automatically synchronize with the server when your connection returns.'
+      );
+      setCurrentTab('invoices');
+      return;
+    }
+    setInvoiceRefreshCounter((c) => c + 1);
+    if (openPrint) openPrint(saved);
+    setSelectedInvoiceId(saved.id);
+    setCurrentTab('invoices');
+  };
+
   return (
     <div className="flex h-screen bg-[#F5F7FB] overflow-hidden font-sans">
       {/* Light Professional Sidebar with Mobile Collapsible Drawer */}
@@ -636,13 +655,9 @@ const MainApp: React.FC = () => {
             isOpen={isTaxInvoiceFormOpen}
             onClose={() => setIsTaxInvoiceFormOpen(false)}
             initialParty={prefilledPartyForWizard}
-            onSuccess={(savedTaxInv) => {
-              setIsTaxInvoiceFormOpen(false);
-              setInvoiceRefreshCounter((c) => c + 1);
-              setPrintableInvoice(savedTaxInv);
-              setSelectedInvoiceId(savedTaxInv.id);
-              setCurrentTab('invoices');
-            }}
+            onSuccess={(savedTaxInv) =>
+              handleInvoiceFormSuccess(savedTaxInv, () => setIsTaxInvoiceFormOpen(false), setPrintableInvoice)
+            }
           />
         )}
 
@@ -653,12 +668,9 @@ const MainApp: React.FC = () => {
               <InvoiceWizard
                 initialParty={prefilledPartyForWizard}
                 initialBillType={selectedBillType}
-                onSuccess={(createdInv) => {
-                  setIsInvoiceWizardOpen(false);
-                  setInvoiceRefreshCounter((c) => c + 1);
-                  setSelectedInvoiceId(createdInv.id);
-                  setCurrentTab('invoices');
-                }}
+                onSuccess={(createdInv) =>
+                  handleInvoiceFormSuccess(createdInv, () => setIsInvoiceWizardOpen(false))
+                }
                 onCancel={() => setIsInvoiceWizardOpen(false)}
               />
             </div>
@@ -670,13 +682,9 @@ const MainApp: React.FC = () => {
           <CreditNoteForm
             isOpen={isCreditNoteFormOpen}
             onClose={() => setIsCreditNoteFormOpen(false)}
-            onSuccess={(savedCn) => {
-              setIsCreditNoteFormOpen(false);
-              setInvoiceRefreshCounter((c) => c + 1);
-              setPrintableCreditNote(savedCn);
-              setSelectedInvoiceId(savedCn.id);
-              setCurrentTab('invoices');
-            }}
+            onSuccess={(savedCn) =>
+              handleInvoiceFormSuccess(savedCn, () => setIsCreditNoteFormOpen(false), setPrintableCreditNote)
+            }
           />
         )}
 
@@ -686,13 +694,9 @@ const MainApp: React.FC = () => {
             isOpen={isHtBillFormOpen}
             onClose={() => setIsHtBillFormOpen(false)}
             initialParty={prefilledPartyForWizard}
-            onSuccess={(savedHt) => {
-              setIsHtBillFormOpen(false);
-              setInvoiceRefreshCounter((c) => c + 1);
-              setPrintableHtInvoice(savedHt);
-              setSelectedInvoiceId(savedHt.id);
-              setCurrentTab('invoices');
-            }}
+            onSuccess={(savedHt) =>
+              handleInvoiceFormSuccess(savedHt, () => setIsHtBillFormOpen(false), setPrintableHtInvoice)
+            }
           />
         )}
 
@@ -702,13 +706,9 @@ const MainApp: React.FC = () => {
             isOpen={isForwardingBillFormOpen}
             onClose={() => setIsForwardingBillFormOpen(false)}
             initialParty={prefilledPartyForWizard}
-            onSuccess={(savedFwd) => {
-              setIsForwardingBillFormOpen(false);
-              setInvoiceRefreshCounter((c) => c + 1);
-              setPrintableForwardingInvoice(savedFwd);
-              setSelectedInvoiceId(savedFwd.id);
-              setCurrentTab('invoices');
-            }}
+            onSuccess={(savedFwd) =>
+              handleInvoiceFormSuccess(savedFwd, () => setIsForwardingBillFormOpen(false), setPrintableForwardingInvoice)
+            }
           />
         )}
 
@@ -718,13 +718,9 @@ const MainApp: React.FC = () => {
             isOpen={isClearanceBillFormOpen}
             onClose={() => setIsClearanceBillFormOpen(false)}
             initialParty={prefilledPartyForWizard}
-            onSuccess={(savedClr) => {
-              setIsClearanceBillFormOpen(false);
-              setInvoiceRefreshCounter((c) => c + 1);
-              setPrintableClearanceBill(savedClr);
-              setSelectedInvoiceId(savedClr.id);
-              setCurrentTab('invoices');
-            }}
+            onSuccess={(savedClr) =>
+              handleInvoiceFormSuccess(savedClr, () => setIsClearanceBillFormOpen(false), setPrintableClearanceBill)
+            }
           />
         )}
 
@@ -734,13 +730,9 @@ const MainApp: React.FC = () => {
             isOpen={isEmptyContainerFormOpen}
             onClose={() => setIsEmptyContainerFormOpen(false)}
             initialParty={prefilledPartyForWizard}
-            onSuccess={(savedEc) => {
-              setIsEmptyContainerFormOpen(false);
-              setInvoiceRefreshCounter((c) => c + 1);
-              setPrintableEmptyContainer(savedEc);
-              setSelectedInvoiceId(savedEc.id);
-              setCurrentTab('invoices');
-            }}
+            onSuccess={(savedEc) =>
+              handleInvoiceFormSuccess(savedEc, () => setIsEmptyContainerFormOpen(false), setPrintableEmptyContainer)
+            }
           />
         )}
 
