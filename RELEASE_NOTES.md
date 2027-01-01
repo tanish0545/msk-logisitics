@@ -1,5 +1,16 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.15
+
+> **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
+
+### Features & Bug Fixes
+- **Manual Invoice Number Editing (All Bill Types & Proforma)**: Authorized Administrators can now edit or correct invoice numbers for Standard Tax Invoices, H&T Bills, Proforma Bills, Empty Container Bills, Credit Notes, Forwarding Bills, and Clearance Bills directly from Invoice Details or Edit screens.
+- **Automatic Numbering Kept Safe**: Automatic invoice numbering remains the default; manual corrections reconcile sequence counters upward when applicable to prevent future duplicate numbers.
+- **Finalized / Printed Bill Audit & PDF History**: Correcting a finalized or printed bill requires confirmation and a reason, logs full audit history, preserves earlier PDFs as **Superseded** in Document History, generates a fresh PDF immediately, and preserves all payment and QR verification links.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.14
 
 > **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.

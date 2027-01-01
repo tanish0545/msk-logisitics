@@ -14,8 +14,11 @@ import {
   CheckCircle2,
   Sparkles,
   Truck,
+  Hash,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+import { CorrectInvoiceNumberModal } from './CorrectInvoiceNumberModal';
 import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { ChargeMaster, CompanySettings, Exporter, Invoice, Job, Party } from '../../types/index';
 import { formatCurrency, numberToIndianWords } from '../../utils/currency';
@@ -100,9 +103,12 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
   const [loadingMasters, setLoadingMasters] = useState(false);
 
   // Invoice header & numbering
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [autoNumber, setAutoNumber] = useState('');
   const [isCustomNumber, setIsCustomNumber] = useState(false);
+  const [correctNoModalOpen, setCorrectNoModalOpen] = useState(false);
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0]);
 
@@ -516,7 +522,7 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
       billType: 'TAX_INVOICE',
       subtype: 'TAX_INVOICE',
       status,
-      ...(isCustomNumber && invoiceNumber.trim() ? { customInvoiceNumber: invoiceNumber.trim() } : {}),
+      ...(!initialInvoice && isCustomNumber && invoiceNumber.trim() ? { customInvoiceNumber: invoiceNumber.trim() } : {}),
       invoiceDate: invoiceDate || new Date().toISOString().split('T')[0],
       dueDate: dueDate || undefined,
       partyId: partyId || undefined,
@@ -776,7 +782,17 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="font-bold text-slate-700">Tax Invoice Number</label>
-                  {!initialInvoice && (
+                  {initialInvoice && isAdmin && initialInvoice.status !== 'CANCELLED' ? (
+                    <button
+                      type="button"
+                      data-testid="form-edit-inv-no-btn"
+                      onClick={() => setCorrectNoModalOpen(true)}
+                      className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] font-bold text-[#0F294A] hover:bg-blue-100 cursor-pointer"
+                    >
+                      <Hash className="w-3 h-3 text-blue-700" />
+                      <span>Edit Invoice No.</span>
+                    </button>
+                  ) : !initialInvoice ? (
                     <label className="inline-flex items-center gap-1 text-[11px] text-slate-600 cursor-pointer">
                       <input
                         type="checkbox"
@@ -789,13 +805,14 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
                       />
                       <span>Manual Override</span>
                     </label>
-                  )}
+                  ) : null}
                 </div>
                 <input
                   type="text"
                   value={invoiceNumber}
+                  readOnly={Boolean(initialInvoice)}
                   disabled={!isCustomNumber && !initialInvoice}
-                  onChange={(e) => setInvoiceNumber(e.target.value.toUpperCase())}
+                  onChange={(e) => setInvoiceNumber(e.target.value)}
                   placeholder="Auto-allocated via central sequence"
                   className={`w-full h-9 px-2.5 rounded-lg border font-mono font-bold ${
                     isCustomNumber || initialInvoice
@@ -1382,6 +1399,17 @@ export const TaxInvoiceForm: React.FC<TaxInvoiceFormProps> = ({
 
       {previewInvoice && (
         <InvoicePrintView invoice={previewInvoice} onClose={() => setPreviewInvoice(null)} />
+      )}
+      {initialInvoice && (
+        <CorrectInvoiceNumberModal
+          isOpen={correctNoModalOpen}
+          onClose={() => setCorrectNoModalOpen(false)}
+          invoice={{ ...initialInvoice, invoiceNumber }}
+          onSuccess={(res) => {
+            setInvoiceNumber(res.invoiceNumber);
+            if (initialInvoice) initialInvoice.invoiceNumber = res.invoiceNumber;
+          }}
+        />
       )}
     </div>
   );

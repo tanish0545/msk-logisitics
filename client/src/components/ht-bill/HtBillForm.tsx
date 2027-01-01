@@ -21,8 +21,11 @@ import {
   ShieldCheck,
   RefreshCw,
   Mail,
+  Hash,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+import { CorrectInvoiceNumberModal } from '../invoice/CorrectInvoiceNumberModal';
 import { BillTypeSelect } from '../common/BillTypeSelect';
 import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { Invoice, Party, Job, Container, CONTAINER_SIZES, CONTAINER_TYPES } from '../../types/index';
@@ -169,9 +172,12 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
   const [masterCharges, setMasterCharges] = useState<any[]>([]);
 
   // Form Basic Info & Invoice Details
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [autoNumber, setAutoNumber] = useState('');
   const [isCustomNumber, setIsCustomNumber] = useState(false);
+  const [correctNoModalOpen, setCorrectNoModalOpen] = useState(false);
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [currency, setCurrency] = useState<'INR' | 'USD'>('INR');
 
@@ -1040,7 +1046,7 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
       const editTargetId = initialInvoice?.id || createdInvoiceIdRef.current;
 
       const payload: any = {
-        customInvoiceNumber: (isCustomNumber && invoiceNumber.trim()) ? invoiceNumber.trim() : undefined,
+        customInvoiceNumber: (!editTargetId && isCustomNumber && invoiceNumber.trim()) ? invoiceNumber.trim() : undefined,
         billType: 'HT_BILL',
         headerBillType: headerBillType.trim() || null,
         copyType: copyType || null,
@@ -1186,17 +1192,32 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
                 </div>
 
                 <div className="lg:col-span-3 min-w-0">
-                  <label className="block text-[10px] font-semibold text-slate-600 mb-1">
-                    Invoice Number
-                  </label>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <label className="block text-[10px] font-semibold text-slate-600">
+                      Invoice Number
+                    </label>
+                    {initialInvoice && isAdmin && initialInvoice.status !== 'CANCELLED' && (
+                      <button
+                        type="button"
+                        data-testid="form-edit-inv-no-btn"
+                        onClick={() => setCorrectNoModalOpen(true)}
+                        className="inline-flex items-center gap-0.5 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-bold text-[#0F294A] hover:bg-blue-100 cursor-pointer shrink-0"
+                      >
+                        <Hash className="w-2.5 h-2.5 text-blue-700" />
+                        <span>Edit No.</span>
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
                     value={invoiceNumber}
+                    readOnly={Boolean(initialInvoice)}
                     onChange={(e) => {
+                      if (initialInvoice) return;
                       setInvoiceNumber(e.target.value);
                       setIsCustomNumber(Boolean(e.target.value.trim() && e.target.value.trim() !== autoNumber.trim()));
                     }}
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono font-bold text-slate-900 text-xs focus:ring-1 focus:ring-blue-500"
+                    className={`w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-slate-900 text-xs focus:ring-1 focus:ring-blue-500 ${initialInvoice ? 'bg-slate-50' : 'bg-white'}`}
                     placeholder="Auto-generated"
                   />
                 </div>
@@ -2640,6 +2661,17 @@ export const HtBillForm: React.FC<HtBillFormProps> = ({
           </div>
         </div>
       </div>
+      {initialInvoice && (
+        <CorrectInvoiceNumberModal
+          isOpen={correctNoModalOpen}
+          onClose={() => setCorrectNoModalOpen(false)}
+          invoice={{ ...initialInvoice, invoiceNumber }}
+          onSuccess={(res) => {
+            setInvoiceNumber(res.invoiceNumber);
+            if (initialInvoice) initialInvoice.invoiceNumber = res.invoiceNumber;
+          }}
+        />
+      )}
     </div>
   );
 };

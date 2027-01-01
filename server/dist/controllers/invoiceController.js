@@ -217,6 +217,22 @@ function enrichInvoiceWithMetadata(inv) {
     }
     return inv;
 }
+function validateManualInvoiceNumber(raw) {
+    const value = String(raw ?? '').trim().replace(/\s+/g, ' ');
+    if (!value) {
+        return { ok: false, error: 'Invoice number cannot be blank.' };
+    }
+    if (value.length > 64) {
+        return { ok: false, error: 'Invoice number must be 64 characters or fewer.' };
+    }
+    if (/[\x00-\x1F\x7F*?"<>|\\]/.test(value)) {
+        return { ok: false, error: 'Invoice number contains invalid characters (avoid \\ * ? " < > |).' };
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9/_\-. ]*[A-Za-z0-9]$/.test(value) && !/^[A-Za-z0-9]$/.test(value)) {
+        return { ok: false, error: 'Invoice number must start and end with a letter or digit and use only letters, digits, /, -, _, ., or spaces.' };
+    }
+    return { ok: true, value };
+}
 export class InvoiceController {
     static async getAll(req, res) {
         try {
@@ -426,7 +442,8 @@ export class InvoiceController {
             });
             if (!invoice)
                 return res.status(404).json({ error: 'Invoice not found' });
-            return res.json(enrichInvoiceWithMetadata(invoice));
+            const documents = await DocumentService.listInvoiceDocuments(id);
+            return res.json({ ...enrichInvoiceWithMetadata(invoice), documents });
         }
         catch (err) {
             return res.status(500).json({ error: err.message });
@@ -1029,7 +1046,52 @@ export class InvoiceController {
             if (existing.status === 'FINALIZED' && req.user?.role !== 'ADMIN') {
                 return res.status(403).json({ error: 'Finalized invoices cannot be modified without Admin authorization.' });
             }
-            const { invoiceDate, dueDate, partyId, exporterId, jobId, exporterName, jobNumber, jobDate, shippingBills, chaName, sbNumbers, subtype, billToName, billToAddress, billToGstin, billToState, billToStateCode, consigneeName, consigneeAddress, fromCfs, toCfs, vesselVoyage, headerBillType, copyType, mblHbl, portOfLoading, portOfDischarge, reasonForCredit, currency, items, waraiVehicles, waraiInsertAfter, containers, discountAmount, notes, remarks, terms, status, templateId, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
+            const { invoiceNumber: incomingInvoiceNumber, customInvoiceNumber: incomingCustomInvoiceNumber, invoiceNumberCorrectionReason, confirmInvoiceNumberChange, invoiceDate, dueDate, partyId, exporterId, jobId, exporterName, jobNumber, jobDate, shippingBills, chaName, sbNumbers, subtype, billToName, billToAddress, billToGstin, billToState, billToStateCode, consigneeName, consigneeAddress, fromCfs, toCfs, vesselVoyage, headerBillType, copyType, mblHbl, portOfLoading, portOfDischarge, reasonForCredit, currency, items, waraiVehicles, waraiInsertAfter, containers, discountAmount, notes, remarks, terms, status, templateId, customCgstRate, customSgstRate, customIgstRate, customTotalGstRate, forceInterState, clearanceMeta, } = req.body;
+            const requestedManualNumberRaw = incomingCustomInvoiceNumber !== undefined
+                ? incomingCustomInvoiceNumber
+                : incomingInvoiceNumber;
+            const wantsNumberChange = requestedManualNumberRaw !== undefined &&
+                String(requestedManualNumberRaw ?? '').trim() !== existing.invoiceNumber;
+            let validatedNewNumber = null;
+            let existingDocCountBefore = 0;
+            let requiresControlledCorrection = false;
+            if (wantsNumberChange) {
+                if (req.user?.role !== 'ADMIN') {
+                    return res.status(403).json({
+                        error: 'Only an authorized Administrator can manually change an invoice number.',
+                    });
+                }
+                const check = validateManualInvoiceNumber(requestedManualNumberRaw);
+                if (!check.ok) {
+                    return res.status(400).json({ error: check.error });
+                }
+                validatedNewNumber = check.value;
+                const dupInv = await prisma.invoice.findFirst({
+                    where: {
+                        id: { not: id },
+                        invoiceNumber: { equals: validatedNewNumber, mode: 'insensitive' },
+                    },
+                    select: { id: true, invoiceNumber: true },
+                });
+                if (dupInv) {
+                    return res.status(409).json({
+                        error: `Invoice number "${validatedNewNumber}" is already in use by another invoice (${dupInv.invoiceNumber}).`,
+                    });
+                }
+                existingDocCountBefore = await prisma.document.count({
+                    where: { entityType: 'INVOICE', entityId: id, documentType: 'INVOICE_PDF' },
+                });
+                requiresControlledCorrection = existing.status !== 'DRAFT' || existingDocCountBefore > 0;
+                if (requiresControlledCorrection) {
+                    const reasonClean = String(invoiceNumberCorrectionReason || '').trim();
+                    if (!confirmInvoiceNumberChange || reasonClean.length < 3) {
+                        return res.status(400).json({
+                            error: `Changing the invoice number of a ${existing.status === 'DRAFT' ? 'previously generated' : 'finalized'} bill requires explicit confirmation and a correction reason (at least 3 characters). Use "Edit Invoice Number" to complete the audited correction.`,
+                            requiresControlledCorrection: true,
+                        });
+                    }
+                }
+            }
             const targetParty = partyId !== undefined && partyId !== existing.partyId && partyId
                 ? await prisma.party.findUnique({ where: { id: partyId }, select: { id: true, stateCode: true } })
                 : null;
@@ -1141,6 +1203,7 @@ export class InvoiceController {
                 }
             }
             let updateData = {
+                ...(validatedNewNumber ? { invoiceNumber: validatedNewNumber } : {}),
                 invoiceDate: invoiceDate ? new Date(invoiceDate) : existing.invoiceDate,
                 dueDate: dueDate ? new Date(dueDate) : existing.dueDate,
                 exporterId: exporterId !== undefined ? exporterId : existing.exporterId,
@@ -1312,6 +1375,23 @@ export class InvoiceController {
                 maxWait: 10000,
                 timeout: 60000,
             });
+            if (validatedNewNumber) {
+                try {
+                    const settingsSync = await prisma.companySettings.findUnique({ where: { id: 'default' } });
+                    const effectiveSub = subtype !== undefined
+                        ? normalizeHtSubtypeInput(subtype)
+                        : (enrichInvoiceWithMetadata({ ...existing, notes: activeNotes }).subtype || '');
+                    const seqType = existing.billType === 'HT_BILL' && isProformoSubtypeToken(effectiveSub)
+                        ? 'PROFORMA'
+                        : (existing.billType || 'TAX_INVOICE');
+                    await prisma.$transaction(async (tx) => {
+                        await SequenceService.synchronizeSequenceIfHigher(tx, seqType, validatedNewNumber, updateData.invoiceDate || existing.invoiceDate, settingsSync);
+                    }, { maxWait: 10000, timeout: 15000 });
+                }
+                catch (seqErr) {
+                    console.warn('[SequenceService] Post-update sequence reconcile note:', seqErr);
+                }
+            }
             const updated = {
                 ...updatedHeader,
                 items: itemRecords ? itemRecords.map((it) => ({ ...it, invoiceId: id })) : existing.items,
@@ -1321,16 +1401,53 @@ export class InvoiceController {
                     ? normalizedWaraiUpdate.map((w) => ({ ...w, invoiceId: id }))
                     : existing.waraiVehicles,
             };
-            // Background document re-archiving with checksum in durable storage
-            setImmediate(async () => {
+            let supersededCount = 0;
+            let pdfRegenerated = false;
+            if (validatedNewNumber) {
+                const corrReason = String(invoiceNumberCorrectionReason || '').trim() || 'Admin manual invoice number correction';
                 try {
+                    if (existingDocCountBefore > 0) {
+                        supersededCount = await DocumentService.markInvoiceDocumentsSuperseded(id, {
+                            previousInvoiceNumber: existing.invoiceNumber,
+                            replacementInvoiceNumber: validatedNewNumber,
+                            reason: corrReason,
+                            correctedBy: req.user?.name || req.user?.email || 'Admin',
+                        });
+                    }
                     const pdfBuffer = await PDFService.generateInvoicePDF(updated.id);
-                    await DocumentService.saveInvoiceDocument(updated.id, updated.invoiceNumber, updated.billType || 'STANDARD', pdfBuffer, { updatedBy: req.user?.id, autoUpdated: true });
+                    await DocumentService.saveInvoiceDocument(updated.id, updated.invoiceNumber, updated.billType || 'STANDARD', pdfBuffer, {
+                        updatedBy: req.user?.id,
+                        correctedFrom: existing.invoiceNumber,
+                        correctionReason: corrReason,
+                        isCorrectedRevision: true,
+                    });
+                    pdfRegenerated = true;
                 }
                 catch (pdfErr) {
-                    console.warn(`[DocumentService] Async PDF update for ${updated.invoiceNumber}:`, pdfErr);
+                    console.warn(`[DocumentService] Sync PDF update for corrected ${updated.invoiceNumber}:`, pdfErr);
                 }
-            });
+                await logAudit({
+                    action: 'CORRECT_INVOICE_NUMBER',
+                    entityType: 'INVOICE',
+                    entityId: id,
+                    details: `Corrected invoice number from "${existing.invoiceNumber}" to "${validatedNewNumber}" (${existing.status}). Superseded docs: ${supersededCount}. Reason: ${corrReason}`,
+                    oldValues: { invoiceNumber: existing.invoiceNumber, status: existing.status },
+                    newValues: { invoiceNumber: validatedNewNumber, reason: corrReason, supersededDocumentCount: supersededCount, pdfRegenerated },
+                    req,
+                });
+            }
+            else {
+                // Background document re-archiving with checksum in durable storage
+                setImmediate(async () => {
+                    try {
+                        const pdfBuffer = await PDFService.generateInvoicePDF(updated.id);
+                        await DocumentService.saveInvoiceDocument(updated.id, updated.invoiceNumber, updated.billType || 'STANDARD', pdfBuffer, { updatedBy: req.user?.id, autoUpdated: true });
+                    }
+                    catch (pdfErr) {
+                        console.warn(`[DocumentService] Async PDF update for ${updated.invoiceNumber}:`, pdfErr);
+                    }
+                });
+            }
             await logAudit({
                 action: 'UPDATE',
                 entityType: 'INVOICE',
@@ -1342,9 +1459,20 @@ export class InvoiceController {
             });
             invalidateDashboardCache();
             invalidateSuggestionsCache();
-            return res.json(enrichInvoiceWithMetadata(updated));
+            const documents = await DocumentService.listInvoiceDocuments(id);
+            return res.json({
+                ...enrichInvoiceWithMetadata(updated),
+                documents,
+                ...(validatedNewNumber ? { previousInvoiceNumber: existing.invoiceNumber, supersededCount, pdfRegenerated } : {}),
+            });
         }
         catch (err) {
+            if (err?.statusCode === 409) {
+                return res.status(409).json({ error: err.message });
+            }
+            if (err?.code === 'P2002') {
+                return res.status(409).json({ error: 'That invoice number is already used by another invoice. Please choose a unique number.' });
+            }
             if (handleDatabaseError(res, err))
                 return;
             const isTimeoutError = err.code === 'P2028' ||
@@ -1356,6 +1484,204 @@ export class InvoiceController {
                     error: 'Database transaction timed out while updating the invoice. Please refresh and retry safely.',
                 });
             }
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    /**
+     * Controlled Admin-only manual invoice number correction for ANY supported bill type (including finalized/printed).
+     * Preserves all UUID relations (payments, party, exporter, job, QR verificationToken) and marks prior PDFs as superseded.
+     */
+    static async correctNumber(req, res) {
+        try {
+            if (req.user?.role !== 'ADMIN') {
+                return res.status(403).json({
+                    error: 'Only an authorized Administrator can manually change an invoice number.',
+                });
+            }
+            const { id } = req.params;
+            const { newInvoiceNumber, reason, confirmCorrection } = req.body || {};
+            const existing = await prisma.invoice.findUnique({
+                where: { id },
+                include: {
+                    items: { orderBy: { srNo: 'asc' } },
+                    containers: { orderBy: { srNo: 'asc' } },
+                    shippingBills: { orderBy: { srNo: 'asc' } },
+                    waraiVehicles: { orderBy: { srNo: 'asc' } },
+                    payments: { orderBy: { paymentDate: 'desc' } },
+                },
+            });
+            if (!existing)
+                return res.status(404).json({ error: 'Invoice not found.' });
+            if (existing.status === 'CANCELLED') {
+                return res.status(400).json({
+                    error: `Invoice ${existing.invoiceNumber} is cancelled/voided. Restore it first before correcting its invoice number.`,
+                });
+            }
+            const check = validateManualInvoiceNumber(newInvoiceNumber);
+            if (!check.ok) {
+                return res.status(400).json({ error: check.error });
+            }
+            const nextNo = check.value;
+            const previousNo = existing.invoiceNumber;
+            if (nextNo === previousNo) {
+                return res.status(400).json({ error: 'New invoice number must be different from the current invoice number.' });
+            }
+            const existingDocCount = await prisma.document.count({
+                where: { entityType: 'INVOICE', entityId: id, documentType: 'INVOICE_PDF' },
+            });
+            const requiresConfirmation = existing.status !== 'DRAFT' || existingDocCount > 0;
+            const reasonClean = String(reason || '').trim();
+            if (requiresConfirmation && (!confirmCorrection || reasonClean.length < 3)) {
+                return res.status(400).json({
+                    error: `Correcting a ${existing.status === 'DRAFT' ? 'previously generated' : 'finalized'} invoice number requires explicit confirmation and a correction reason (minimum 3 characters).`,
+                    requiresConfirmation: true,
+                });
+            }
+            const effectiveReason = reasonClean || 'Admin manual invoice number correction';
+            // Ensure Credit Notes referencing this invoice are flagged in audit/advisory without silently altering issued docs
+            const linkedCreditNotes = await prisma.invoice.findMany({
+                where: { originalInvoiceId: id },
+                select: { id: true, invoiceNumber: true, status: true },
+            });
+            // Case-insensitive duplicate check before updating (DB unique index enforces exact concurrency safety)
+            const dupOutside = await prisma.invoice.findFirst({
+                where: {
+                    id: { not: id },
+                    invoiceNumber: { equals: nextNo, mode: 'insensitive' },
+                },
+                select: { id: true, invoiceNumber: true },
+            });
+            if (dupOutside) {
+                return res.status(409).json({
+                    error: `Invoice number "${nextNo}" is already used by another invoice (${dupOutside.invoiceNumber}).`,
+                });
+            }
+            const settingsOutside = await prisma.companySettings.findUnique({ where: { id: 'default' } });
+            const meta = enrichInvoiceWithMetadata({ ...existing });
+            const seqType = existing.billType === 'HT_BILL' && isProformoSubtypeToken(meta.subtype)
+                ? 'PROFORMA'
+                : (existing.billType || 'TAX_INVOICE');
+            // Single fast atomic update (avoids Neon PgBouncer interactive-transaction timeouts)
+            const updatedHeader = await prisma.invoice.update({
+                where: { id },
+                data: { invoiceNumber: nextNo },
+            });
+            try {
+                await prisma.$transaction(async (tx) => {
+                    await SequenceService.synchronizeSequenceIfHigher(tx, seqType, nextNo, existing.invoiceDate, settingsOutside);
+                }, { maxWait: 10000, timeout: 15000 });
+            }
+            catch (seqErr) {
+                console.warn('[SequenceService] Post-correction sequence reconcile note:', seqErr);
+            }
+            // Mark previous PDF Document rows superseded (preserving files & DB rows as historical evidence!)
+            let supersededCount = 0;
+            if (existingDocCount > 0) {
+                supersededCount = await DocumentService.markInvoiceDocumentsSuperseded(id, {
+                    previousInvoiceNumber: previousNo,
+                    replacementInvoiceNumber: nextNo,
+                    reason: effectiveReason,
+                    correctedBy: req.user?.name || req.user?.email || 'Admin',
+                });
+            }
+            // Regenerate fresh PDF synchronously with corrected invoice number (no auto email/WhatsApp resend!)
+            let pdfRegenerated = false;
+            try {
+                const pdfBuffer = await PDFService.generateInvoicePDF(id);
+                await DocumentService.saveInvoiceDocument(id, nextNo, existing.billType || 'STANDARD', pdfBuffer, {
+                    correctedFrom: previousNo,
+                    correctionReason: effectiveReason,
+                    correctedBy: req.user?.name || req.user?.email || 'Admin',
+                    isCorrectedRevision: true,
+                });
+                pdfRegenerated = true;
+            }
+            catch (pdfErr) {
+                console.warn(`[DocumentService] Sync PDF regeneration failed for ${nextNo}:`, pdfErr);
+            }
+            await logAudit({
+                action: 'CORRECT_INVOICE_NUMBER',
+                entityType: 'INVOICE',
+                entityId: id,
+                details: `Corrected invoice number from "${previousNo}" to "${nextNo}" (${existing.status}). Superseded docs: ${supersededCount}. PDF regenerated: ${pdfRegenerated}. Reason: ${effectiveReason}`,
+                oldValues: { invoiceNumber: previousNo, status: existing.status, grandTotal: existing.grandTotal },
+                newValues: {
+                    invoiceNumber: nextNo,
+                    reason: effectiveReason,
+                    supersededDocumentCount: supersededCount,
+                    pdfRegenerated,
+                    linkedCreditNotes: linkedCreditNotes.map((c) => c.invoiceNumber),
+                    timestamp: new Date().toISOString(),
+                },
+                req,
+            });
+            invalidateDashboardCache();
+            invalidateSuggestionsCache();
+            const fullUpdated = await prisma.invoice.findUnique({
+                where: { id },
+                include: {
+                    party: true,
+                    exporter: true,
+                    job: true,
+                    containers: { orderBy: { srNo: 'asc' } },
+                    shippingBills: { orderBy: { srNo: 'asc' } },
+                    items: { orderBy: { srNo: 'asc' } },
+                    waraiVehicles: { orderBy: { srNo: 'asc' } },
+                    payments: { orderBy: { paymentDate: 'desc' } },
+                    whatsAppMessages: { orderBy: { sentAt: 'desc' } },
+                },
+            });
+            const documents = await DocumentService.listInvoiceDocuments(id);
+            return res.json({
+                success: true,
+                previousInvoiceNumber: previousNo,
+                invoiceNumber: updatedHeader.invoiceNumber,
+                supersededDocumentCount: supersededCount,
+                pdfRegenerated,
+                linkedCreditNoteWarning: linkedCreditNotes.length > 0
+                    ? `${linkedCreditNotes.length} linked Credit Note(s) (${linkedCreditNotes.map((c) => c.invoiceNumber).join(', ')}) retain their original statutory reference number snapshot. Review manually if a GST credit-note revision is required.`
+                    : null,
+                invoice: { ...enrichInvoiceWithMetadata(fullUpdated || updatedHeader), documents },
+            });
+        }
+        catch (err) {
+            if (err?.statusCode === 409) {
+                return res.status(409).json({ error: err.message });
+            }
+            if (err?.code === 'P2002') {
+                return res.status(409).json({ error: 'That invoice number is already used by another invoice. Please choose a unique number.' });
+            }
+            if (handleDatabaseError(res, err))
+                return;
+            return res.status(500).json({ error: err.message || 'Failed to correct invoice number.' });
+        }
+    }
+    static async listDocuments(req, res) {
+        try {
+            const { id } = req.params;
+            const exists = await prisma.invoice.findUnique({ where: { id }, select: { id: true } });
+            if (!exists)
+                return res.status(404).json({ error: 'Invoice not found.' });
+            const documents = await DocumentService.listInvoiceDocuments(id);
+            return res.json(documents);
+        }
+        catch (err) {
+            return res.status(500).json({ error: err.message });
+        }
+    }
+    static async downloadDocumentById(req, res) {
+        try {
+            const { id, docId } = req.params;
+            const doc = await DocumentService.getDocumentById(id, docId);
+            if (!doc) {
+                return res.status(404).json({ error: 'Historical PDF file is not available on this server storage.' });
+            }
+            res.setHeader('Content-Type', doc.mimeType || 'application/pdf');
+            res.setHeader('Content-Disposition', `attachment; filename="${doc.fileName.replace(/["\r\n]/g, '_')}"`);
+            res.setHeader('Content-Length', doc.buffer.length);
+            return res.send(doc.buffer);
+        }
+        catch (err) {
             return res.status(500).json({ error: err.message });
         }
     }

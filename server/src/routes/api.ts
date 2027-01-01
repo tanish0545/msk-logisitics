@@ -151,6 +151,9 @@ router.get('/invoices/:id', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT
 router.post('/invoices/calculate', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.calculate);
 router.post('/invoices', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.create);
 router.put('/invoices/:id', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.update);
+router.post('/invoices/:id/correct-number', requireRole(['ADMIN']), InvoiceController.correctNumber);
+router.get('/invoices/:id/documents', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING']), InvoiceController.listDocuments);
+router.get('/invoices/:id/documents/:docId/pdf', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING']), InvoiceController.downloadDocumentById);
 router.post('/invoices/:id/finalize', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.finalize);
 router.post('/invoices/:id/cancel', requireRole(['ADMIN', 'ACCOUNT_MANAGER']), InvoiceController.cancel);
 router.post('/invoices/:id/restore', requireRole(['ADMIN']), InvoiceController.restore);

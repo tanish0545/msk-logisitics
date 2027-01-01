@@ -20,8 +20,11 @@ import {
   ShieldCheck,
   RefreshCw,
   Mail,
+  Hash,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
+import { CorrectInvoiceNumberModal } from '../invoice/CorrectInvoiceNumberModal';
 import { useInvoiceSubmissionGuard } from '../../hooks/useInvoiceSubmissionGuard';
 import { Invoice, Party, Job, Container, CONTAINER_SIZES, CONTAINER_TYPES } from '../../types/index';
 import { MSK_COMPANY_NAME, MSK_REGISTERED_OFFICE_ADDRESS, STANDARD_INVOICE_TERMS_TEXT } from '../../constants/company';
@@ -81,7 +84,10 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
   );
 
   // Form Basic Info
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [correctNoModalOpen, setCorrectNoModalOpen] = useState(false);
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [currency, setCurrency] = useState<'INR' | 'USD'>('INR');
 
@@ -445,7 +451,7 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
       ].filter(Boolean);
 
       const payload: Partial<Invoice> = {
-        invoiceNumber,
+        ...(!initialInvoice ? { invoiceNumber } : {}),
         invoiceDate,
         dueDate: invoiceDate,
         partyId: partyId || undefined,
@@ -562,13 +568,27 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
             {/* Invoice No & Date */}
             <div className="md:col-span-3 space-y-1">
-              <label className="font-semibold text-slate-700">Invoice Number</label>
+              <div className="flex items-center justify-between gap-1">
+                <label className="font-semibold text-slate-700">Invoice Number</label>
+                {initialInvoice && isAdmin && initialInvoice.status !== 'CANCELLED' && (
+                  <button
+                    type="button"
+                    data-testid="form-edit-inv-no-btn"
+                    onClick={() => setCorrectNoModalOpen(true)}
+                    className="inline-flex items-center gap-0.5 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-[#0F294A] hover:bg-blue-100 cursor-pointer"
+                  >
+                    <Hash className="w-2.5 h-2.5 text-blue-700" />
+                    <span>Edit No.</span>
+                  </button>
+                )}
+              </div>
               <input
                 type="text"
                 value={invoiceNumber}
-                onChange={(e) => setInvoiceNumber(e.target.value)}
+                readOnly={Boolean(initialInvoice)}
+                onChange={(e) => { if (!initialInvoice) setInvoiceNumber(e.target.value); }}
                 placeholder="Auto MSK/EC0001/..."
-                className="w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono font-bold text-slate-900 bg-white"
+                className={`w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono font-bold text-slate-900 ${initialInvoice ? 'bg-slate-100' : 'bg-white'}`}
               />
             </div>
             <div className="md:col-span-3 space-y-1">
@@ -1232,6 +1252,17 @@ export const EmptyContainerForm: React.FC<EmptyContainerFormProps> = ({
           </div>
         </div>
       </div>
+      {initialInvoice && (
+        <CorrectInvoiceNumberModal
+          isOpen={correctNoModalOpen}
+          onClose={() => setCorrectNoModalOpen(false)}
+          invoice={{ ...initialInvoice, invoiceNumber }}
+          onSuccess={(res) => {
+            setInvoiceNumber(res.invoiceNumber);
+            if (initialInvoice) initialInvoice.invoiceNumber = res.invoiceNumber;
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -10,6 +10,8 @@ import {
   Loader2,
   XCircle,
   RotateCcw,
+  Hash,
+  FileClock,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -17,6 +19,7 @@ import { Invoice } from '../types/index';
 import { Modal } from '../components/common/Modal';
 import { EmailSendModal } from '../components/email/EmailSendModal';
 import { InvoicePrintView } from '../components/invoice/InvoicePrintView';
+import { CorrectInvoiceNumberModal } from '../components/invoice/CorrectInvoiceNumberModal';
 import { getCurrencySymbol, formatCurrency } from '../utils/currency';
 import { resolveInvoiceFormat } from '../utils/invoiceFormat';
 
@@ -50,6 +53,9 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
   const [voidReason, setVoidReason] = useState('');
   const [voiding, setVoiding] = useState(false);
   const [voidError, setVoidError] = useState<string | null>(null);
+  const [correctNoModalOpen, setCorrectNoModalOpen] = useState(false);
+  const [correctionBanner, setCorrectionBanner] = useState<{ text: string; warning?: string | null } | null>(null);
+  const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
 
   const handleDownloadPdf = async () => {
     if (!invoice || downloadingPdf) return;
@@ -198,9 +204,21 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
             <ArrowLeft className="w-4 h-4 text-red-600" />
             <span>Back to Invoices</span>
           </button>
-          <span className="font-mono font-bold text-xs px-2.5 py-0.5 rounded bg-slate-100 text-slate-900 border border-slate-200">
+          <span className="font-mono font-bold text-xs px-2.5 py-0.5 rounded bg-slate-100 text-slate-900 border border-slate-200" data-testid="detail-invoice-number">
             {invoice.invoiceNumber}
           </span>
+          {isAdmin && invoice.status !== 'CANCELLED' && (
+            <button
+              type="button"
+              onClick={() => setCorrectNoModalOpen(true)}
+              data-testid="detail-edit-inv-no-btn"
+              className="flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#0F294A] hover:bg-blue-100 transition-colors cursor-pointer"
+              title="Manually Edit / Correct Invoice Number (Admin)"
+            >
+              <Hash className="w-3 h-3 text-blue-700" />
+              <span>Edit Invoice No.</span>
+            </button>
+          )}
           <span className="px-2.5 py-0.5 rounded text-[10.5px] font-bold uppercase bg-red-50 text-red-700 border border-red-200">
             {resolveInvoiceFormat(invoice).label}
           </span>
@@ -295,12 +313,94 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
         </div>
       </div>
 
+      {correctionBanner && (
+        <div
+          data-testid="detail-correction-banner"
+          className="no-print bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-xs text-emerald-900 space-y-1"
+        >
+          <div className="flex items-center justify-between gap-2 font-semibold">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{correctionBanner.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCorrectionBanner(null)}
+              className="underline text-[11px] opacity-80 hover:opacity-100 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+          {correctionBanner.warning && (
+            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5 mt-1">
+              {correctionBanner.warning}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Unified Master Invoice Renderer (Responsive horizontal container for mobile screens) */}
       <div className="w-full overflow-x-auto pb-2">
         <div className="min-w-[740px] lg:min-w-0">
           <InvoicePrintView invoice={invoice} onClose={() => {}} displayMode="inline" />
         </div>
       </div>
+
+      {/* Document History (Active + Superseded Historical PDFs) */}
+      {Array.isArray((invoice as any).documents) && (invoice as any).documents.length > 0 && (
+        <div className="no-print bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden" data-testid="invoice-document-history">
+          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wide">
+              <FileClock className="w-4 h-4 text-[#0F294A]" />
+              <span>Document History ({(invoice as any).documents.length})</span>
+            </div>
+            <span className="text-[11px] text-slate-500">Original PDFs are preserved when invoice numbers are corrected.</span>
+          </div>
+          <div className="divide-y divide-slate-100 text-xs">
+            {(invoice as any).documents.map((doc: any) => (
+              <div key={doc.id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono font-bold text-slate-900">{doc.fileName}</span>
+                    {doc.superseded ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                        SUPERSEDED
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        CURRENT
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10.5px] text-slate-500 mt-0.5">
+                    {new Date(doc.createdAt).toLocaleString()} · {(Number(doc.fileSize || 0) / 1024).toFixed(1)} KB
+                    {doc.superseded && doc.metadata?.replacementInvoiceNumber
+                      ? ` · Replaced by ${doc.metadata.replacementInvoiceNumber}${doc.metadata?.correctionReason ? ` (${doc.metadata.correctionReason})` : ''}`
+                      : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!doc.fileExists || downloadingDocId === doc.id}
+                  onClick={async () => {
+                    setDownloadingDocId(doc.id);
+                    try {
+                      await api.downloadInvoiceDocumentPdf(invoice.id, doc.id, doc.fileName);
+                    } catch (err: any) {
+                      alert(err?.message || 'Historical PDF file is not available.');
+                    } finally {
+                      setDownloadingDocId(null);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                >
+                  {downloadingDocId === doc.id ? 'Downloading...' : (doc.fileExists ? 'Download Snapshot' : 'Unavailable')}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <Modal
         isOpen={voidModalOpen}
@@ -431,6 +531,20 @@ export const InvoiceDetailPage: React.FC<InvoiceDetailPageProps> = ({
         invoice={invoice}
         templateId="format-1"
         onSuccess={() => fetchInvoice()}
+      />
+
+      {/* Admin Invoice Number Correction Modal */}
+      <CorrectInvoiceNumberModal
+        isOpen={correctNoModalOpen}
+        onClose={() => setCorrectNoModalOpen(false)}
+        invoice={invoice as any}
+        onSuccess={(res) => {
+          setInvoice(res.invoice);
+          setCorrectionBanner({
+            text: `Invoice number updated from ${res.previousInvoiceNumber} to ${res.invoiceNumber}.${res.supersededDocumentCount > 0 ? ` ${res.supersededDocumentCount} earlier PDF(s) preserved as Superseded.` : ''}${res.pdfRegenerated ? ' Fresh PDF generated.' : ''}`,
+            warning: res.linkedCreditNoteWarning,
+          });
+        }}
       />
     </div>
   );

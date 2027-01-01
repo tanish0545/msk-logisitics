@@ -760,7 +760,68 @@ export const api = {
       method: 'PUT',
       timeoutMs: 70000,
       body: JSON.stringify(data),
-    }).then((r) => { invalidateCachePrefix('dashboard'); invalidateCachePrefix('suggestions'); return r; }),
+    }).then((r) => {
+      invalidateCachePrefix('dashboard');
+      invalidateCachePrefix('suggestions');
+      invalidateCachePrefix('parties:');
+      dispatchErpEvent('msk:invoices-updated');
+      return r;
+    }),
+  correctInvoiceNumber: (
+    id: string,
+    payload: { newInvoiceNumber: string; reason: string; confirmCorrection: boolean }
+  ) =>
+    request<{
+      success: boolean;
+      previousInvoiceNumber: string;
+      invoiceNumber: string;
+      supersededDocumentCount: number;
+      pdfRegenerated: boolean;
+      linkedCreditNoteWarning?: string | null;
+      invoice: Invoice & { documents?: any[] };
+    }>(`/invoices/${id}/correct-number`, {
+      method: 'POST',
+      timeoutMs: 70000,
+      body: JSON.stringify(payload),
+    }).then((r) => {
+      invalidateCachePrefix('dashboard');
+      invalidateCachePrefix('suggestions');
+      invalidateCachePrefix('parties:');
+      dispatchErpEvent('msk:invoices-updated');
+      dispatchErpEvent('msk:payments-updated');
+      return r;
+    }),
+  getInvoiceDocuments: (id: string) =>
+    request<Array<{
+      id: string;
+      fileName: string;
+      fileSize: number;
+      checksum: string | null;
+      createdAt: string;
+      superseded: boolean;
+      metadata: Record<string, any>;
+      fileExists: boolean;
+    }>>(`/invoices/${id}/documents`),
+  downloadInvoiceDocumentPdf: async (invoiceId: string, docId: string, fileName: string): Promise<void> => {
+    const token = localStorage.getItem('logibill_token') || sessionStorage.getItem('logibill_token');
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(`${API_BASE}/invoices/${invoiceId}/documents/${docId}/pdf`, { headers });
+    if (!res.ok) {
+      let msg = `Failed to download historical PDF (${res.status})`;
+      try { const j = await res.json(); if (j?.error) msg = j.error; } catch {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  },
   finalizeInvoice: (id: string) => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       return Promise.reject(

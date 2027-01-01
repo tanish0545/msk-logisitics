@@ -1,6 +1,16 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.14`**
+> Current release: **`v1.1.15`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.15
+
+### Features & Bug Fixes
+- **Manual Invoice Number Editing for All 6 Bill Types & Proforma**: Fixed `InvoiceController.update()` previously ignoring `invoiceNumber` / `customInvoiceNumber` and added an Admin-only controlled correction endpoint (`POST /api/invoices/:id/correct-number`) wired into **Invoice Details**, **Invoices & Billing Edit Modal** (`Forwarding` / `Credit Note`), **Tax Invoice Form**, **H&T / Proforma Form**, **Empty Container Form**, and **Clearance Bill Form**.
+- **Automatic Numbering Preserved + Sequence Reconciliation**: Automatic generation remains the default. When an Admin enters a manual number matching the configured automatic sequence format with a higher counter, `SequenceService.synchronizeSequenceIfHigher()` advances the counter so future auto-generated numbers cannot collide.
+- **Controlled Correction Workflow & Document History**: Finalized or previously printed bills require explicit Admin confirmation and a correction reason (≥ 3 characters), log `CORRECT_INVOICE_NUMBER` with previous/new values and timestamp, mark earlier PDFs as `SUPERSEDED` (preserving original files & DB rows for download), regenerate a fresh PDF synchronously, keep all payment/party/job/QR UUID relations intact, and never auto-resend emails or WhatsApp messages.
+- **Duplicate, Validation & Role Guards**: Rejects blank/invalid numbers (`400`), duplicate case-insensitive numbers (`409`), concurrent collisions (`P2002 → 409`), and non-Admin attempts (`403`).
 
 ---
 

@@ -34,10 +34,12 @@ import {
   X,
   ShieldAlert,
   ExternalLink,
+  Hash,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { Invoice, BillType } from '../types/index';
+import { CorrectInvoiceNumberModal } from '../components/invoice/CorrectInvoiceNumberModal';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
 import { EmailSendModal } from '../components/email/EmailSendModal';
@@ -131,6 +133,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
   const [editingFullEc, setEditingFullEc] = useState<Invoice | null>(null);
   const [editingFullClearance, setEditingFullClearance] = useState<Invoice | null>(null);
   const [editingFullTaxInvoice, setEditingFullTaxInvoice] = useState<Invoice | null>(null);
+  const [correctingInvoiceNoTarget, setCorrectingInvoiceNoTarget] = useState<Invoice | null>(null);
 
   // Debounce search input by 300ms
   useEffect(() => {
@@ -1727,6 +1730,24 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                 </div>
               )}
 
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                <div>
+                  <span className="block text-[10px] font-bold uppercase text-slate-500">Invoice / Bill Number</span>
+                  <span className="font-mono font-bold text-slate-900 text-xs">{editingInvoice.invoiceNumber}</span>
+                </div>
+                {isAdmin && editingInvoice.status !== 'CANCELLED' && (
+                  <button
+                    type="button"
+                    data-testid="modal-edit-inv-no-btn"
+                    onClick={() => setCorrectingInvoiceNoTarget(editingInvoice)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-[#0F294A] hover:bg-blue-100 cursor-pointer"
+                  >
+                    <Hash className="w-3 h-3 text-blue-700" />
+                    <span>Edit Invoice No.</span>
+                  </button>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">Invoice Date</label>
@@ -1906,6 +1927,21 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
           />
         )}
       </Suspense>
+      {correctingInvoiceNoTarget && (
+        <CorrectInvoiceNumberModal
+          isOpen={Boolean(correctingInvoiceNoTarget)}
+          onClose={() => setCorrectingInvoiceNoTarget(null)}
+          invoice={correctingInvoiceNoTarget as any}
+          onSuccess={(res) => {
+            setEditingInvoice((prev) => (prev && prev.id === res.invoice.id ? { ...prev, ...res.invoice } : prev));
+            setFeedbackBanner({
+              type: 'success',
+              text: `Invoice number updated from ${res.previousInvoiceNumber} to ${res.invoiceNumber}.${res.supersededDocumentCount > 0 ? ` ${res.supersededDocumentCount} earlier PDF(s) preserved as Superseded.` : ''}`,
+            });
+            fetchInvoices(true);
+          }}
+        />
+      )}
     </div>
   );
 };
