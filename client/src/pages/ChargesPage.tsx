@@ -145,10 +145,10 @@ export const ChargesPage: React.FC = () => {
     }
   };
 
-  const fetchParties = async () => {
+  const fetchParties = async (forceRefresh = true) => {
     setLoadingParties(true);
     try {
-      const data = await api.getParties();
+      const data = await api.getParties(undefined, { status: 'ACTIVE' }, forceRefresh);
       const activeParties = Array.isArray(data) ? data.filter((p) => p.isActive !== false) : [];
       setParties(activeParties);
       const initialMap: Record<string, PartyTariffRow[]> = {};
@@ -172,8 +172,13 @@ export const ChargesPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchParties();
+    fetchParties(true);
     fetchCharges();
+    const onPartiesUpdated = () => {
+      fetchParties(true);
+    };
+    window.addEventListener('msk:parties-updated', onPartiesUpdated);
+    return () => window.removeEventListener('msk:parties-updated', onPartiesUpdated);
   }, []);
 
   const showPartyFeedback = (type: 'success' | 'error', message: string) => {

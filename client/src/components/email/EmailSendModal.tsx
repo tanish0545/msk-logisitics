@@ -36,7 +36,8 @@ export const EmailSendModal: React.FC<EmailSendModalProps> = ({
   const [selectedTemplate, setSelectedTemplate] = useState<BillFormatId>(templateId);
   const [saveToPartyMaster, setSaveToPartyMaster] = useState(false);
   const [sending, setSending] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string; details?: any } | null>(null);
+  const [emailStatus, setEmailStatus] = useState<{ configured: boolean; provider: string; fromEmail: string } | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'warning' | 'error'; text: string; details?: any } | null>(null);
 
   const invoiceTypeLabel = getInvoiceTypeLabel(invoice.billType, invoice);
 
@@ -45,6 +46,7 @@ export const EmailSendModal: React.FC<EmailSendModalProps> = ({
       setStatusMsg(null);
       return;
     }
+    api.getEmailStatus().then(setEmailStatus).catch(() => setEmailStatus(null));
 
     // Auto-populate from party saved details
     const partyEmail = invoice.party?.email || '';
@@ -110,13 +112,22 @@ export const EmailSendModal: React.FC<EmailSendModalProps> = ({
         templateId: selectedTemplate,
       });
 
-      setStatusMsg({
-        type: 'success',
-        text: `${invoiceTypeLabel} PDF successfully dispatched to ${recipientEmail.trim()}!`,
-        details: res,
-      });
-
-      if (onSuccess) onSuccess();
+      if (res?.isMock) {
+        setStatusMsg({
+          type: 'warning',
+          text:
+            res.notice ||
+            'Email provider is not configured on the server yet (Sandbox mode). The PDF was verified but NOT sent externally.',
+          details: res,
+        });
+      } else {
+        setStatusMsg({
+          type: 'success',
+          text: `${invoiceTypeLabel} PDF successfully sent from ${emailStatus?.fromEmail || 'info@msklogisticsolution.com'} to ${recipientEmail.trim()}.`,
+          details: res,
+        });
+        if (onSuccess) onSuccess();
+      }
     } catch (err: any) {
       setStatusMsg({
         type: 'error',
@@ -138,6 +149,17 @@ export const EmailSendModal: React.FC<EmailSendModalProps> = ({
       maxWidth="md"
     >
       <div className="space-y-4 text-xs">
+        {emailStatus && !emailStatus.configured && (
+          <div className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold">Live Email Delivery Not Configured</span>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Outgoing email from <strong>{emailStatus.fromEmail}</strong> requires a verified email provider configured on the backend server. Sending now runs in Sandbox preview only (no external email is transmitted).
+              </p>
+            </div>
+          </div>
+        )}
         {/* Missing Email in Party Master Alert */}
         {!invoice.party?.email ? (
           <div className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
@@ -308,13 +330,15 @@ export const EmailSendModal: React.FC<EmailSendModalProps> = ({
             className={`p-3 rounded-lg border flex items-start gap-2.5 text-xs ${
               statusMsg.type === 'success'
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-rose-50 border-rose-200 text-rose-900'
+                : statusMsg.type === 'warning'
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
             }`}
           >
             {statusMsg.type === 'success' ? (
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <AlertCircle className={`w-4 h-4 shrink-0 mt-0.5 ${statusMsg.type === 'warning' ? 'text-amber-600' : 'text-rose-600'}`} />
             )}
             <div className="flex-1">
               <p className="font-semibold">{statusMsg.text}</p>

@@ -259,6 +259,21 @@ export class PartyController {
         }
       }
 
+      // Preserve existing [PARTY_RATES_START]...[PARTY_RATES_END] metadata inside Party.notes
+      if (data.notes !== undefined) {
+        const existingRatesMatch = (existing.notes || '').match(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/) ||
+          (existing.notes || '').match(/\[PARTY_RATES:[\s\S]*?\]/);
+        const cleanedIncoming = String(data.notes || '')
+          .replace(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/g, '')
+          .replace(/\[PARTY_RATES:[\s\S]*?\]/g, '')
+          .trim();
+        if (existingRatesMatch && existingRatesMatch[0]) {
+          data.notes = cleanedIncoming ? `${cleanedIncoming}\n${existingRatesMatch[0]}` : existingRatesMatch[0];
+        } else {
+          data.notes = cleanedIncoming || null;
+        }
+      }
+
       // Mark as manual override if edited after verification
       if (existing.isGstVerified) {
         data.hasManualOverride = true;
@@ -579,8 +594,11 @@ export class PartyController {
 
       const cleanRates = rates.map((r: any, idx: number) => ({
         id: r.id || `pr-${Date.now()}-${idx + 1}`,
+        chargeMasterId: r.chargeMasterId || null,
+        code: r.code || undefined,
+        billFormat: r.billFormat || 'ALL',
         srNo: idx + 1,
-        description: String(r.description || '').trim(),
+        description: String(r.description || r.chargeName || '').trim().replace(/\s+/g, ' ').toUpperCase(),
         hsnSacCode: String(r.hsnSacCode || '996719').trim(),
         rate: Number(r.rate) || 0,
         unit: String(r.unit || 'PER_CONTAINER').trim(),
@@ -593,9 +611,11 @@ export class PartyController {
         .replace(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/g, '')
         .replace(/\[PARTY_RATES:[\s\S]*?\]/g, '')
         .trim();
-      const updatedNotes = notesWithoutRates
-        ? `${notesWithoutRates}\n[PARTY_RATES_START]${JSON.stringify(cleanRates)}[PARTY_RATES_END]`
-        : `[PARTY_RATES_START]${JSON.stringify(cleanRates)}[PARTY_RATES_END]`;
+      const updatedNotes = cleanRates.length > 0
+        ? (notesWithoutRates
+            ? `${notesWithoutRates}\n[PARTY_RATES_START]${JSON.stringify(cleanRates)}[PARTY_RATES_END]`
+            : `[PARTY_RATES_START]${JSON.stringify(cleanRates)}[PARTY_RATES_END]`)
+        : (notesWithoutRates || null);
 
       const updated = await prisma.party.update({
         where: { id },
@@ -610,6 +630,7 @@ export class PartyController {
         req,
       });
 
+      invalidateDashboardCache();
       return res.json({
         success: true,
         partyId: updated.id,

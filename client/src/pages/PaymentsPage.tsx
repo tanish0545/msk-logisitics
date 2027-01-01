@@ -125,6 +125,13 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ onViewInvoice }) => 
 
   useEffect(() => {
     fetchData();
+    const onRefreshed = () => { fetchData(); };
+    window.addEventListener('msk:parties-updated', onRefreshed);
+    window.addEventListener('msk:invoices-updated', onRefreshed);
+    return () => {
+      window.removeEventListener('msk:parties-updated', onRefreshed);
+      window.removeEventListener('msk:invoices-updated', onRefreshed);
+    };
   }, []);
 
   // Filtered Parties for Outstanding View
@@ -1045,7 +1052,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ onViewInvoice }) => 
                         </td>
                         <td className="py-2.5 px-2 whitespace-nowrap">
                           <Badge variant={isReversed ? 'red' : 'emerald'} size="sm">
-                            {isReversed ? 'REVERSED' : 'PAID'}
+                            {isReversed ? 'NOT RECEIVED / REVERSED' : 'RECEIVED'}
                           </Badge>
                           {p.isEligibleTestRecord && (
                             <span className="block text-[9px] font-bold text-amber-700 mt-0.5">

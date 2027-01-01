@@ -13,10 +13,19 @@ export declare class WhatsAppService {
      */
     static sendMessage(params: SendWhatsAppParams): Promise<{
         success: boolean;
+        duplicate: boolean;
+        messageId: string;
+        status: string;
+        isMock: boolean;
+        notice: string;
+        metaMessageId?: undefined;
+    } | {
+        success: boolean;
         messageId: string;
         metaMessageId: any;
         status: string;
         isMock: boolean;
+        duplicate?: undefined;
         notice?: undefined;
     } | {
         success: boolean;
@@ -25,6 +34,7 @@ export declare class WhatsAppService {
         status: string;
         isMock: boolean;
         notice: string;
+        duplicate?: undefined;
     }>;
     /**
      * Test WhatsApp API connection status

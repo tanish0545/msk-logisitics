@@ -20,9 +20,15 @@ export interface EmailSendResult {
     attachmentSizeBytes: number;
     status: 'SENT' | 'QUEUED' | 'DELIVERED' | 'FAILED';
     isMock: boolean;
+    notice?: string;
     error?: string;
 }
 export declare class EmailService {
+    static getStatus(): {
+        configured: boolean;
+        provider: 'RESEND' | 'SMTP' | 'SENDGRID' | 'NONE';
+        fromEmail: string;
+    };
     /**
      * Helper to derive readable invoice type label across all supported invoice types
      */

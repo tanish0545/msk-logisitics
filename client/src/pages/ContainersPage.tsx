@@ -18,6 +18,7 @@ import { api } from '../services/api';
 import { Container, Party, Job, Exporter } from '../types/index';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
+import { SearchablePartySelect } from '../components/common/SearchablePartySelect';
 import { DateCalculationBox } from '../components/common/DateCalculationBox';
 import { DailyOperationalReportSection } from '../components/dataEntry/DailyOperationalReportSection';
 
@@ -84,15 +85,28 @@ export const ContainersPage: React.FC = () => {
     fetchData();
   }, [search]);
 
+  useEffect(() => {
+    const onRefUpdated = () => {
+      api.getParties(undefined, { status: 'ACTIVE' }, true).then(setParties).catch(() => {});
+      api.getExporters({ status: 'ACTIVE' }, true).then(setExporters).catch(() => {});
+    };
+    window.addEventListener('msk:parties-updated', onRefUpdated);
+    window.addEventListener('msk:exporters-updated', onRefUpdated);
+    return () => {
+      window.removeEventListener('msk:parties-updated', onRefUpdated);
+      window.removeEventListener('msk:exporters-updated', onRefUpdated);
+    };
+  }, []);
+
   const handleOpenAdd = () => {
     setIsEditing(false);
     setFormData({
       containerNumber: '',
       size: '20 FT',
       type: 'DRY',
-      partyId: parties[0]?.id || '',
-      jobId: jobs[0]?.id || '',
-      exporterId: exporters[0]?.id || '',
+      partyId: '',
+      jobId: '',
+      exporterId: '',
       cartingDate: new Date().toISOString().split('T')[0],
       emptyGateInDate: new Date().toISOString().split('T')[0],
       stuffingDate: '',
@@ -153,8 +167,8 @@ export const ContainersPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.containerNumber || !formData.partyId) {
-      setError('Container number and party are required.');
+    if (!formData.containerNumber) {
+      setError('Container number is required.');
       return;
     }
     setSaving(true);
@@ -306,10 +320,16 @@ export const ContainersPage: React.FC = () => {
                       {c.size} {c.type}
                     </td>
                     <td className="p-3.5">
-                      <p className="font-semibold text-slate-900 truncate max-w-[180px]">
-                        {c.party?.legalName}
-                      </p>
-                      <p className="text-[10px] font-mono text-slate-500">{c.party?.gstin}</p>
+                      {c.party ? (
+                        <>
+                          <p className="font-semibold text-slate-900 truncate max-w-[180px]">
+                            {c.party.legalName}
+                          </p>
+                          <p className="text-[10px] font-mono text-slate-500">{c.party.gstin}</p>
+                        </>
+                      ) : (
+                        <span className="text-slate-400 italic">—</span>
+                      )}
                     </td>
                     <td className="p-3.5 text-[11px] text-slate-600 space-y-0.5">
                       <p>
@@ -433,30 +453,31 @@ export const ContainersPage: React.FC = () => {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block font-medium text-slate-700 mb-1">
-                Party / Forwarder <span className="text-rose-500">*</span>
-              </label>
-              <select
-                required
-                value={formData.partyId}
-                onChange={(e) => setFormData({ ...formData, partyId: e.target.value })}
-                className="w-full rounded border border-slate-300 p-2 bg-white"
-              >
-                <option value="">-- Select Party --</option>
-                {parties.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.legalName} ({p.gstin})
-                  </option>
-                ))}
-              </select>
+              <SearchablePartySelect
+                label="Party / Forwarder"
+                optional={true}
+                value={formData.partyId || ''}
+                parties={parties}
+                onChange={(partyId) => setFormData({ ...formData, partyId })}
+                emptyOptionLabel="— No linked party (Optional) —"
+              />
             </div>
 
             <div>
               <label className="block font-medium text-slate-700 mb-1">Associated Job</label>
               <select
-                value={formData.jobId}
-                onChange={(e) => setFormData({ ...formData, jobId: e.target.value })}
-                className="w-full rounded border border-slate-300 p-2 bg-white"
+                value={formData.jobId || ''}
+                onChange={(e) => {
+                  const jId = e.target.value;
+                  const j = jobs.find((x) => x.id === jId);
+                  setFormData((prev: any) => ({
+                    ...prev,
+                    jobId: jId,
+                    partyId: prev.partyId || j?.partyId || '',
+                    exporterId: prev.exporterId || j?.exporterId || '',
+                  }));
+                }}
+                className="w-full rounded-lg border border-slate-300 p-2 bg-white"
               >
                 <option value="">-- None --</option>
                 {jobs.map((j) => (

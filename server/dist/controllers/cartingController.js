@@ -6,8 +6,9 @@ export class CartingController {
      */
     static async getReferenceData(_req, res) {
         try {
-            // 1. Fetch registered parties
+            // 1. Fetch active registered parties
             const parties = await prisma.party.findMany({
+                where: { isActive: true },
                 select: { id: true, legalName: true, tradeName: true, gstin: true },
                 orderBy: { legalName: 'asc' },
             });

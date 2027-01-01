@@ -1,5 +1,19 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.12
+
+> **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
+
+### Consolidated Final Delivery Highlights
+- **Connected Party & Exporter Workflows**: Link Exporters to Parties with live name/GSTIN search, inline Quick-Create Party, and automatic field population. Party selection stays optional across Exporters, Jobs, Containers, and Daily Operations so workflows are never blocked unnecessarily (statutory GST Invoices and Payments continue to require a Bill-To Party).
+- **Reliable Party-Wise Charges & Tariffs**: Fixed tariff caching and update preservation so saved party-wise rates always persist across page navigation, edits, and app restarts. All original shared Charge Master defaults remain intact.
+- **Exporter Search, Archive & Delete Protection**: Added search, Active/Archived/All filters, linked-party display, Archive/Restore, and safe deletion protection for exporters tied to shipments or invoices.
+- **Clearer Payment Register & Live Sync**: Payments clearly display `RECEIVED` vs `NOT RECEIVED / REVERSED`, with automatic synchronization across Dashboard, Party Ledgers, Invoices, and Payment Register.
+- **Accurate Email & Messaging Status**: Email and WhatsApp screens clearly distinguish live delivery from Sandbox preview mode and prevent duplicate live WhatsApp sends.
+- **Faster Edge Caching & Cleaner KPI Display**: Added long-lived static caching headers for cloud assets and tightened Dashboard KPI sizing so rupee totals display cleanly.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.11
 
 > **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.

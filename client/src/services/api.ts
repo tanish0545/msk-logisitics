@@ -366,7 +366,11 @@ export const api = {
     }),
 
   // Parties
-  getParties: (search?: string, options?: { status?: 'ACTIVE' | 'ARCHIVED' | 'ALL'; includeArchived?: boolean }) => {
+  getParties: (
+    search?: string,
+    options?: { status?: 'ACTIVE' | 'ARCHIVED' | 'ALL'; includeArchived?: boolean },
+    forceRefresh = false
+  ) => {
     const params = new URLSearchParams();
     if (search) params.set('search', search);
     if (options?.status) params.set('status', options.status);
@@ -376,6 +380,7 @@ export const api = {
       cacheKey: search ? undefined : `parties:${qs || 'all'}`,
       cacheTtlMs: search ? 0 : 30_000,
       allowOfflineCache: !search,
+      forceRefresh,
     });
   },
   getParty: (id: string) => request<Party>(`/parties/${id}`),
@@ -383,25 +388,46 @@ export const api = {
     request<Party>('/parties', {
       method: 'POST',
       body: JSON.stringify(data),
-    }).then((r) => { invalidateCachePrefix('parties:'); invalidateCachePrefix('dashboard'); return r; }),
+    }).then((r) => {
+      invalidateCachePrefix('parties:');
+      invalidateCachePrefix('dashboard');
+      dispatchErpEvent('msk:parties-updated');
+      return r;
+    }),
   updateParty: (id: string, data: Partial<Party>) =>
     request<Party>(`/parties/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then((r) => { invalidateCachePrefix('parties:'); invalidateCachePrefix('dashboard'); return r; }),
+    }).then((r) => {
+      invalidateCachePrefix('parties:');
+      invalidateCachePrefix('dashboard');
+      dispatchErpEvent('msk:parties-updated');
+      return r;
+    }),
   archiveParty: (id: string, reason?: string) =>
     request<{ success: boolean; message: string; party: Party }>(`/parties/${id}/archive`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
-    }).then((r) => { invalidateCachePrefix('parties:'); invalidateCachePrefix('dashboard'); return r; }),
+    }).then((r) => {
+      invalidateCachePrefix('parties:');
+      invalidateCachePrefix('dashboard');
+      dispatchErpEvent('msk:parties-updated');
+      return r;
+    }),
   restoreParty: (id: string) =>
     request<{ success: boolean; message: string; party: Party }>(`/parties/${id}/restore`, {
       method: 'POST',
-    }).then((r) => { invalidateCachePrefix('parties:'); invalidateCachePrefix('dashboard'); return r; }),
+    }).then((r) => {
+      invalidateCachePrefix('parties:');
+      invalidateCachePrefix('dashboard');
+      dispatchErpEvent('msk:parties-updated');
+      return r;
+    }),
   deleteParty: (id: string) =>
     request<{ success?: boolean; message: string }>(`/parties/${id}`, { method: 'DELETE' }).then((r) => {
       invalidateCachePrefix('parties:');
       invalidateCachePrefix('dashboard');
+      dispatchErpEvent('msk:parties-updated');
       return r;
     }),
   getPartyRates: (id: string) =>
@@ -410,6 +436,11 @@ export const api = {
     request<{ success: boolean; partyId: string; hasCustomRates: boolean; rates: any[] }>(`/parties/${id}/rates`, {
       method: 'PUT',
       body: JSON.stringify({ rates }),
+    }).then((r) => {
+      invalidateCachePrefix('parties:');
+      invalidateCachePrefix('dashboard');
+      dispatchErpEvent('msk:parties-updated');
+      return r;
     }),
   resolvePartyRates: (id: string, billType: string = 'HT', containerCount: number = 1, requestedDescriptions?: string[]) =>
     request<{ partyId: string; containerCount: number; items: any[] }>(`/parties/${id}/resolve-rates`, {
@@ -423,30 +454,57 @@ export const api = {
     request<PartyCharge>(`/parties/${partyId}/charges`, {
       method: 'POST',
       body: JSON.stringify(data),
+    }).then((r) => {
+      invalidateCachePrefix('parties:');
+      invalidateCachePrefix('dashboard');
+      dispatchErpEvent('msk:parties-updated');
+      return r;
     }),
   deletePartyCharge: (partyId: string, chargeId: string) =>
-    request<{ message: string }>(`/parties/${partyId}/charges/${chargeId}`, { method: 'DELETE' }),
+    request<{ message: string }>(`/parties/${partyId}/charges/${chargeId}`, { method: 'DELETE' }).then((r) => {
+      invalidateCachePrefix('parties:');
+      invalidateCachePrefix('dashboard');
+      dispatchErpEvent('msk:parties-updated');
+      return r;
+    }),
 
   // Exporters
-  getExporters: () =>
-    request<Exporter[]>('/exporters', {
-      cacheKey: 'exporters:all',
-      cacheTtlMs: 60_000,
-      allowOfflineCache: true,
-    }),
+  getExporters: (options?: { search?: string; status?: 'ACTIVE' | 'ARCHIVED' | 'ALL'; includeArchived?: boolean; partyId?: string }, forceRefresh = false) => {
+    const params = new URLSearchParams();
+    if (options?.search) params.set('search', options.search);
+    if (options?.status) params.set('status', options.status);
+    if (options?.includeArchived) params.set('includeArchived', 'true');
+    if (options?.partyId) params.set('partyId', options.partyId);
+    const qs = params.toString();
+    return request<Exporter[]>(`/exporters${qs ? `?${qs}` : ''}`, {
+      cacheKey: options?.search ? undefined : `exporters:${qs || 'all'}`,
+      cacheTtlMs: options?.search ? 0 : 60_000,
+      allowOfflineCache: !options?.search,
+      forceRefresh,
+    });
+  },
   createExporter: (data: Partial<Exporter>) =>
     request<Exporter>('/exporters', {
       method: 'POST',
       body: JSON.stringify(data),
-    }).then((r) => { invalidateCachePrefix('exporters:'); return r; }),
+    }).then((r) => { invalidateCachePrefix('exporters:'); dispatchErpEvent('msk:exporters-updated'); return r; }),
   updateExporter: (id: string, data: Partial<Exporter>) =>
     request<Exporter>(`/exporters/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then((r) => { invalidateCachePrefix('exporters:'); return r; }),
+    }).then((r) => { invalidateCachePrefix('exporters:'); dispatchErpEvent('msk:exporters-updated'); return r; }),
+  archiveExporter: (id: string) =>
+    request<{ success: boolean; message: string; exporter: Exporter }>(`/exporters/${id}/archive`, {
+      method: 'POST',
+    }).then((r) => { invalidateCachePrefix('exporters:'); dispatchErpEvent('msk:exporters-updated'); return r; }),
+  restoreExporter: (id: string) =>
+    request<{ success: boolean; message: string; exporter: Exporter }>(`/exporters/${id}/restore`, {
+      method: 'POST',
+    }).then((r) => { invalidateCachePrefix('exporters:'); dispatchErpEvent('msk:exporters-updated'); return r; }),
   deleteExporter: (id: string) =>
     request<{ message: string }>(`/exporters/${id}`, { method: 'DELETE' }).then((r) => {
       invalidateCachePrefix('exporters:');
+      dispatchErpEvent('msk:exporters-updated');
       return r;
     }),
 
@@ -845,6 +903,11 @@ export const api = {
   verifyCreditNote: (token: string) => request<any>(`/credit-notes/verify/${token}`),
   verifyInvoice: (token: string) => request<any>(`/invoices/verify/${token}`),
   verifyHtBill: (token: string) => request<any>(`/invoices/verify/${token}`),
+  getEmailStatus: () =>
+    request<{ configured: boolean; provider: string; fromEmail: string }>('/email/status', {
+      cacheKey: 'emailStatus',
+      cacheTtlMs: 60_000,
+    }),
   sendInvoiceEmail: (id: string, data: { recipientEmail: string; recipientName?: string; ccEmail?: string; subject?: string; customMessage?: string; templateId?: string }) =>
     request<any>(`/invoices/${id}/email`, {
       method: 'POST',
@@ -890,7 +953,7 @@ export const api = {
     return request<any>('/payments', {
       method: 'POST',
       body: JSON.stringify(data),
-    }).then((r) => { invalidateCachePrefix('dashboard'); return r; });
+    }).then((r) => { invalidateCachePrefix('dashboard'); invalidateCachePrefix('parties:'); return r; });
   },
   updatePayment: (
     id: string,
@@ -907,7 +970,7 @@ export const api = {
     return request<Payment>(`/payments/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then((r) => { invalidateCachePrefix('dashboard'); return r; });
+    }).then((r) => { invalidateCachePrefix('dashboard'); invalidateCachePrefix('parties:'); return r; });
   },
   reversePayment: (id: string, reason: string) => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -916,7 +979,7 @@ export const api = {
     return request<any>(`/payments/${id}/reverse`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
-    }).then((r) => { invalidateCachePrefix('dashboard'); return r; });
+    }).then((r) => { invalidateCachePrefix('dashboard'); invalidateCachePrefix('parties:'); return r; });
   },
   deletePayment: (id: string, data: { reason: string; confirmPermanentDelete: boolean }) => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -925,7 +988,7 @@ export const api = {
     return request<any>(`/payments/${id}`, {
       method: 'DELETE',
       body: JSON.stringify(data),
-    }).then((r) => { invalidateCachePrefix('dashboard'); return r; });
+    }).then((r) => { invalidateCachePrefix('dashboard'); invalidateCachePrefix('parties:'); return r; });
   },
 
   // Reports & Dashboard

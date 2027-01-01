@@ -105,8 +105,10 @@ export class JobController {
         formatType = 'FORMAT_1',
       } = req.body;
 
-      if (!partyId) {
-        return res.status(400).json({ error: 'Party ID is required' });
+      let resolvedPartyId: string | null = partyId ? String(partyId).trim() : null;
+      if (!resolvedPartyId && exporterId) {
+        const exp = await prisma.exporter.findUnique({ where: { id: String(exporterId) }, select: { partyId: true } });
+        if (exp?.partyId) resolvedPartyId = exp.partyId;
       }
 
       const dateObj = shipmentDate ? new Date(shipmentDate) : new Date();
@@ -137,7 +139,7 @@ export class JobController {
           data: {
             jobNumber: assignedJobNumber,
             formatType: formatType || 'FORMAT_1',
-            partyId,
+            partyId: resolvedPartyId,
             exporterId: exporterId || null,
             sbNumber,
             bookingDetails,
@@ -162,7 +164,7 @@ export class JobController {
         action: 'CREATE',
         entityType: 'JOB',
         entityId: job.id,
-        details: `Created Job: ${job.jobNumber} for ${job.party.legalName}`,
+        details: `Created Job: ${job.jobNumber}${job.party?.legalName ? ` for ${job.party.legalName}` : ' (no party linked)'}`,
         req,
       });
 

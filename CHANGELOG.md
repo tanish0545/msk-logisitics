@@ -1,6 +1,19 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.11`**
+> Current release: **`v1.1.12`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.12
+
+### Consolidated Final Delivery Fixes
+- **Party, Exporter & Cross-Module Linking**: Added optional `partyId` foreign key + archive/restore lifecycle to `Exporter` and optional `partyId` linking on `Job`, `Container`, and `DataEntryRecord` (additive PostgreSQL migration `20270101140000_party_exporter_linking_optional`). Invoices and Payments remain party-mandatory per statutory GST & accounting law.
+- **Reusable Searchable Party Selector**: Added `SearchablePartySelect` across Exporters Master, Jobs & Shipments, and Containers Operations with name/GSTIN search, clear/manual entry, and inline Quick-Create Party that immediately refreshes every selector via `msk:parties-updated`.
+- **Party-Wise Tariff Persistence Fix**: Fixed the bug where newly saved party-wise tariffs disappeared on navigation (added `parties:` cache invalidation + `msk:parties-updated` broadcast on all party-rate writes, forced fresh read on Charges & Rates mount, preserved `chargeMasterId`/`code`/`billFormat` and uppercase descriptions, and protected `[PARTY_RATES_START]` metadata inside `PartyController.update`). All 16 General Charge Master defaults (including all 11 original H&T defaults) are preserved intact.
+- **Exporters Master Lifecycle & Search**: Added live search, Active/Archived/All filtering, Linked Party column, auto-fill from selected party, Archive/Restore actions, and guarded hard delete (blocks deletion when linked to invoices/jobs/containers/operations).
+- **Payment Register Receive / Unreceive Clarity**: Added clearer `RECEIVED` / `NOT RECEIVED / REVERSED` status badges, automatic cross-module refresh on party/invoice/payment updates, and cache invalidation on payment record/update/reverse/delete.
+- **Honest Email & WhatsApp Integration Status**: Added `GET /api/email/status`, defaulted outgoing `from` address to `info@msklogisticsolution.com`, replaced fake success in Email/WhatsApp Sandbox fallback with explicit warnings (`isMock` / `SANDBOX_SIMULATED`), and added 60s duplicate-send guard for live WhatsApp messages.
+- **Vercel Edge Caching Headers & Dashboard KPI Polish**: Added `Cache-Control` headers for `/assets/*` (`immutable`) and `/images/*` (`max-age=604800`) in `vercel.json` and refined the Outstanding Amount KPI card font sizing so rupee figures do not truncate at `1440×900`.
 
 ---
 

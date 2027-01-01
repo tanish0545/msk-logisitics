@@ -24,6 +24,28 @@ export class WhatsAppService {
     // 1. If real credentials configured, send via Meta Graph API
     if (!config.whatsapp.isMock && config.whatsapp.accessToken && config.whatsapp.phoneNumberId) {
       try {
+        if (invoiceId) {
+          const recentDup = await prisma.whatsAppMessage.findFirst({
+            where: {
+              invoiceId,
+              recipientPhone: normalizedPhone,
+              templateName,
+              status: { in: ['SENT', 'DELIVERED', 'READ'] },
+              sentAt: { gte: new Date(Date.now() - 60_000) },
+            },
+          });
+          if (recentDup) {
+            return {
+              success: false,
+              duplicate: true,
+              messageId: recentDup.id,
+              status: recentDup.status,
+              isMock: false,
+              notice: 'An identical WhatsApp message for this invoice was already sent within the last 60 seconds.',
+            };
+          }
+        }
+
         const bodyPayload = {
           messaging_product: 'whatsapp',
           to: normalizedPhone,
@@ -87,7 +109,7 @@ export class WhatsAppService {
         invoiceId,
         messageType,
         templateName,
-        status: 'DELIVERED', // Simulate immediate delivery in sandbox
+        status: 'SANDBOX_SIMULATED',
         payloadJson: JSON.stringify({
           to: normalizedPhone,
           templateName,
@@ -98,7 +120,7 @@ export class WhatsAppService {
           messaging_product: 'whatsapp',
           contacts: [{ input: normalizedPhone, wa_id: normalizedPhone }],
           messages: [{ id: mockWamid }],
-          mockStatus: 'SIMULATED_SUCCESS_SANDBOX',
+          mockStatus: 'NOT_SENT_NO_META_CREDENTIALS',
         }),
         externalMessageId: mockWamid,
         sentAt: new Date(),
@@ -109,9 +131,9 @@ export class WhatsAppService {
       success: true,
       messageId: messageRecord.id,
       metaMessageId: mockWamid,
-      status: 'DELIVERED',
+      status: 'SANDBOX_SIMULATED',
       isMock: true,
-      notice: 'Message successfully sent via WhatsApp Business Sandbox Provider.',
+      notice: 'Sandbox mode: WhatsApp Business API credentials are not configured, so no live WhatsApp message was sent.',
     };
   }
 
@@ -144,14 +166,13 @@ export class WhatsAppService {
     }
 
     return {
-      connected: true,
+      connected: false,
       mode: 'MOCK_SANDBOX_SIMULATOR',
       details: {
-        phoneNumberId: 'MOCK_PHONE_918108672929',
         displayPhoneNumber: MSK_PHONE,
         verifiedName: MSK_COMPANY_NAME,
-        qualityRating: 'GREEN',
-        status: 'ACTIVE_DEMO_MODE',
+        status: 'NOT_CONFIGURED_SANDBOX_MODE',
+        message: 'Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in backend environment variables to enable live delivery.',
       },
     };
   }

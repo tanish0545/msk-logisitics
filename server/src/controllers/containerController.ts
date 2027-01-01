@@ -106,8 +106,18 @@ export class ContainerController {
         remarks,
       } = req.body;
 
-      if (!containerNumber || !partyId) {
-        return res.status(400).json({ error: 'Container Number and Party ID are required' });
+      if (!containerNumber) {
+        return res.status(400).json({ error: 'Container Number is required' });
+      }
+
+      let resolvedPartyId: string | null = partyId ? String(partyId).trim() : null;
+      if (!resolvedPartyId && jobId) {
+        const linkedJob = await prisma.job.findUnique({ where: { id: String(jobId) }, select: { partyId: true } });
+        if (linkedJob?.partyId) resolvedPartyId = linkedJob.partyId;
+      }
+      if (!resolvedPartyId && exporterId) {
+        const linkedExp = await prisma.exporter.findUnique({ where: { id: String(exporterId) }, select: { partyId: true } });
+        if (linkedExp?.partyId) resolvedPartyId = linkedExp.partyId;
       }
 
       const cleanCNum = containerNumber.trim().toUpperCase();
@@ -134,9 +144,9 @@ export class ContainerController {
           containerNumber: cleanCNum,
           size,
           type,
-          partyId,
-          jobId,
-          exporterId,
+          partyId: resolvedPartyId,
+          jobId: jobId || null,
+          exporterId: exporterId || null,
           cartingDate: cartingDate ? new Date(cartingDate) : null,
           emptyGateInDate: emptyGateInDate ? new Date(emptyGateInDate) : null,
           stuffingDate: stuffingDate ? new Date(stuffingDate) : null,

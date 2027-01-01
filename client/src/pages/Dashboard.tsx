@@ -506,7 +506,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </p>
                 <div className="mt-1 flex items-baseline gap-2">
                   <span
-                    className="text-2xl xl:text-3xl font-extrabold text-[#102B4E] tracking-tight truncate"
+                    className="text-xl xl:text-[22px] font-extrabold text-[#102B4E] tracking-tight whitespace-nowrap"
                     title={formatCurrencyWithSymbol(stats?.outstandingAmount || 0)}
                   >
                     {loading ? <span className="inline-block w-24 h-7 rounded-md bg-slate-200 animate-pulse align-middle" aria-label="Loading" /> : formatCurrencyWithSymbol(stats?.outstandingAmount || 0)}

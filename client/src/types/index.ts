@@ -389,8 +389,12 @@ export interface Exporter {
   phone?: string;
   email?: string;
   notes?: string;
+  partyId?: string | null;
+  party?: { id: string; legalName: string; tradeName?: string; gstin?: string; isActive?: boolean } | null;
+  isActive?: boolean;
+  archivedAt?: string | null;
   createdAt?: string;
-  _count?: { jobs: number; containers: number; invoices: number };
+  _count?: { jobs: number; containers: number; invoices: number; dataEntryRecords?: number };
 }
 
 export type JobFormatType = 'FORMAT_1' | 'FORMAT_2' | 'FORMAT_3';
@@ -399,8 +403,8 @@ export interface Job {
   id: string;
   jobNumber: string;
   formatType?: JobFormatType | string;
-  partyId: string;
-  party: Party;
+  partyId?: string | null;
+  party?: Party | null;
   exporterId?: string;
   exporter?: Exporter;
   sbNumber?: string;
@@ -454,8 +458,8 @@ export interface Container {
   containerNumber: string;
   size: string;
   type: string;
-  partyId: string;
-  party?: Party;
+  partyId?: string | null;
+  party?: Party | null;
   jobId?: string;
   job?: Job;
   exporterId?: string;

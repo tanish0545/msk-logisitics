@@ -17,6 +17,7 @@ import { SearchController } from '../controllers/searchController.js';
 import { AuditController } from '../controllers/auditController.js';
 import { DataEntryController } from '../controllers/dataEntryController.js';
 import { CartingController } from '../controllers/cartingController.js';
+import { EmailService } from '../services/emailService.js';
 
 const router = Router();
 
@@ -113,6 +114,8 @@ router.delete('/parties/:id/charges/:chargeId', requireRole(['ADMIN', 'BILLING']
 router.get('/exporters', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING', 'OPERATIONS', 'DATA_ENTRY']), ExporterController.getAll);
 router.post('/exporters', requireRole(['ADMIN', 'BILLING', 'OPERATIONS', 'ACCOUNT_MANAGER', 'DATA_ENTRY']), ExporterController.create);
 router.put('/exporters/:id', requireRole(['ADMIN', 'BILLING', 'OPERATIONS', 'ACCOUNT_MANAGER', 'DATA_ENTRY']), ExporterController.update);
+router.post('/exporters/:id/archive', requireRole(['ADMIN', 'ACCOUNT_MANAGER']), ExporterController.archive);
+router.post('/exporters/:id/restore', requireRole(['ADMIN', 'ACCOUNT_MANAGER']), ExporterController.restore);
 router.delete('/exporters/:id', requireRole(['ADMIN']), ExporterController.delete);
 
 // Jobs & Shipments (Shared with Data Entry Operators for daily operations)
@@ -154,6 +157,9 @@ router.post('/invoices/:id/restore', requireRole(['ADMIN']), InvoiceController.r
 router.delete('/invoices/:id', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING']), InvoiceController.delete);
 router.get('/invoices/:id/pdf', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'ACCOUNTANT', 'BILLING']), InvoiceController.getPdf);
 router.post('/invoices/:id/email', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING', 'OPERATIONS']), InvoiceController.sendEmail);
+router.get('/email/status', requireRole(['ADMIN', 'ACCOUNT_MANAGER', 'BILLING', 'OPERATIONS']), (_req, res) => {
+  res.json(EmailService.getStatus());
+});
 
 // Payments (Strictly restricted from Data Entry Operators; reversal & test deletion reserved for ADMIN)
 router.get('/payments/outstanding', requireRole(['ADMIN', 'ACCOUNTANT', 'ACCOUNT_MANAGER', 'BILLING']), PaymentController.getPartyOutstanding);

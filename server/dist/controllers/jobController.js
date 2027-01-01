@@ -86,8 +86,11 @@ export class JobController {
     static async create(req, res) {
         try {
             const { partyId, exporterId, sbNumber, bookingDetails, shipmentRef, shipmentDate, port = 'Nhava Sheva (JNPT)', destination, remarks, status = 'ACTIVE', formatType = 'FORMAT_1', } = req.body;
-            if (!partyId) {
-                return res.status(400).json({ error: 'Party ID is required' });
+            let resolvedPartyId = partyId ? String(partyId).trim() : null;
+            if (!resolvedPartyId && exporterId) {
+                const exp = await prisma.exporter.findUnique({ where: { id: String(exporterId) }, select: { partyId: true } });
+                if (exp?.partyId)
+                    resolvedPartyId = exp.partyId;
             }
             const dateObj = shipmentDate ? new Date(shipmentDate) : new Date();
             // Concurrency-safe atomic job creation inside database transaction
@@ -111,7 +114,7 @@ export class JobController {
                     data: {
                         jobNumber: assignedJobNumber,
                         formatType: formatType || 'FORMAT_1',
-                        partyId,
+                        partyId: resolvedPartyId,
                         exporterId: exporterId || null,
                         sbNumber,
                         bookingDetails,
@@ -135,7 +138,7 @@ export class JobController {
                 action: 'CREATE',
                 entityType: 'JOB',
                 entityId: job.id,
-                details: `Created Job: ${job.jobNumber} for ${job.party.legalName}`,
+                details: `Created Job: ${job.jobNumber}${job.party?.legalName ? ` for ${job.party.legalName}` : ' (no party linked)'}`,
                 req,
             });
             return res.status(201).json(job);

@@ -96,10 +96,12 @@ model Party {
 
   addresses          PartyAddress[]
   contacts           PartyContact[]
+  exporters          Exporter[]
   jobs               Job[]
   containers         Container[]
   invoices           Invoice[]
   payments           Payment[]
+  dataEntryRecords   DataEntryRecord[]
   cartingRecords     CartingRecord[]
 
   @@index([legalName])
@@ -150,6 +152,10 @@ model Exporter {
   phone         String?
   email         String?
   notes         String?
+  partyId       String?
+  party         Party?      @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  isActive      Boolean     @default(true)
+  archivedAt    DateTime?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
@@ -159,6 +165,8 @@ model Exporter {
   dataEntryRecords DataEntryRecord[]
 
   @@index([name])
+  @@index([partyId])
+  @@index([isActive])
   @@index([createdAt])
 }
 
@@ -166,8 +174,8 @@ model Job {
   id             String      @id @default(uuid())
   jobNumber      String      @unique
   formatType     String?     @default("FORMAT_1") // FORMAT_1, FORMAT_2, FORMAT_3, LEGACY
-  partyId        String
-  party          Party       @relation(fields: [partyId], references: [id])
+  partyId        String?
+  party          Party?      @relation(fields: [partyId], references: [id], onDelete: SetNull)
   exporterId     String?
   exporter       Exporter?   @relation(fields: [exporterId], references: [id])
   sbNumber       String?     // Shipping Bill Numbers e.g. "6010085/18.08.2026, 6007882/17.08.2026"
@@ -195,8 +203,8 @@ model Container {
   containerNumber      String             @unique
   size                 String             @default("20 FT") // 20 FT, 40 FT, 40 FT HC, 45 FT
   type                 String             @default("DRY")   // DRY, REEFER, FLAT RACK, OPEN TOP
-  partyId              String
-  party                Party              @relation(fields: [partyId], references: [id])
+  partyId              String?
+  party                Party?             @relation(fields: [partyId], references: [id], onDelete: SetNull)
   jobId                String?
   job                  Job?               @relation(fields: [jobId], references: [id])
   exporterId           String?
@@ -585,7 +593,10 @@ model DataEntryRecord {
   shippingLine        String    // e.g. MAERSK, MSC, CMA CGM, HAPAG-LLOYD, etc.
   exporterName        String
   exporterId          String?
-  exporter            Exporter? @relation(fields: [exporterId], references: [id])
+  exporter            Exporter? @relation(fields: [exporterId], references: [id], onDelete: SetNull)
+  partyId             String?
+  party               Party?    @relation(fields: [partyId], references: [id], onDelete: SetNull)
+  partyName           String?
   remarks             String?
   status              String    @default("ACTIVE") // ACTIVE, COMPLETED, CANCELLED
   createdById         String
@@ -605,6 +616,7 @@ model DataEntryRecord {
   @@index([movementType])
   @@index([shippingLine])
   @@index([exporterName])
+  @@index([partyId])
   @@index([status])
 }
 

@@ -27,10 +27,28 @@ export interface EmailSendResult {
   attachmentSizeBytes: number;
   status: 'SENT' | 'QUEUED' | 'DELIVERED' | 'FAILED';
   isMock: boolean;
+  notice?: string;
   error?: string;
 }
 
 export class EmailService {
+  static getStatus(): {
+    configured: boolean;
+    provider: 'RESEND' | 'SMTP' | 'SENDGRID' | 'NONE';
+    fromEmail: string;
+  } {
+    const fromEmail = process.env.EMAIL_FROM || MSK_EMAIL;
+    if (process.env.RESEND_API_KEY) {
+      return { configured: true, provider: 'RESEND', fromEmail };
+    }
+    if (process.env.SMTP_HOST) {
+      return { configured: true, provider: 'SMTP', fromEmail };
+    }
+    if (process.env.SENDGRID_API_KEY) {
+      return { configured: true, provider: 'SENDGRID', fromEmail };
+    }
+    return { configured: false, provider: 'NONE', fromEmail };
+  }
   /**
    * Helper to derive readable invoice type label across all supported invoice types
    */
@@ -285,7 +303,7 @@ export class EmailService {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            from: `"${settings?.companyName || 'MSK Logistics Solution'}" <${process.env.EMAIL_FROM || 'invoices@msklogisticsolution.com'}>`,
+            from: `"${settings?.companyName || 'MSK Logistics Solution'}" <${process.env.EMAIL_FROM || MSK_EMAIL}>`,
             to: [trimmedEmail],
             cc: ccEmail ? [ccEmail.trim()] : undefined,
             subject: emailSubject,
@@ -477,8 +495,9 @@ export class EmailService {
       invoiceNumber: invoice.invoiceNumber,
       pdfFilename,
       attachmentSizeBytes: pdfBuffer.length,
-      status: 'SENT',
+      status: 'QUEUED',
       isMock: true,
+      notice: `Sandbox mode: no live email provider is configured on the server, so this ${pdfFilename} was NOT transmitted externally.`,
     };
   }
 
