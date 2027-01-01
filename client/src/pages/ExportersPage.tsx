@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Truck, Plus, Search, Edit, Trash2, Loader2, Save, Archive, RotateCcw, Building2 } from 'lucide-react';
+import { Truck, Plus, Search, Edit, Trash2, Loader2, Save, Archive, RotateCcw, Building2, AlertCircle } from 'lucide-react';
 import { api } from '../services/api';
 import { Exporter, Party } from '../types/index';
 import { Modal } from '../components/common/Modal';
@@ -20,7 +20,11 @@ export const ExportersPage: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [manageTarget, setManageTarget] = useState<Exporter | null>(null);
+  const [manageBusy, setManageBusy] = useState(false);
+  const [manageError, setManageError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState<any>({
     id: '',
@@ -91,6 +95,7 @@ export const ExportersPage: React.FC = () => {
 
   const handleOpenAdd = () => {
     setIsEditing(false);
+    setFormError(null);
     setFormData({
       id: '',
       name: '',
@@ -112,8 +117,10 @@ export const ExportersPage: React.FC = () => {
 
   const handleOpenEdit = (exp: Exporter) => {
     setIsEditing(true);
+    setFormError(null);
     setFormData({
-      ...exp,
+      id: exp.id,
+      name: exp.name || '',
       partyId: exp.partyId || '',
       gstin: exp.gstin || '',
       iecCode: exp.iecCode || '',
@@ -150,6 +157,7 @@ export const ExportersPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setFormError(null);
     setFeedback(null);
     try {
       const payload = { ...formData, partyId: formData.partyId || null };
@@ -163,20 +171,37 @@ export const ExportersPage: React.FC = () => {
       setIsModalOpen(false);
       fetchExporters(true);
     } catch (err: any) {
-      alert(err.message);
+      setFormError(err?.message || 'Failed to save exporter.');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleArchive = async (exp: Exporter) => {
-    if (!window.confirm(`Archive / deactivate exporter "${exp.name}"? Linked historical records remain intact.`)) return;
+  const openManageExporter = (exp: Exporter) => {
+    setManageTarget(exp);
+    setManageError(null);
+  };
+
+  const handleConfirmArchiveExporter = async () => {
+    if (!manageTarget) return;
+    setManageBusy(true);
+    setManageError(null);
     try {
-      await api.archiveExporter(exp.id);
-      setFeedback({ type: 'success', text: `Archived exporter "${exp.name}".` });
-      fetchExporters(true);
+      await api.archiveExporter(manageTarget.id);
+      const targetId = manageTarget.id;
+      const targetName = manageTarget.name;
+      setManageTarget(null);
+      setExporters((prev) =>
+        statusFilter === 'ACTIVE'
+          ? prev.filter((x) => x.id !== targetId)
+          : prev.map((x) => (x.id === targetId ? { ...x, isActive: false, archivedAt: new Date().toISOString() } : x))
+      );
+      setFeedback({ type: 'success', text: `Archived exporter "${targetName}".` });
+      void fetchExporters(true);
     } catch (err: any) {
-      alert(err.message);
+      setManageError(err?.message || 'Failed to archive exporter.');
+    } finally {
+      setManageBusy(false);
     }
   };
 
@@ -186,18 +211,26 @@ export const ExportersPage: React.FC = () => {
       setFeedback({ type: 'success', text: `Restored exporter "${exp.name}" to active list.` });
       fetchExporters(true);
     } catch (err: any) {
-      alert(err.message);
+      setFeedback({ type: 'error', text: err?.message || 'Failed to restore exporter.' });
     }
   };
 
-  const handleDelete = async (exp: Exporter) => {
-    if (!window.confirm(`Permanently delete unused exporter "${exp.name}"?`)) return;
+  const handleConfirmDeleteExporter = async () => {
+    if (!manageTarget || !isAdmin) return;
+    setManageBusy(true);
+    setManageError(null);
     try {
-      await api.deleteExporter(exp.id);
-      setFeedback({ type: 'success', text: `Permanently deleted exporter "${exp.name}".` });
-      fetchExporters(true);
+      await api.deleteExporter(manageTarget.id);
+      const targetId = manageTarget.id;
+      const targetName = manageTarget.name;
+      setManageTarget(null);
+      setExporters((prev) => prev.filter((x) => x.id !== targetId));
+      setFeedback({ type: 'success', text: `Permanently deleted exporter "${targetName}".` });
+      void fetchExporters(true);
     } catch (err: any) {
-      alert(err.message);
+      setManageError(err?.message || 'Failed to delete exporter.');
+    } finally {
+      setManageBusy(false);
     }
   };
 
@@ -343,15 +376,6 @@ export const ExportersPage: React.FC = () => {
                           >
                             <Edit className="w-3.5 h-3.5" />
                           </button>
-                          {canArchive && !isArchived && (
-                            <button
-                              onClick={() => handleArchive(exp)}
-                              title="Archive / Deactivate Exporter"
-                              className="p-1.5 rounded text-slate-500 hover:bg-amber-50 hover:text-amber-700 cursor-pointer"
-                            >
-                              <Archive className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                           {canArchive && isArchived && (
                             <button
                               onClick={() => handleRestore(exp)}
@@ -361,13 +385,22 @@ export const ExportersPage: React.FC = () => {
                               <RotateCcw className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          {isAdmin && linkCount === 0 && (
+                          {(isAdmin || (canArchive && !isArchived)) && (
                             <button
-                              onClick={() => handleDelete(exp)}
-                              title="Delete Unused Exporter Permanently"
+                              onClick={() => openManageExporter(exp)}
+                              title={
+                                isArchived
+                                  ? (isAdmin ? 'Permanently Delete Archived Exporter' : 'Archived Exporter')
+                                  : (isAdmin ? 'Archive / Deactivate or Delete Exporter' : 'Archive / Deactivate Exporter')
+                              }
+                              data-testid={`manage-exporter-btn-${exp.id}`}
                               className="p-1.5 rounded text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              {isAdmin && linkCount === 0 ? (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              ) : (
+                                <Archive className="w-3.5 h-3.5" />
+                              )}
                             </button>
                           )}
                         </div>
@@ -389,6 +422,12 @@ export const ExportersPage: React.FC = () => {
         maxWidth="lg"
       >
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          {formError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-2 font-medium">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
           <SearchablePartySelect
             label="Linked Party / Customer"
             optional={true}
@@ -482,6 +521,91 @@ export const ExportersPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      {/* Manage / Archive / Delete Exporter Modal */}
+      {manageTarget && (() => {
+        const expLinks =
+          (manageTarget._count?.jobs || 0) +
+          (manageTarget._count?.containers || 0) +
+          (manageTarget._count?.invoices || 0) +
+          (manageTarget._count?.dataEntryRecords || 0);
+        const isArch = manageTarget.isActive === false;
+        return (
+          <Modal
+            isOpen={Boolean(manageTarget)}
+            onClose={() => !manageBusy && setManageTarget(null)}
+            title={isArch ? `Manage Archived Exporter: ${manageTarget.name}` : `Archive / Delete Exporter: ${manageTarget.name}`}
+            subtitle="Historical invoices, jobs, and containers are always protected."
+            maxWidth="md"
+          >
+            <div className="space-y-4 text-xs">
+              {manageError && (
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{manageError}</span>
+                </div>
+              )}
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                <div className="flex justify-between"><span className="text-slate-500">Status:</span><span className="font-bold">{isArch ? 'Archived / Deactivated' : 'Active'}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Invoices / Jobs / Containers / Entries:</span><span className="font-bold">{manageTarget._count?.invoices || 0} · {manageTarget._count?.jobs || 0} · {manageTarget._count?.containers || 0} · {manageTarget._count?.dataEntryRecords || 0}</span></div>
+              </div>
+              {expLinks > 0 ? (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+                  Permanent deletion is locked because linked invoices, jobs, containers, or operational entries reference this exporter. Archive / Deactivate it instead to preserve history.
+                </div>
+              ) : (
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+                  No linked invoices, jobs, containers, or entries exist. {isAdmin ? 'Eligible for permanent deletion regardless of record age.' : 'You may archive this exporter.'}
+                </div>
+              )}
+              <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" disabled={manageBusy} onClick={() => setManageTarget(null)} className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 cursor-pointer">
+                  Cancel
+                </button>
+                {isArch && canArchive && (
+                  <button
+                    type="button"
+                    disabled={manageBusy}
+                    onClick={async () => {
+                      setManageBusy(true);
+                      try {
+                        await handleRestore(manageTarget);
+                        setManageTarget(null);
+                      } finally {
+                        setManageBusy(false);
+                      }
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Restore
+                  </button>
+                )}
+                {!isArch && canArchive && (
+                  <button
+                    type="button"
+                    disabled={manageBusy}
+                    onClick={handleConfirmArchiveExporter}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 text-white font-bold cursor-pointer"
+                  >
+                    <Archive className="w-3.5 h-3.5" /> Archive / Deactivate
+                  </button>
+                )}
+                {isAdmin && expLinks === 0 && (
+                  <button
+                    type="button"
+                    disabled={manageBusy}
+                    onClick={handleConfirmDeleteExporter}
+                    data-testid="confirm-delete-exporter-btn"
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 text-white font-bold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete Permanently
+                  </button>
+                )}
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 };

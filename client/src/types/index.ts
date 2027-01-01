@@ -336,11 +336,17 @@ export interface Party {
   createdAt: string;
   updatedAt: string;
   invoicesCount?: number;
+  activeInvoicesCount?: number;
+  cancelledInvoicesCount?: number;
   partyCharges?: PartyCharge[];
   jobsCount?: number;
   containersCount?: number;
   paymentsCount?: number;
+  postedPaymentsCount?: number;
+  reversedPaymentsCount?: number;
   cartingRecordsCount?: number;
+  exportersCount?: number;
+  dataEntryRecordsCount?: number;
   totalBilled?: number;
   outstanding?: number;
   contacts?: PartyContact[];

@@ -431,15 +431,23 @@ export const api = {
       dispatchErpEvent('msk:parties-updated');
       return r;
     }),
-  deleteParty: (id: string) =>
-    request<{ success?: boolean; message: string }>(`/parties/${id}`, { method: 'DELETE' }).then((r) => {
+  deleteParty: (
+    id: string,
+    options?: { purgeCancelled?: boolean; confirmPhrase?: string; reason?: string }
+  ) => {
+    const qs = options?.purgeCancelled ? '?purgeCancelled=true' : '';
+    return request<{ success?: boolean; message: string }>(`/parties/${id}${qs}`, {
+      method: 'DELETE',
+      body: options ? JSON.stringify(options) : undefined,
+    }).then((r) => {
       invalidateCachePrefix('parties:');
       invalidateCachePrefix('exporters:');
       invalidateCachePrefix('suggestions');
       invalidateCachePrefix('dashboard');
       dispatchErpEvent('msk:parties-updated');
       return r;
-    }),
+    });
+  },
   getPartyRates: (id: string) =>
     request<{ partyId: string; partyName: string; hasCustomRates: boolean; rates: any[] }>(`/parties/${id}/rates`),
   updatePartyRates: (id: string, rates: any[]) =>

@@ -1,5 +1,16 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.14
+
+> **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
+
+### Bug Fixes & Improvements
+- **Permanent Delete for Archived & Deactivated Companies**: Administrators can now permanently delete unused archived or deactivated Parties and Exporters regardless of record age, with clear dependency breakdowns, confirmation prompts, and full protection for finalized invoices, posted payments, jobs, and containers.
+- **Party & Billing Details Editing Hardened**: Editing Billing Details, Contact Details, GST, or Party Details updates only that section cleanly, accepts optional blank fields without overwriting other values, and prevents unrelated legacy values from blocking saves.
+- **Shortcut Sync on Update**: Every desktop update refreshes user Desktop and Start Menu shortcuts to launch the latest installed version directly.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.13
 
 > **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.

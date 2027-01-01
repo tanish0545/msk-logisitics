@@ -58,9 +58,11 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
   // Archive / Permanent Delete Modal State
   const [partyActionTarget, setPartyActionTarget] = useState<Party | null>(null);
   const [archiveReason, setArchiveReason] = useState('');
+  const [purgeConfirmPhrase, setPurgeConfirmPhrase] = useState('');
   const [partyActionBusy, setPartyActionBusy] = useState(false);
   const [partyActionError, setPartyActionError] = useState<string | null>(null);
   const [forceArchiveOnly, setForceArchiveOnly] = useState(false);
+  const [canPurgeCancelled, setCanPurgeCancelled] = useState(false);
 
   // New Party Form
   const [newParty, setNewParty] = useState({
@@ -171,9 +173,9 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
         tradeName: editingParty.tradeName ? String(editingParty.tradeName).trim() : '',
         gstin: String(editingParty.gstin || '').trim().toUpperCase(),
         vendorCode: editingParty.vendorCode ? String(editingParty.vendorCode).trim() : '',
-        registeredAddress: String(editingParty.registeredAddress || editingParty.billingAddress || '').trim(),
-        billingAddress: String(editingParty.billingAddress || editingParty.registeredAddress || '').trim(),
-        shippingAddress: String(editingParty.shippingAddress || editingParty.billingAddress || editingParty.registeredAddress || '').trim(),
+        registeredAddress: String(editingParty.registeredAddress || '').trim(),
+        billingAddress: String(editingParty.billingAddress || '').trim(),
+        shippingAddress: String(editingParty.shippingAddress || '').trim(),
         city: String(editingParty.city || '').trim(),
         state: String(editingParty.state || '').trim(),
         stateCode: String(editingParty.stateCode || '').trim(),
@@ -202,13 +204,20 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
   const openRemoveModal = (party: Party) => {
     setPartyActionTarget(party);
     setArchiveReason('');
+    setPurgeConfirmPhrase('');
     setPartyActionError(null);
-    const hasDeps =
-      (party.invoicesCount || 0) > 0 ||
+    const activeInvs = party.activeInvoicesCount ?? (party.invoicesCount || 0);
+    const cancelledInvs = party.cancelledInvoicesCount ?? 0;
+    const postedPmts = party.postedPaymentsCount ?? (party.paymentsCount || 0);
+    const reversedPmts = party.reversedPaymentsCount ?? 0;
+    const hasHardDeps =
+      activeInvs > 0 ||
+      postedPmts > 0 ||
       (party.jobsCount || 0) > 0 ||
-      (party.containersCount || 0) > 0 ||
-      (party.paymentsCount || 0) > 0;
-    setForceArchiveOnly(hasDeps);
+      (party.containersCount || 0) > 0;
+    const hasOnlyCancelledOrReversed = !hasHardDeps && (cancelledInvs > 0 || reversedPmts > 0);
+    setForceArchiveOnly(hasHardDeps);
+    setCanPurgeCancelled(hasOnlyCancelledOrReversed);
   };
 
   const handleArchiveParty = async () => {
@@ -217,9 +226,16 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
     setPartyActionError(null);
     try {
       const res = await api.archiveParty(partyActionTarget.id, archiveReason.trim() || undefined);
+      const archivedId = partyActionTarget.id;
+      const archivedName = partyActionTarget.legalName;
       setPartyActionTarget(null);
-      await fetchParties();
-      setBanner({ type: 'success', text: res.message || `${partyActionTarget.legalName} archived.` });
+      setParties((prev) =>
+        statusFilter === 'ACTIVE'
+          ? prev.filter((p) => p.id !== archivedId)
+          : prev.map((p) => (p.id === archivedId ? { ...p, isActive: false, archivedAt: new Date().toISOString() } : p))
+      );
+      setBanner({ type: 'success', text: res.message || `${archivedName} archived.` });
+      void fetchParties(true);
     } catch (err: any) {
       setPartyActionError(err?.message || 'Failed to archive company.');
     } finally {
@@ -229,17 +245,34 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
 
   const handlePermanentDeleteParty = async () => {
     if (!partyActionTarget || !isAdmin) return;
+    if (canPurgeCancelled && purgeConfirmPhrase.trim().toUpperCase() !== 'DELETE') {
+      setPartyActionError('Please type DELETE to confirm audited purge of cancelled/reversed test records and permanent deletion of this company.');
+      return;
+    }
     setPartyActionBusy(true);
     setPartyActionError(null);
     try {
-      const res = await api.deleteParty(partyActionTarget.id);
+      const res = await api.deleteParty(
+        partyActionTarget.id,
+        canPurgeCancelled
+          ? { purgeCancelled: true, confirmPhrase: 'DELETE', reason: archiveReason.trim() || undefined }
+          : undefined
+      );
+      const deletedId = partyActionTarget.id;
+      const deletedName = partyActionTarget.legalName;
       setPartyActionTarget(null);
-      await fetchParties();
-      setBanner({ type: 'success', text: res.message || `${partyActionTarget.legalName} deleted.` });
+      setPurgeConfirmPhrase('');
+      setParties((prev) => prev.filter((p) => p.id !== deletedId));
+      setBanner({ type: 'success', text: res.message || `${deletedName} permanently deleted.` });
+      void fetchParties(true);
     } catch (err: any) {
       setPartyActionError(err?.message || 'Failed to delete company.');
-      if (err?.data?.canArchive) {
+      if (err?.data?.canPurgeCancelledTestData) {
+        setCanPurgeCancelled(true);
+        setForceArchiveOnly(false);
+      } else if (err?.data?.canArchive) {
         setForceArchiveOnly(true);
+        setCanPurgeCancelled(false);
       }
     } finally {
       setPartyActionBusy(false);
@@ -265,7 +298,7 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
       gstin: party.gstin || '',
       vendorCode: party.vendorCode || '',
       registeredAddress: party.registeredAddress || '',
-      billingAddress: party.billingAddress || party.registeredAddress || '',
+      billingAddress: party.billingAddress || '',
       shippingAddress: party.shippingAddress || '',
       city: party.city || '',
       state: party.state || '',
@@ -508,14 +541,18 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                         {(isAdmin || (canArchive && p.isActive !== false)) && (
                           <button
                             onClick={() => openRemoveModal(p)}
-                            title={isAdmin ? 'Archive or Delete Company' : 'Archive Company'}
+                            title={
+                              p.isActive === false
+                                ? (isAdmin ? 'Permanently Delete Archived Company' : 'Archived Company')
+                                : (isAdmin ? 'Archive / Deactivate or Delete Company' : 'Archive / Deactivate Company')
+                            }
                             data-testid={`delete-party-btn-${p.id}`}
                             className="p-1 rounded text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                           >
-                            {(p.invoicesCount || 0) + (p.jobsCount || 0) + (p.containersCount || 0) + (p.paymentsCount || 0) > 0 || !isAdmin ? (
-                              <Archive className="w-3.5 h-3.5" />
-                            ) : (
+                            {isAdmin && ((p.activeInvoicesCount ?? (p.invoicesCount || 0)) === 0 && (p.postedPaymentsCount ?? (p.paymentsCount || 0)) === 0 && (p.jobsCount || 0) === 0 && (p.containersCount || 0) === 0) ? (
                               <Trash2 className="w-3.5 h-3.5" />
+                            ) : (
+                              <Archive className="w-3.5 h-3.5" />
                             )}
                           </button>
                         )}
@@ -928,33 +965,81 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                 <span className="font-mono font-bold text-slate-900">{partyActionTarget.gstin}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Linked Records:</span>
+                <span className="text-slate-500">Status:</span>
+                <span className="font-semibold text-slate-800">{partyActionTarget.isActive === false ? 'Archived / Deactivated' : 'Active'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Active Invoices / Posted Payments:</span>
                 <span className="font-semibold text-slate-800">
-                  {partyActionTarget.invoicesCount || 0} Invoices · {partyActionTarget.jobsCount || 0} Jobs ·{' '}
-                  {partyActionTarget.containersCount || 0} Containers · {partyActionTarget.paymentsCount || 0} Payments
+                  {partyActionTarget.activeInvoicesCount ?? (partyActionTarget.invoicesCount || 0)} · {partyActionTarget.postedPaymentsCount ?? (partyActionTarget.paymentsCount || 0)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Cancelled Invoices / Reversed Payments:</span>
+                <span className="font-semibold text-slate-800">
+                  {partyActionTarget.cancelledInvoicesCount ?? 0} · {partyActionTarget.reversedPaymentsCount ?? 0}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Jobs / Containers / Linked Exporters:</span>
+                <span className="font-semibold text-slate-800">
+                  {partyActionTarget.jobsCount || 0} · {partyActionTarget.containersCount || 0} · {partyActionTarget.exportersCount || 0}
                 </span>
               </div>
             </div>
 
             {forceArchiveOnly ? (
               <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
-                Permanent deletion is blocked because historical business records reference this company. You can{' '}
-                <strong>Archive / Deactivate</strong> it to hide it from active selection lists while keeping all past invoices and ledgers intact.
+                Permanent deletion is locked because active/finalized financial records, jobs, or containers reference this company. You can{' '}
+                <strong>Archive / Deactivate</strong> it to hide it from active selection lists while preserving all past invoices and ledgers intact.
+              </div>
+            ) : canPurgeCancelled ? (
+              <div className="space-y-2.5 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950">
+                <p>
+                  This company has <strong>no active/finalized invoices, posted payments, jobs, or containers</strong> — only{' '}
+                  <strong>{partyActionTarget.cancelledInvoicesCount || 0} cancelled invoice(s)</strong> and{' '}
+                  <strong>{partyActionTarget.reversedPaymentsCount || 0} reversed payment(s)</strong>.
+                  {(partyActionTarget.exportersCount || 0) > 0 && ' Linked exporters will be safely unlinked (not deleted).'}
+                </p>
+                <p className="text-[11px] text-amber-900">
+                  An authorized Administrator can purge those cancelled/reversed test records and permanently delete this company (a full audit snapshot is preserved), or archive it instead.
+                </p>
+                {isAdmin && (
+                  <div>
+                    <label className="block font-bold text-rose-800 mb-1">Type DELETE to confirm permanent purge</label>
+                    <input
+                      type="text"
+                      value={purgeConfirmPhrase}
+                      onChange={(e) => setPurgeConfirmPhrase(e.target.value)}
+                      placeholder="DELETE"
+                      data-testid="purge-confirm-input"
+                      className="w-full rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-mono uppercase"
+                    />
+                  </div>
+                )}
               </div>
             ) : (
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
-                No linked invoices, jobs, containers, or payments exist. {isAdmin ? 'You may Archive it or Permanently Delete it.' : 'You may Archive this company.'}
+                No linked invoices, jobs, containers, or payments exist.{' '}
+                {(partyActionTarget.exportersCount || 0) > 0 && 'Linked exporters will be safely unlinked (not deleted). '}
+                {isAdmin
+                  ? (partyActionTarget.isActive === false
+                      ? 'This archived company is eligible for permanent deletion or restoration.'
+                      : 'You may Archive / Deactivate it or Permanently Delete it.')
+                  : 'You may Archive / Deactivate this company.'}
               </div>
             )}
 
-            {partyActionTarget.isActive !== false && canArchive && (
+            {canArchive && (
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Archive Reason (Optional)</label>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  {partyActionTarget.isActive === false ? 'Deletion Reason (Optional)' : 'Archive / Deletion Reason (Optional)'}
+                </label>
                 <input
                   type="text"
                   value={archiveReason}
                   onChange={(e) => setArchiveReason(e.target.value)}
-                  placeholder="e.g. Inactive client, duplicate company profile..."
+                  placeholder="e.g. Test record cleanup, duplicate company profile..."
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
@@ -969,6 +1054,26 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
               >
                 Cancel
               </button>
+              {partyActionTarget.isActive === false && canArchive && (
+                <button
+                  type="button"
+                  disabled={partyActionBusy}
+                  onClick={async () => {
+                    setPartyActionBusy(true);
+                    try {
+                      await handleRestoreParty(partyActionTarget);
+                      setPartyActionTarget(null);
+                    } finally {
+                      setPartyActionBusy(false);
+                    }
+                  }}
+                  data-testid="modal-restore-party-btn"
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Restore Company</span>
+                </button>
+              )}
               {partyActionTarget.isActive !== false && canArchive && (
                 <button
                   type="button"
@@ -978,19 +1083,19 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                   className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold disabled:opacity-50 cursor-pointer"
                 >
                   {partyActionBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Archive className="w-3.5 h-3.5" />}
-                  <span>Archive Company</span>
+                  <span>Archive / Deactivate</span>
                 </button>
               )}
               {isAdmin && !forceArchiveOnly && (
                 <button
                   type="button"
-                  disabled={partyActionBusy}
+                  disabled={partyActionBusy || (canPurgeCancelled && purgeConfirmPhrase.trim().toUpperCase() !== 'DELETE')}
                   onClick={handlePermanentDeleteParty}
                   data-testid="confirm-delete-party-btn"
                   className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold disabled:opacity-50 cursor-pointer"
                 >
                   {partyActionBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                  <span>Delete Permanently</span>
+                  <span>{canPurgeCancelled ? 'Purge & Delete Permanently' : 'Delete Permanently'}</span>
                 </button>
               )}
             </div>

@@ -1,7 +1,9 @@
 !macro customInstall
+  # Always refresh per-user Desktop and Start Menu shortcuts to target the exact
+  # executable just installed/updated in $INSTDIR instead of any stale older copy.
+  CreateShortCut "$DESKTOP\MSK Logistics ERP.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0
+  CreateShortCut "$SMPROGRAMS\MSK Logistics ERP.lnk" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME}" 0
   ${if} ${isUpdated}
-    # Always relaunch the exact executable just updated inside $INSTDIR
-    # rather than a stale Start Menu shortcut pointing at an older copy.
     StrCpy $launchLink "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
   ${endif}
 !macroend

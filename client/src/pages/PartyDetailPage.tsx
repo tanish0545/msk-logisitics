@@ -18,8 +18,13 @@ import {
   Save,
   X,
   Tag,
+  Archive,
+  RotateCcw,
+  Trash2,
+  AlertCircle,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Party } from '../types/index';
 import { Badge } from '../components/common/Badge';
 import { Modal } from '../components/common/Modal';
@@ -38,9 +43,17 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
   onCreateInvoice,
   onViewInvoice,
 }) => {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
+  const canArchive = isAdmin || user?.role === 'ACCOUNT_MANAGER';
   const [party, setParty] = useState<Party | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'overview' | 'rates' | 'invoices' | 'jobs' | 'containers' | 'payments'>('overview');
+  const [actionOpen, setActionOpen] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionReason, setActionReason] = useState('');
+  const [purgePhrase, setPurgePhrase] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Party-Specific Rates Configuration State
   const [partyRates, setPartyRates] = useState<any[]>([]);
@@ -160,23 +173,36 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
     if (!party) return;
     setEditError(null);
     setEditSection(section);
-    setEditFormData({
-      legalName: party.legalName || '',
-      tradeName: party.tradeName || '',
-      vendorCode: party.vendorCode || '',
-      notes: stripRatesTag(party.notes),
-      contactPerson: party.contactPerson || '',
-      mobile: party.mobile || '',
-      email: party.email || '',
-      registeredAddress: party.registeredAddress || '',
-      billingAddress: party.billingAddress || party.registeredAddress || '',
-      shippingAddress: party.shippingAddress || '',
-      city: party.city || '',
-      state: party.state || '',
-      stateCode: party.stateCode || '',
-      pincode: party.pincode || '',
-      gstin: party.gstin || '',
-    });
+    if (section === 'party') {
+      setEditFormData({
+        legalName: party.legalName || '',
+        tradeName: party.tradeName || '',
+        vendorCode: party.vendorCode || '',
+        notes: stripRatesTag(party.notes),
+      });
+    } else if (section === 'contact') {
+      setEditFormData({
+        contactPerson: party.contactPerson || '',
+        mobile: party.mobile || '',
+        email: party.email || '',
+      });
+    } else if (section === 'billing' || section === 'address') {
+      setEditFormData({
+        registeredAddress: party.registeredAddress || '',
+        billingAddress: party.billingAddress || '',
+        shippingAddress: party.shippingAddress || '',
+        city: party.city || '',
+        state: party.state || '',
+        stateCode: party.stateCode || '',
+        pincode: party.pincode || '',
+      });
+    } else if (section === 'gst') {
+      setEditFormData({
+        gstin: party.gstin || '',
+        state: party.state || '',
+        stateCode: party.stateCode || '',
+      });
+    }
     setIsEditModalOpen(true);
   };
 
@@ -220,22 +246,65 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
   return (
     <div className="space-y-6">
       {/* Header & Breadcrumb */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           onClick={onBack}
-          className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
+          className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Parties List</span>
         </button>
 
-        <button
-          onClick={() => onCreateInvoice(party)}
-          className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Create Invoice for this Party</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canArchive && party.isActive === false && (
+            <button
+              type="button"
+              disabled={actionBusy}
+              onClick={async () => {
+                setActionBusy(true);
+                try {
+                  await api.restoreParty(party.id);
+                  await fetchParty(true);
+                } catch (err: any) {
+                  setActionError(err?.message || 'Failed to restore party.');
+                  setActionOpen(true);
+                } finally {
+                  setActionBusy(false);
+                }
+              }}
+              data-testid="detail-restore-party-btn"
+              className="flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restore / Reactivate</span>
+            </button>
+          )}
+          {(isAdmin || (canArchive && party.isActive !== false)) && (
+            <button
+              type="button"
+              onClick={() => {
+                setActionReason('');
+                setPurgePhrase('');
+                setActionError(null);
+                setActionOpen(true);
+              }}
+              data-testid="detail-manage-party-btn"
+              className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 cursor-pointer"
+            >
+              {party.isActive === false ? <Trash2 className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
+              <span>{party.isActive === false ? 'Delete Permanently' : 'Archive / Delete'}</span>
+            </button>
+          )}
+          {party.isActive !== false && (
+            <button
+              onClick={() => onCreateInvoice(party)}
+              className="flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-700 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create Invoice for this Party</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Main Party Profile Header Card */}
@@ -257,6 +326,11 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
               <Badge variant={party.gstStatus === 'Active' ? 'green' : 'amber'} size="sm">
                 {party.gstStatus}
               </Badge>
+              {party.isActive === false && (
+                <Badge variant="red" size="sm">
+                  ARCHIVED
+                </Badge>
+              )}
             </div>
             {party.tradeName && <p className="text-xs text-slate-500 mt-0.5">Exporter Name: {party.tradeName}</p>}
             <p className="text-xs font-mono font-semibold text-blue-700 mt-1">GSTIN: {party.gstin}</p>
@@ -802,9 +876,19 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
           {editSection === 'billing' && (
             <>
               <div>
+                <label className="block font-medium text-slate-700 mb-1">Registered Address <span className="text-rose-500">*</span></label>
+                <textarea
+                  rows={2}
+                  required
+                  value={editFormData.registeredAddress || ''}
+                  onChange={(e) => setEditFormData({ ...editFormData, registeredAddress: e.target.value })}
+                  className="w-full rounded border border-slate-300 p-2"
+                />
+              </div>
+              <div>
                 <label className="block font-medium text-slate-700 mb-1">Billing Address</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={editFormData.billingAddress || ''}
                   onChange={(e) => setEditFormData({ ...editFormData, billingAddress: e.target.value })}
                   className="w-full rounded border border-slate-300 p-2"
@@ -818,6 +902,44 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
                   onChange={(e) => setEditFormData({ ...editFormData, shippingAddress: e.target.value })}
                   className="w-full rounded border border-slate-300 p-2"
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">City</label>
+                  <input
+                    type="text"
+                    value={editFormData.city || ''}
+                    onChange={(e) => setEditFormData({ ...editFormData, city: e.target.value })}
+                    className="w-full rounded border border-slate-300 p-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">Pincode</label>
+                  <input
+                    type="text"
+                    value={editFormData.pincode || ''}
+                    onChange={(e) => setEditFormData({ ...editFormData, pincode: e.target.value })}
+                    className="w-full rounded border border-slate-300 p-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">State</label>
+                  <input
+                    type="text"
+                    value={editFormData.state || ''}
+                    onChange={(e) => setEditFormData({ ...editFormData, state: e.target.value })}
+                    className="w-full rounded border border-slate-300 p-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">State Code</label>
+                  <input
+                    type="text"
+                    value={editFormData.stateCode || ''}
+                    onChange={(e) => setEditFormData({ ...editFormData, stateCode: e.target.value })}
+                    className="w-full rounded border border-slate-300 p-2 font-mono"
+                  />
+                </div>
               </div>
             </>
           )}
@@ -874,6 +996,121 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
           </div>
         </form>
       </Modal>
+
+      {/* Archive / Delete Party Modal */}
+      {actionOpen && (() => {
+        const activeInvs = party.activeInvoicesCount ?? (party.invoices?.filter((i) => i.status !== 'CANCELLED').length || 0);
+        const cancelledInvs = party.cancelledInvoicesCount ?? (party.invoices?.filter((i) => i.status === 'CANCELLED').length || 0);
+        const postedPmts = party.postedPaymentsCount ?? (party.payments?.filter((pm) => pm.status !== 'REVERSED').length || 0);
+        const reversedPmts = party.reversedPaymentsCount ?? (party.payments?.filter((pm) => pm.status === 'REVERSED').length || 0);
+        const hardBlocked = activeInvs > 0 || postedPmts > 0 || (party.jobs?.length || 0) > 0 || (party.containers?.length || 0) > 0;
+        const canPurge = !hardBlocked && (cancelledInvs > 0 || reversedPmts > 0);
+        return (
+          <Modal
+            isOpen={actionOpen}
+            onClose={() => !actionBusy && setActionOpen(false)}
+            title={party.isActive === false ? `Manage Archived Party: ${party.legalName}` : `Archive / Delete: ${party.legalName}`}
+            subtitle="Historical financial records and audit logs are always protected."
+            maxWidth="md"
+          >
+            <div className="space-y-4 text-xs">
+              {actionError && (
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{actionError}</span>
+                </div>
+              )}
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                <div className="flex justify-between"><span className="text-slate-500">Active Invoices / Posted Payments:</span><span className="font-bold">{activeInvs} · {postedPmts}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Cancelled Invoices / Reversed Payments:</span><span className="font-bold">{cancelledInvs} · {reversedPmts}</span></div>
+                <div className="flex justify-between"><span className="text-slate-500">Jobs / Containers:</span><span className="font-bold">{party.jobs?.length || 0} · {party.containers?.length || 0}</span></div>
+              </div>
+              {hardBlocked ? (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+                  Permanent deletion is locked because active/finalized invoices, posted payments, jobs, or containers reference this party. Use Archive / Deactivate instead.
+                </div>
+              ) : canPurge ? (
+                <div className="space-y-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950">
+                  <p>Only cancelled invoice(s) / reversed payment(s) remain. Type <strong>DELETE</strong> to run an audited purge and permanently delete this party.</p>
+                  <input
+                    type="text"
+                    value={purgePhrase}
+                    onChange={(e) => setPurgePhrase(e.target.value)}
+                    placeholder="DELETE"
+                    className="w-full rounded border border-rose-300 bg-white px-3 py-1.5 font-mono uppercase"
+                  />
+                </div>
+              ) : (
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+                  No linked invoices, jobs, containers, or payments exist. {isAdmin ? 'Eligible for permanent deletion.' : 'You may archive this party.'}
+                </div>
+              )}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Reason (Optional)</label>
+                <input
+                  type="text"
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  placeholder="e.g. Cleanup of unused/test party"
+                  className="w-full rounded border border-slate-300 px-3 py-1.5"
+                />
+              </div>
+              <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" disabled={actionBusy} onClick={() => setActionOpen(false)} className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 cursor-pointer">
+                  Cancel
+                </button>
+                {party.isActive !== false && canArchive && (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={async () => {
+                      setActionBusy(true);
+                      setActionError(null);
+                      try {
+                        await api.archiveParty(party.id, actionReason.trim() || undefined);
+                        setActionOpen(false);
+                        await fetchParty(true);
+                      } catch (err: any) {
+                        setActionError(err?.message || 'Failed to archive party.');
+                      } finally {
+                        setActionBusy(false);
+                      }
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-600 text-white font-bold cursor-pointer"
+                  >
+                    <Archive className="w-3.5 h-3.5" /> Archive / Deactivate
+                  </button>
+                )}
+                {isAdmin && !hardBlocked && (
+                  <button
+                    type="button"
+                    disabled={actionBusy || (canPurge && purgePhrase.trim().toUpperCase() !== 'DELETE')}
+                    onClick={async () => {
+                      setActionBusy(true);
+                      setActionError(null);
+                      try {
+                        await api.deleteParty(
+                          party.id,
+                          canPurge ? { purgeCancelled: true, confirmPhrase: 'DELETE', reason: actionReason.trim() || undefined } : undefined
+                        );
+                        setActionOpen(false);
+                        onBack();
+                      } catch (err: any) {
+                        setActionError(err?.message || 'Failed to delete party.');
+                      } finally {
+                        setActionBusy(false);
+                      }
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 text-white font-bold disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> {canPurge ? 'Purge & Delete Permanently' : 'Delete Permanently'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 };

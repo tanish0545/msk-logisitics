@@ -77,19 +77,34 @@ export class PartyController {
         ...(skip !== undefined ? { skip } : {}),
         include: {
           _count: {
-            select: { invoices: true, jobs: true, containers: true, payments: true, cartingRecords: true },
+            select: {
+              invoices: true,
+              jobs: true,
+              containers: true,
+              payments: true,
+              cartingRecords: true,
+              exporters: true,
+              dataEntryRecords: true,
+            },
           },
           invoices: {
-            where: { status: { not: 'CANCELLED' } },
-            select: { balanceAmount: true, grandTotal: true },
+            select: { status: true, balanceAmount: true, grandTotal: true },
+          },
+          payments: {
+            select: { status: true },
           },
         },
         orderBy: { createdAt: 'desc' },
       });
 
       const enriched = parties.map((p) => {
-        const totalBilled = p.invoices.reduce((sum, inv) => sum + inv.grandTotal, 0);
-        const outstanding = p.invoices.reduce((sum, inv) => sum + inv.balanceAmount, 0);
+        const activeInvs = p.invoices.filter((inv) => inv.status !== 'CANCELLED');
+        const cancelledInvoicesCount = p.invoices.length - activeInvs.length;
+        const activeInvoicesCount = activeInvs.length;
+        const postedPaymentsCount = p.payments.filter((pm) => pm.status !== 'REVERSED').length;
+        const reversedPaymentsCount = p.payments.length - postedPaymentsCount;
+        const totalBilled = activeInvs.reduce((sum, inv) => sum + inv.grandTotal, 0);
+        const outstanding = activeInvs.reduce((sum, inv) => sum + inv.balanceAmount, 0);
         let parsedRates: any[] = [];
         if (p.notes) {
           const m = p.notes.match(/\[PARTY_RATES_START\]([\s\S]*?)\[PARTY_RATES_END\]/) ||
@@ -103,10 +118,16 @@ export class PartyController {
           totalBilled,
           outstanding,
           invoicesCount: p._count.invoices,
+          activeInvoicesCount,
+          cancelledInvoicesCount,
           jobsCount: p._count.jobs,
           containersCount: p._count.containers,
           paymentsCount: p._count.payments,
+          postedPaymentsCount,
+          reversedPaymentsCount,
           cartingRecordsCount: p._count.cartingRecords,
+          exportersCount: p._count.exporters,
+          dataEntryRecordsCount: p._count.dataEntryRecords,
           partyCharges: Array.isArray(parsedRates) ? parsedRates : [],
         };
       });
@@ -138,6 +159,9 @@ export class PartyController {
           payments: {
             orderBy: { paymentDate: 'desc' },
           },
+          _count: {
+            select: { exporters: true, cartingRecords: true, dataEntryRecords: true },
+          },
         },
       });
 
@@ -145,13 +169,28 @@ export class PartyController {
         return res.status(404).json({ error: 'Party not found' });
       }
 
-      const totalBilled = party.invoices.reduce((sum, inv) => sum + inv.grandTotal, 0);
-      const outstanding = party.invoices.reduce((sum, inv) => sum + inv.balanceAmount, 0);
+      const activeInvs = party.invoices.filter((inv) => inv.status !== 'CANCELLED');
+      const cancelledInvoicesCount = party.invoices.length - activeInvs.length;
+      const postedPaymentsCount = party.payments.filter((pm) => pm.status !== 'REVERSED').length;
+      const reversedPaymentsCount = party.payments.length - postedPaymentsCount;
+      const totalBilled = activeInvs.reduce((sum, inv) => sum + inv.grandTotal, 0);
+      const outstanding = activeInvs.reduce((sum, inv) => sum + inv.balanceAmount, 0);
 
       return res.json({
         ...party,
         totalBilled,
         outstanding,
+        invoicesCount: party.invoices.length,
+        activeInvoicesCount: activeInvs.length,
+        cancelledInvoicesCount,
+        jobsCount: party.jobs.length,
+        containersCount: party.containers.length,
+        paymentsCount: party.payments.length,
+        postedPaymentsCount,
+        reversedPaymentsCount,
+        exportersCount: party._count.exporters,
+        cartingRecordsCount: party._count.cartingRecords,
+        dataEntryRecordsCount: party._count.dataEntryRecords,
       });
     } catch (err: any) {
       return sendControllerError(res, err, 'Unable to process party request. Please try again.');
@@ -308,10 +347,12 @@ export class PartyController {
             if (!val) return res.status(400).json({ error: 'GSTIN cannot be empty.' });
             data.gstin = val.toUpperCase();
           } else if (f === 'registeredAddress') {
-            if (val) data.registeredAddress = val;
+            if (!val) return res.status(400).json({ error: 'Registered Address cannot be empty.' });
+            data.registeredAddress = val;
           } else if (f === 'city' || f === 'state' || f === 'stateCode' || f === 'pincode' || f === 'gstStatus') {
             if (val) data[f] = val;
           } else {
+            // Optional fields (tradeName, billingAddress, shippingAddress, contactPerson, mobile, vendorCode) accept empty -> null
             data[f] = val || null;
           }
         }
@@ -487,39 +528,128 @@ export class PartyController {
   static async delete(req: AuthRequest, res: Response) {
     try {
       const { id } = req.params;
+      const purgeCancelled =
+        String(req.query.purgeCancelled || '').toLowerCase() === 'true' ||
+        Boolean(req.body?.purgeCancelled);
+      const confirmPhrase = String(req.body?.confirmPhrase || '').trim().toUpperCase();
+      const reason = String(req.body?.reason || '').trim() || 'Authorized permanent deletion of unused/test party';
+
       const party = await prisma.party.findUnique({ where: { id } });
       if (!party) {
         return res.status(404).json({ error: 'Company / party record not found.' });
       }
 
-      const [invoices, jobs, containers, payments, cartingRecords] = await Promise.all([
-        prisma.invoice.count({ where: { partyId: id } }),
+      const [
+        activeInvoices,
+        cancelledInvoices,
+        postedPayments,
+        reversedPayments,
+        jobs,
+        containers,
+        exporters,
+        cartingRecords,
+        dataEntryRecords,
+      ] = await Promise.all([
+        prisma.invoice.count({ where: { partyId: id, status: { not: 'CANCELLED' } } }),
+        prisma.invoice.count({ where: { partyId: id, status: 'CANCELLED' } }),
+        prisma.payment.count({ where: { partyId: id, status: { not: 'REVERSED' } } }),
+        prisma.payment.count({ where: { partyId: id, status: 'REVERSED' } }),
         prisma.job.count({ where: { partyId: id } }),
         prisma.container.count({ where: { partyId: id } }),
-        prisma.payment.count({ where: { partyId: id } }),
+        prisma.exporter.count({ where: { partyId: id } }),
         prisma.cartingRecord.count({ where: { partyId: id } }),
+        prisma.dataEntryRecord.count({ where: { partyId: id } }),
       ]);
 
-      const blockingParts: string[] = [];
-      if (invoices > 0) blockingParts.push(`${invoices} invoice(s)`);
-      if (payments > 0) blockingParts.push(`${payments} payment(s)`);
-      if (jobs > 0) blockingParts.push(`${jobs} job(s)`);
-      if (containers > 0) blockingParts.push(`${containers} container(s)`);
+      const dependencies = {
+        invoices: activeInvoices + cancelledInvoices,
+        activeInvoices,
+        cancelledInvoices,
+        payments: postedPayments + reversedPayments,
+        postedPayments,
+        reversedPayments,
+        jobs,
+        containers,
+        exporters,
+        cartingRecords,
+        dataEntryRecords,
+      };
 
-      if (blockingParts.length > 0) {
+      const hardBlockers: string[] = [];
+      if (activeInvoices > 0) hardBlockers.push(`${activeInvoices} active/finalized invoice(s)`);
+      if (postedPayments > 0) hardBlockers.push(`${postedPayments} posted payment(s)`);
+      if (jobs > 0) hardBlockers.push(`${jobs} job(s)`);
+      if (containers > 0) hardBlockers.push(`${containers} container(s)`);
+
+      if (hardBlockers.length > 0) {
         return res.status(409).json({
-          error: `Cannot permanently delete ${party.legalName} because it is linked to ${blockingParts.join(', ')}. Archive / Deactivate this company instead to preserve historical financial and operational records.`,
+          error: `Cannot permanently delete ${party.legalName} because it is linked to ${hardBlockers.join(', ')}. Archive / Deactivate this company instead to preserve historical financial and operational records.`,
           canArchive: true,
-          dependencies: { invoices, jobs, containers, payments, cartingRecords },
+          canPurgeCancelledTestData: false,
+          dependencies,
         });
       }
 
+      const hasCancelledOrReversed = cancelledInvoices > 0 || reversedPayments > 0;
+      if (hasCancelledOrReversed && (!purgeCancelled || confirmPhrase !== 'DELETE')) {
+        const parts: string[] = [];
+        if (cancelledInvoices > 0) parts.push(`${cancelledInvoices} cancelled invoice(s)`);
+        if (reversedPayments > 0) parts.push(`${reversedPayments} reversed payment(s)`);
+        return res.status(409).json({
+          error: `${party.legalName} has ${parts.join(' and ')} (zero active/finalized financial records, jobs, or containers). Confirm with "DELETE" to run an audited purge of those cancelled/reversed records and permanently remove this company, or archive it instead.`,
+          canArchive: true,
+          canPurgeCancelledTestData: true,
+          dependencies,
+        });
+      }
+
+      const cancelledInvRows = hasCancelledOrReversed
+        ? await prisma.invoice.findMany({
+            where: { partyId: id, status: 'CANCELLED' },
+            include: { items: true, payments: true },
+          })
+        : [];
+      const reversedPmtRows = hasCancelledOrReversed
+        ? await prisma.payment.findMany({ where: { partyId: id, status: 'REVERSED' } })
+        : [];
+      const cancelledInvIds = cancelledInvRows.map((inv) => inv.id);
+      const docRows = cancelledInvIds.length > 0
+        ? await prisma.document.findMany({ where: { entityType: 'INVOICE', entityId: { in: cancelledInvIds } } })
+        : [];
+
       await prisma.$transaction(async (tx) => {
-        if (cartingRecords > 0) {
-          await tx.cartingRecord.updateMany({
-            where: { partyId: id },
-            data: { partyId: null },
+        if (hasCancelledOrReversed) {
+          await tx.auditLog.create({
+            data: {
+              action: 'PURGE_TEST_PARTY',
+              entityType: 'PARTY',
+              entityId: id,
+              details: `Purged ${party.isActive ? 'active' : 'archived'} party ${party.legalName} (${party.gstin}) along with ${cancelledInvoices} cancelled invoice(s), ${reversedPayments} reversed payment(s), and ${docRows.length} linked PDF record(s). Reason: ${reason}`,
+              oldValuesJson: JSON.stringify({ party, cancelledInvoices: cancelledInvRows, reversedPayments: reversedPmtRows, documents: docRows }),
+              userId: req.user?.id || null,
+              userName: req.user?.name || req.user?.email || null,
+            },
           });
+          if (cancelledInvIds.length > 0) {
+            await tx.document.deleteMany({ where: { entityType: 'INVOICE', entityId: { in: cancelledInvIds } } });
+          }
+          if (reversedPayments > 0) {
+            await tx.payment.deleteMany({ where: { partyId: id, status: 'REVERSED' } });
+          }
+          if (cancelledInvIds.length > 0) {
+            await tx.invoiceItem.deleteMany({ where: { invoiceId: { in: cancelledInvIds } } });
+            await tx.invoice.deleteMany({ where: { id: { in: cancelledInvIds }, status: 'CANCELLED' } });
+          }
+        }
+        // Safely unlink optional relationships without deleting linked master records
+        if (exporters > 0) {
+          await tx.exporter.updateMany({ where: { partyId: id }, data: { partyId: null } });
+        }
+        if (cartingRecords > 0) {
+          await tx.cartingRecord.updateMany({ where: { partyId: id }, data: { partyId: null } });
+        }
+        if (dataEntryRecords > 0) {
+          await tx.dataEntryRecord.updateMany({ where: { partyId: id }, data: { partyId: null } });
         }
         await tx.party.delete({ where: { id } });
       });
@@ -528,13 +658,18 @@ export class PartyController {
         action: 'DELETE',
         entityType: 'PARTY',
         entityId: id,
-        details: `Permanently deleted party ${party.legalName} (${party.gstin}) — zero linked invoices/jobs/containers/payments.`,
+        details: hasCancelledOrReversed
+          ? `Permanently deleted ${party.isActive ? 'active' : 'archived'} party ${party.legalName} (${party.gstin}) after audited purge of ${cancelledInvoices} cancelled invoice(s) and ${reversedPayments} reversed payment(s). Reason: ${reason}`
+          : `Permanently deleted ${party.isActive ? 'active' : 'archived'} unused party ${party.legalName} (${party.gstin}).`,
         oldValues: party,
         req,
       });
 
       invalidateDashboardCache();
-      return res.json({ success: true, message: `${party.legalName} permanently deleted.` });
+      return res.json({
+        success: true,
+        message: `${party.legalName} permanently deleted${hasCancelledOrReversed ? ' along with its cancelled/reversed test records' : ''}.`,
+      });
     } catch (err: any) {
       if (err?.code === 'P2003') {
         return res.status(409).json({

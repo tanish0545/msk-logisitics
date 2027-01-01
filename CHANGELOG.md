@@ -1,6 +1,16 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.13`**
+> Current release: **`v1.1.14`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.14
+
+### Bug Fixes & Improvements
+- **Permanent Delete for Archived & Deactivated Companies (Parties & Exporters)**: Administrators can now permanently delete any eligible unused active, archived, or deactivated Party or Exporter regardless of record age. Added granular dependency breakdowns (`Active/Finalized Invoices`, `Cancelled Invoices`, `Posted Payments`, `Reversed Payments`, `Jobs`, `Containers`, `Linked Exporters`) inside confirmation modals on **Parties Master**, **Party Details**, and **Exporters Master**. Finalized/active financial records remain strictly locked; cancelled-invoice/reversed-payment-only test records can be removed only via explicit Administrator confirmation (`DELETE`) with a full `AuditLog` JSON snapshot inside a single transaction.
+- **Section-Scoped Party & Billing Details Editing**: `PartyDetailPage` now sends only fields belonging to the edited section (`party`, `contact`, `billing`, or `gst`), exposes `Registered Address`, `City`, `State`, `State Code`, and `Pincode` directly inside Billing Details, preserves empty optional fields as `null` instead of overwriting them with another field, and keeps legacy GSTIN lengths editable without breaking existing records.
+- **Desktop & Start Menu Shortcut Refresh**: Updated `build/installer.nsh` so every install/update refreshes per-user Desktop and Start Menu shortcuts to point directly to the newly installed executable rather than a stale older copy.
+- **Party Archive/Restore/Delete Lifecycle on Party Details**: Added Restore/Reactivate and Archive/Delete controls directly inside the Party Profile header.
 
 ---
 
