@@ -52,17 +52,23 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editSection, setEditSection] = useState<'party' | 'contact' | 'billing' | 'gst' | 'address'>('party');
   const [editFormData, setEditFormData] = useState<any>({});
+  const [editError, setEditError] = useState<string | null>(null);
+  const stripRatesTag = (raw?: string | null) =>
+    String(raw || '')
+      .replace(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/g, '')
+      .replace(/\[PARTY_RATES:[\s\S]*?\]/g, '')
+      .trim();
   const [saving, setSaving] = useState(false);
 
-  const fetchParty = async () => {
-    setLoading(true);
+  const fetchParty = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const data = await api.getParty(partyId);
       setParty(data);
     } catch (e) {
       console.error(e);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -152,8 +158,25 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
 
   const openEditor = (section: 'party' | 'contact' | 'billing' | 'gst' | 'address') => {
     if (!party) return;
+    setEditError(null);
     setEditSection(section);
-    setEditFormData({ ...party });
+    setEditFormData({
+      legalName: party.legalName || '',
+      tradeName: party.tradeName || '',
+      vendorCode: party.vendorCode || '',
+      notes: stripRatesTag(party.notes),
+      contactPerson: party.contactPerson || '',
+      mobile: party.mobile || '',
+      email: party.email || '',
+      registeredAddress: party.registeredAddress || '',
+      billingAddress: party.billingAddress || party.registeredAddress || '',
+      shippingAddress: party.shippingAddress || '',
+      city: party.city || '',
+      state: party.state || '',
+      stateCode: party.stateCode || '',
+      pincode: party.pincode || '',
+      gstin: party.gstin || '',
+    });
     setIsEditModalOpen(true);
   };
 
@@ -161,12 +184,14 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
     e.preventDefault();
     if (!party) return;
     setSaving(true);
+    setEditError(null);
     try {
-      await api.updateParty(party.id, editFormData);
+      const updated = await api.updateParty(party.id, editFormData);
       setIsEditModalOpen(false);
-      fetchParty();
-    } catch (e) {
-      alert('Error updating party details');
+      setParty((prev) => (prev ? { ...prev, ...updated } : updated));
+      void fetchParty(true);
+    } catch (err: any) {
+      setEditError(err?.message || 'Error updating party details. Your input was kept so you can retry.');
     } finally {
       setSaving(false);
     }
@@ -446,7 +471,7 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
               <p><span className="text-slate-400">Party Name:</span> <strong className="text-slate-900">{party.legalName}</strong></p>
               <p><span className="text-slate-400">Exporter Name:</span> <span className="text-slate-800">{party.tradeName || 'N/A'}</span></p>
               <p><span className="text-slate-400">Vendor Code:</span> <span className="font-mono text-slate-800">{party.vendorCode || 'N/A'}</span></p>
-              <p><span className="text-slate-400">Notes:</span> <span className="text-slate-600">{party.notes || 'None'}</span></p>
+              <p><span className="text-slate-400">Notes:</span> <span className="text-slate-600">{stripRatesTag(party.notes) || 'None'}</span></p>
             </div>
           </div>
 
@@ -691,6 +716,11 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
         maxWidth="lg"
       >
         <form onSubmit={handleSaveSection} className="space-y-4 text-xs">
+          {editError && (
+            <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+              {editError}
+            </div>
+          )}
           {editSection === 'party' && (
             <>
               <div>
@@ -722,6 +752,15 @@ export const PartyDetailPage: React.FC<PartyDetailPageProps> = ({
                   type="text"
                   value={editFormData.vendorCode || ''}
                   onChange={(e) => setEditFormData({ ...editFormData, vendorCode: e.target.value })}
+                  className="w-full rounded border border-slate-300 p-2"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Notes</label>
+                <textarea
+                  rows={2}
+                  value={editFormData.notes || ''}
+                  onChange={(e) => setEditFormData({ ...editFormData, notes: e.target.value })}
                   className="w-full rounded border border-slate-300 p-2"
                 />
               </div>

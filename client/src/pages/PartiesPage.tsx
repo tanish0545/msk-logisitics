@@ -80,10 +80,16 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
     notes: '',
   });
 
-  const fetchParties = async () => {
+  const stripRatesTag = (raw?: string | null) =>
+    String(raw || '')
+      .replace(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/g, '')
+      .replace(/\[PARTY_RATES:[\s\S]*?\]/g, '')
+      .trim();
+
+  const fetchParties = async (forceRefresh = false) => {
     setLoading(true);
     try {
-      const data = await api.getParties(search, { status: statusFilter });
+      const data = await api.getParties(search, { status: statusFilter }, forceRefresh);
       setParties(data);
     } catch (e) {
       console.error(e);
@@ -94,6 +100,14 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
 
   useEffect(() => {
     fetchParties();
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    const onUpdated = () => {
+      fetchParties(true);
+    };
+    window.addEventListener('msk:parties-updated', onUpdated);
+    return () => window.removeEventListener('msk:parties-updated', onUpdated);
   }, [search, statusFilter]);
 
   const handleCreateParty = async (e: React.FormEvent) => {
@@ -152,14 +166,34 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
       }
     }
     try {
-      await api.updateParty(editingParty.id, {
-        ...editingParty,
+      const payload = {
+        legalName: String(editingParty.legalName || '').trim(),
+        tradeName: editingParty.tradeName ? String(editingParty.tradeName).trim() : '',
+        gstin: String(editingParty.gstin || '').trim().toUpperCase(),
+        vendorCode: editingParty.vendorCode ? String(editingParty.vendorCode).trim() : '',
+        registeredAddress: String(editingParty.registeredAddress || editingParty.billingAddress || '').trim(),
+        billingAddress: String(editingParty.billingAddress || editingParty.registeredAddress || '').trim(),
+        shippingAddress: String(editingParty.shippingAddress || editingParty.billingAddress || editingParty.registeredAddress || '').trim(),
+        city: String(editingParty.city || '').trim(),
+        state: String(editingParty.state || '').trim(),
+        stateCode: String(editingParty.stateCode || '').trim(),
+        pincode: String(editingParty.pincode || '').trim(),
+        contactPerson: editingParty.contactPerson ? String(editingParty.contactPerson).trim() : '',
+        mobile: editingParty.mobile ? String(editingParty.mobile).trim() : '',
         email: editingParty.email ? editingParty.email.trim() : '',
-      });
+        notes: stripRatesTag(editingParty.notes),
+      };
+      const updated = await api.updateParty(editingParty.id, payload);
       setIsEditModalOpen(false);
-      fetchParties();
+      setEditingParty(null);
+      setError(null);
+      setParties((prev) =>
+        prev.map((p) => (p.id === updated?.id ? { ...p, ...updated } : p))
+      );
+      setBanner({ type: 'success', text: `Saved changes to "${updated?.legalName || payload.legalName}" successfully.` });
+      void fetchParties(true);
     } catch (err: any) {
-      setError(err.message || 'Failed to update party');
+      setError(err?.message || 'Failed to update party. Your changes were kept so you can retry.');
     } finally {
       setSaving(false);
     }
@@ -223,7 +257,26 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
   };
 
   const openSectionEditor = (party: Party, section: string) => {
-    setEditingParty({ ...party });
+    setError(null);
+    setEditingParty({
+      id: party.id,
+      legalName: party.legalName || '',
+      tradeName: party.tradeName || '',
+      gstin: party.gstin || '',
+      vendorCode: party.vendorCode || '',
+      registeredAddress: party.registeredAddress || '',
+      billingAddress: party.billingAddress || party.registeredAddress || '',
+      shippingAddress: party.shippingAddress || '',
+      city: party.city || '',
+      state: party.state || '',
+      stateCode: party.stateCode || '',
+      pincode: party.pincode || '',
+      contactPerson: party.contactPerson || '',
+      mobile: party.mobile || '',
+      email: party.email || '',
+      notes: stripRatesTag(party.notes),
+      isGstVerified: Boolean(party.isGstVerified),
+    });
     setEditSection(section);
     setIsEditModalOpen(true);
   };
@@ -667,6 +720,15 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
           maxWidth="3xl"
         >
           <form onSubmit={handleUpdateParty} className="space-y-4 text-xs">
+            {error && (
+              <div
+                data-testid="edit-party-error"
+                className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-2 font-medium"
+              >
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
             {editingParty.isGstVerified && (
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
@@ -720,12 +782,66 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                 />
               </div>
               <div className="sm:col-span-2">
+                <label className="block font-medium text-slate-700 mb-1">Registered Address</label>
+                <textarea
+                  rows={2}
+                  value={editingParty.registeredAddress || ''}
+                  onChange={(e) => setEditingParty({ ...editingParty, registeredAddress: e.target.value })}
+                  className="w-full rounded border border-slate-300 p-2 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
                 <label className="block font-medium text-slate-700 mb-1">Billing Address</label>
                 <textarea
                   rows={2}
-                  value={editingParty.billingAddress || editingParty.registeredAddress}
+                  value={editingParty.billingAddress || ''}
                   onChange={(e) => setEditingParty({ ...editingParty, billingAddress: e.target.value })}
                   className="w-full rounded border border-slate-300 p-2 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-slate-700 mb-1">Shipping / Delivery Yard Address</label>
+                <textarea
+                  rows={2}
+                  value={editingParty.shippingAddress || ''}
+                  onChange={(e) => setEditingParty({ ...editingParty, shippingAddress: e.target.value })}
+                  className="w-full rounded border border-slate-300 p-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">City</label>
+                <input
+                  type="text"
+                  value={editingParty.city || ''}
+                  onChange={(e) => setEditingParty({ ...editingParty, city: e.target.value })}
+                  className="w-full rounded border border-slate-300 p-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">State</label>
+                <input
+                  type="text"
+                  value={editingParty.state || ''}
+                  onChange={(e) => setEditingParty({ ...editingParty, state: e.target.value })}
+                  className="w-full rounded border border-slate-300 p-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">State Code</label>
+                <input
+                  type="text"
+                  value={editingParty.stateCode || ''}
+                  onChange={(e) => setEditingParty({ ...editingParty, stateCode: e.target.value })}
+                  className="w-full rounded border border-slate-300 p-2 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Pincode</label>
+                <input
+                  type="text"
+                  value={editingParty.pincode || ''}
+                  onChange={(e) => setEditingParty({ ...editingParty, pincode: e.target.value })}
+                  className="w-full rounded border border-slate-300 p-2 text-xs font-mono"
                 />
               </div>
               <div>
@@ -753,6 +869,16 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                   value={editingParty.email || ''}
                   onChange={(e) => setEditingParty({ ...editingParty, email: e.target.value })}
                   placeholder="e.g. accounts@clientcompany.com"
+                  className="w-full rounded border border-slate-300 p-2 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-slate-700 mb-1">Notes</label>
+                <textarea
+                  rows={2}
+                  value={editingParty.notes || ''}
+                  onChange={(e) => setEditingParty({ ...editingParty, notes: e.target.value })}
+                  placeholder="Credit period, special handling instructions, or internal notes..."
                   className="w-full rounded border border-slate-300 p-2 text-xs"
                 />
               </div>

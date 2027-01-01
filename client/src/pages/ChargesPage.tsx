@@ -28,6 +28,8 @@ interface PartyTariffRow {
   srNo: number;
   description: string;
   hsnSacCode: string;
+  containerSize?: string | null;
+  containerType?: string | null;
   unit: string;
   rate: number;
   gstRate: number;
@@ -38,11 +40,26 @@ interface DraftTariffInput {
   tempId: string;
   description: string;
   hsnSacCode: string;
+  containerSize: string;
+  containerType: string;
   unit: string;
   rate: number;
   gstRate: number;
   isActive: boolean;
 }
+
+const CONTAINER_SIZE_OPTIONS = [
+  { value: '20 FT', label: '20 FT' },
+  { value: '40 FT', label: '40 FT' },
+];
+
+const CONTAINER_TYPE_OPTIONS = [
+  { value: 'HAZ', label: 'HAZ' },
+  { value: 'GEN', label: 'GEN' },
+  { value: 'REF', label: 'REF' },
+  { value: 'FT', label: 'FT' },
+  { value: 'OT', label: 'OT' },
+];
 
 const UNIT_OPTIONS = [
   { value: 'PER_CONTAINER', label: 'PER CONTAINER' },
@@ -56,11 +73,15 @@ const UNIT_OPTIONS = [
 const formatUnitLabel = (unit?: string) => String(unit || 'PER_CONTAINER').replace(/_/g, ' ');
 const normalizeDescKey = (desc?: string) => String(desc || '').trim().replace(/\s+/g, ' ').toLowerCase();
 const canonicalUpper = (desc?: string) => String(desc || '').trim().replace(/\s+/g, ' ').toUpperCase();
+const tariffComboKey = (desc?: string, size?: string | null, type?: string | null) =>
+  `${normalizeDescKey(desc)}||${String(size || '').trim().toUpperCase()}||${String(type || '').trim().toUpperCase()}`;
 
 const makeBlankDraftRow = (): DraftTariffInput => ({
   tempId: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
   description: '',
   hsnSacCode: '996719',
+  containerSize: '20 FT',
+  containerType: 'GEN',
   unit: 'PER_CONTAINER',
   rate: 0,
   gstRate: 18,
@@ -78,6 +99,8 @@ const normalizePartyTariffs = (raw?: PartyCharge[] | any[]): PartyTariffRow[] =>
       srNo: idx + 1,
       description: canonicalUpper(r.description || r.chargeName || ''),
       hsnSacCode: String(r.hsnSacCode || '996719').trim(),
+      containerSize: r.containerSize ? String(r.containerSize).trim().toUpperCase() : null,
+      containerType: r.containerType ? String(r.containerType).trim().toUpperCase() : null,
       unit: String(r.unit || 'PER_CONTAINER').trim(),
       rate: Number(r.rate) || 0,
       gstRate: r.gstRate !== undefined ? Number(r.gstRate) : 18,
@@ -245,6 +268,8 @@ export const ChargesPage: React.FC = () => {
         tempId: row.id,
         description: row.description,
         hsnSacCode: row.hsnSacCode || '996719',
+        containerSize: row.containerSize || '',
+        containerType: row.containerType || '',
         unit: row.unit || 'PER_CONTAINER',
         rate: Number(row.rate) || 0,
         gstRate: row.gstRate !== undefined ? Number(row.gstRate) : 18,
@@ -303,23 +328,24 @@ export const ChargesPage: React.FC = () => {
       return;
     }
 
-    // Duplicate detection within the same party
+    // Duplicate combination detection within the same party: (description + containerSize + containerType)
     const currentRows = [...(partyTariffs[tariffModalPartyId] || [])];
     const existingKeys = new Set<string>();
     currentRows.forEach((r, i) => {
       if (isEditingTariff && i === editingTariffIdx) return;
-      existingKeys.add(normalizeDescKey(r.description));
+      existingKeys.add(tariffComboKey(r.description, r.containerSize, r.containerType));
     });
 
     const batchKeys = new Set<string>();
     for (const d of validDrafts) {
-      const k = normalizeDescKey(d.description);
+      const k = tariffComboKey(d.description, d.containerSize, d.containerType);
+      const specLabel = [d.containerSize, d.containerType].filter(Boolean).join(' / ') || 'Legacy / Any';
       if (existingKeys.has(k)) {
-        setTariffModalError(`Duplicate service description: "${d.description}" already exists for this party.`);
+        setTariffModalError(`Duplicate tariff combination: "${d.description}" (${specLabel}) already exists for this party.`);
         return;
       }
       if (batchKeys.has(k)) {
-        setTariffModalError(`Duplicate service description in this form: "${d.description}".`);
+        setTariffModalError(`Duplicate tariff combination in this form: "${d.description}" (${specLabel}).`);
         return;
       }
       batchKeys.add(k);
@@ -336,6 +362,8 @@ export const ChargesPage: React.FC = () => {
         code: existingRow.code || matchedMaster?.code,
         description: d.description,
         hsnSacCode: d.hsnSacCode.trim() || '996719',
+        containerSize: d.containerSize ? d.containerSize.trim().toUpperCase() : null,
+        containerType: d.containerType ? d.containerType.trim().toUpperCase() : null,
         unit: d.unit || 'PER_CONTAINER',
         rate: Number(d.rate) || 0,
         gstRate: Number(d.gstRate) || 0,
@@ -352,6 +380,8 @@ export const ChargesPage: React.FC = () => {
           srNo: currentRows.length + idx + 1,
           description: d.description,
           hsnSacCode: d.hsnSacCode.trim() || '996719',
+          containerSize: d.containerSize ? d.containerSize.trim().toUpperCase() : null,
+          containerType: d.containerType ? d.containerType.trim().toUpperCase() : null,
           unit: d.unit || 'PER_CONTAINER',
           rate: Number(d.rate) || 0,
           gstRate: Number(d.gstRate) || 0,
@@ -822,8 +852,9 @@ export const ChargesPage: React.FC = () => {
                           <tr>
                             <th className="py-2.5 px-4 w-14 text-center">Sr. No.</th>
                             <th className="py-2.5 px-4">Service Description</th>
-                            <th className="py-2.5 px-4 text-center w-28">HSN/SAC</th>
-                            <th className="py-2.5 px-4 w-32">Unit</th>
+                            <th className="py-2.5 px-4 text-center w-24">HSN/SAC</th>
+                            <th className="py-2.5 px-3 text-center w-24">Size</th>
+                            <th className="py-2.5 px-3 text-center w-24">Type</th>
                             <th className="py-2.5 px-4 text-right w-32">Rate</th>
                             <th className="py-2.5 px-4 text-center w-20">GST</th>
                             <th className="py-2.5 px-4 text-center w-24">Status</th>
@@ -843,12 +874,28 @@ export const ChargesPage: React.FC = () => {
                               </td>
                               <td className="py-2.5 px-4 font-semibold text-slate-900">
                                 {row.description}
+                                {!row.containerSize && !row.containerType && (
+                                  <span className="ml-2 text-[10px] font-normal text-slate-400">
+                                    ({formatUnitLabel(row.unit)})
+                                  </span>
+                                )}
                               </td>
                               <td className="py-2.5 px-4 text-center font-mono text-slate-700">
                                 {row.hsnSacCode || '996719'}
                               </td>
-                              <td className="py-2.5 px-4 text-slate-600 font-medium">
-                                {formatUnitLabel(row.unit)}
+                              <td className="py-2.5 px-3 text-center">
+                                {row.containerSize ? (
+                                  <Badge variant="slate" size="sm">{row.containerSize}</Badge>
+                                ) : (
+                                  <span className="text-[10.5px] text-slate-400">—</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                {row.containerType ? (
+                                  <Badge variant="blue" size="sm">{row.containerType}</Badge>
+                                ) : (
+                                  <span className="text-[10.5px] text-slate-400">{formatUnitLabel(row.unit)}</span>
+                                )}
                               </td>
                               <td className="py-2.5 px-4 text-right font-bold text-slate-900 font-mono">
                                 ₹{Number(row.rate || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
@@ -1072,8 +1119,8 @@ export const ChargesPage: React.FC = () => {
         title={isEditingTariff ? 'Edit Party-Specific Tariff' : 'Add Party-Specific Tariffs'}
         subtitle={
           isEditingTariff
-            ? 'Modify description, HSN/SAC, unit, rate, GST, or active status for this party'
-            : 'Add one or multiple independent service descriptions and rates for the selected party'
+            ? 'Modify description, HSN/SAC, container size, cargo/container type, rate, GST, or active status for this party'
+            : 'Add one or multiple party rates by Container Size (20 FT / 40 FT) and Container / Cargo Type (HAZ, GEN, REF, FT, OT)'
         }
         maxWidth="4xl"
       >
@@ -1167,14 +1214,39 @@ export const ChargesPage: React.FC = () => {
 
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Unit
+                      Container Size
                     </label>
                     <select
-                      value={row.unit}
-                      onChange={(e) => updateDraftRow(row.tempId, 'unit', e.target.value)}
-                      className="w-full rounded border border-slate-300 px-2 py-2 bg-white"
+                      value={row.containerSize}
+                      onChange={(e) => updateDraftRow(row.tempId, 'containerSize', e.target.value)}
+                      data-testid={`tariff-size-select-${idx}`}
+                      className="w-full rounded border border-slate-300 px-2 py-2 bg-white font-semibold"
                     >
-                      {UNIT_OPTIONS.map((opt) => (
+                      {isEditingTariff && !row.containerSize && (
+                        <option value="">Legacy ({formatUnitLabel(row.unit)})</option>
+                      )}
+                      {CONTAINER_SIZE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-1">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Type
+                    </label>
+                    <select
+                      value={row.containerType}
+                      onChange={(e) => updateDraftRow(row.tempId, 'containerType', e.target.value)}
+                      data-testid={`tariff-type-select-${idx}`}
+                      className="w-full rounded border border-slate-300 px-1.5 py-2 bg-white font-semibold"
+                    >
+                      {isEditingTariff && !row.containerType && (
+                        <option value="">Any</option>
+                      )}
+                      {CONTAINER_TYPE_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
@@ -1197,14 +1269,14 @@ export const ChargesPage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-1">
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                       GST %
                     </label>
                     <select
                       value={row.gstRate}
                       onChange={(e) => updateDraftRow(row.tempId, 'gstRate', Number(e.target.value))}
-                      className="w-full rounded border border-slate-300 px-2 py-2 bg-white"
+                      className="w-full rounded border border-slate-300 px-1 py-2 bg-white"
                     >
                       <option value={18}>18%</option>
                       <option value={12}>12%</option>

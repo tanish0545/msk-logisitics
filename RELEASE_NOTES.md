@@ -1,5 +1,15 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.13
+
+> **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
+
+### Bug Fixes
+- **Party Edit Save Fixed Across All Fields**: Resolved the bug that prevented Party edits from saving from Parties Master and Party Details. All editable fields (name, trade/exporter name, GSTIN, vendor code, registered/billing/shipping addresses, city/state/state code/pincode, contact person, mobile, email, and notes) now save reliably, display clear errors without losing input if a request fails, and update immediately across linked modules.
+- **Party-Wise Tariff Container Size & Type**: Replaced the generic unit dropdown inside Add/Edit Party-Specific Tariffs with separate **Container Size** (`20 FT`, `40 FT`) and **Type** (`HAZ`, `GEN`, `REF`, `FT`, `OT`) selectors so each party can maintain distinct rates per size/type combination while preventing duplicates. Existing `PER CONTAINER` records and all General Charge Master defaults remain intact.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.12
 
 > **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.

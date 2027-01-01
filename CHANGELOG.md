@@ -1,6 +1,14 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.12`**
+> Current release: **`v1.1.13`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.13
+
+### Bug Fixes
+- **Fixed Party Edit Save Failure (`HTTP 500`)**: Fixed a critical bug where `PartiesPage` and `PartyDetailPage` sent computed/relation fields (`_count`, `invoices`, `partyCharges`, `outstanding`, `totalBilled`, etc.) directly to `prisma.party.update()` without an allowlist in `PartyController.update`, causing saves to fail silently (the Edit modal did not render errors). Added a strict backend allowlist, clean explicit frontend payloads, inline modal error display (keeping unsaved input for retry), GSTIN duplicate conflict guard (`409`), full editable field coverage (including City/State/State Code/Pincode/Registered & Shipping Address/Notes), and live cross-module synchronization via `msk:parties-updated`.
+- **Structured Party-Wise Tariff Container Size & Type**: Added separate **Container Size** (`20 FT`, `40 FT`) and **Container / Cargo Type** (`HAZ`, `GEN`, `REF`, `FT`, `OT`) dropdowns to Party-Wise Charges & Tariffs, displayed as separate `Size` and `Type` columns. Same party can configure distinct rates per `(service, size, type)` combination; duplicate combinations are blocked on both frontend and backend (`409 Conflict`). Legacy `PER CONTAINER` records remain backward-compatible, and General Charge Master shared defaults are untouched.
 
 ---
 

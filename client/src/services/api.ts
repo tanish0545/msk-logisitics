@@ -390,6 +390,8 @@ export const api = {
       body: JSON.stringify(data),
     }).then((r) => {
       invalidateCachePrefix('parties:');
+      invalidateCachePrefix('exporters:');
+      invalidateCachePrefix('suggestions');
       invalidateCachePrefix('dashboard');
       dispatchErpEvent('msk:parties-updated');
       return r;
@@ -400,6 +402,8 @@ export const api = {
       body: JSON.stringify(data),
     }).then((r) => {
       invalidateCachePrefix('parties:');
+      invalidateCachePrefix('exporters:');
+      invalidateCachePrefix('suggestions');
       invalidateCachePrefix('dashboard');
       dispatchErpEvent('msk:parties-updated');
       return r;
@@ -410,6 +414,8 @@ export const api = {
       body: JSON.stringify({ reason }),
     }).then((r) => {
       invalidateCachePrefix('parties:');
+      invalidateCachePrefix('exporters:');
+      invalidateCachePrefix('suggestions');
       invalidateCachePrefix('dashboard');
       dispatchErpEvent('msk:parties-updated');
       return r;
@@ -419,6 +425,8 @@ export const api = {
       method: 'POST',
     }).then((r) => {
       invalidateCachePrefix('parties:');
+      invalidateCachePrefix('exporters:');
+      invalidateCachePrefix('suggestions');
       invalidateCachePrefix('dashboard');
       dispatchErpEvent('msk:parties-updated');
       return r;
@@ -426,6 +434,8 @@ export const api = {
   deleteParty: (id: string) =>
     request<{ success?: boolean; message: string }>(`/parties/${id}`, { method: 'DELETE' }).then((r) => {
       invalidateCachePrefix('parties:');
+      invalidateCachePrefix('exporters:');
+      invalidateCachePrefix('suggestions');
       invalidateCachePrefix('dashboard');
       dispatchErpEvent('msk:parties-updated');
       return r;

@@ -433,6 +433,8 @@ export interface PartyCharge {
   description?: string | null;
   rate: number;
   unit: string;
+  containerSize?: string | null;
+  containerType?: string | null;
   gstRate: number;
   isActive: boolean;
   createdAt?: string;

@@ -1,6 +1,45 @@
 import prisma, { sendControllerError } from '../prisma.js';
 import { logAudit } from '../middleware/audit.js';
 import { invalidateDashboardCache } from './reportController.js';
+const ALLOWED_CONTAINER_SIZES = new Set(['20 FT', '40 FT']);
+const ALLOWED_CONTAINER_TYPES = new Set(['HAZ', 'GEN', 'REF', 'FT', 'OT']);
+function normalizeContainerSize(val) {
+    const s = String(val || '').trim().toUpperCase();
+    if (!s)
+        return null;
+    if (s === '20' || s === '20FT' || s === '20 FT')
+        return '20 FT';
+    if (s === '40' || s === '40FT' || s === '40 FT')
+        return '40 FT';
+    return s;
+}
+function normalizeContainerType(val) {
+    const s = String(val || '').trim().toUpperCase();
+    if (!s)
+        return null;
+    return s;
+}
+function stripPartyRatesTag(notes) {
+    return String(notes || '')
+        .replace(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/g, '')
+        .replace(/\[PARTY_RATES:[\s\S]*?\]/g, '')
+        .trim();
+}
+function extractPartyRates(notes) {
+    if (!notes)
+        return [];
+    const m = notes.match(/\[PARTY_RATES_START\]([\s\S]*?)\[PARTY_RATES_END\]/) ||
+        notes.match(/\[PARTY_RATES:(\[[\s\S]*?\])\]/);
+    if (!m || !m[1])
+        return [];
+    try {
+        const parsed = JSON.parse(m[1]);
+        return Array.isArray(parsed) ? parsed : [];
+    }
+    catch {
+        return [];
+    }
+}
 export class PartyController {
     static async getAll(req, res) {
         try {
@@ -206,14 +245,67 @@ export class PartyController {
             if (!existing) {
                 return res.status(404).json({ error: 'Party not found' });
             }
-            const data = { ...req.body };
-            delete data.id;
-            delete data.createdAt;
-            delete data.updatedAt;
+            const incoming = req.body || {};
+            // Strict allowlist of persisted Prisma Party columns (prevents Prisma 500 errors
+            // when frontend sends computed fields like _count, invoices, partyCharges, outstanding, etc.)
+            const data = {};
+            const strFields = [
+                'legalName',
+                'tradeName',
+                'gstin',
+                'gstStatus',
+                'registeredAddress',
+                'billingAddress',
+                'shippingAddress',
+                'city',
+                'state',
+                'stateCode',
+                'pincode',
+                'contactPerson',
+                'mobile',
+                'vendorCode',
+            ];
+            for (const f of strFields) {
+                if (incoming[f] !== undefined) {
+                    const val = incoming[f] === null ? '' : String(incoming[f]).trim();
+                    if (f === 'legalName') {
+                        if (!val)
+                            return res.status(400).json({ error: 'Party Legal Name cannot be empty.' });
+                        data.legalName = val;
+                    }
+                    else if (f === 'gstin') {
+                        if (!val)
+                            return res.status(400).json({ error: 'GSTIN cannot be empty.' });
+                        data.gstin = val.toUpperCase();
+                    }
+                    else if (f === 'registeredAddress') {
+                        if (val)
+                            data.registeredAddress = val;
+                    }
+                    else if (f === 'city' || f === 'state' || f === 'stateCode' || f === 'pincode' || f === 'gstStatus') {
+                        if (val)
+                            data[f] = val;
+                    }
+                    else {
+                        data[f] = val || null;
+                    }
+                }
+            }
+            if (data.gstin && data.gstin !== existing.gstin) {
+                const dup = await prisma.party.findUnique({ where: { gstin: data.gstin }, select: { id: true, legalName: true } });
+                if (dup && dup.id !== id) {
+                    return res.status(409).json({
+                        error: `Another party (${dup.legalName}) already uses GSTIN ${data.gstin}.`,
+                    });
+                }
+            }
+            if (incoming.isActive !== undefined) {
+                data.isActive = Boolean(incoming.isActive);
+            }
             // Validate email format if provided during update
-            if (data.email !== undefined) {
-                if (data.email !== null && String(data.email).trim() !== '') {
-                    const trimmed = String(data.email).trim();
+            if (incoming.email !== undefined) {
+                if (incoming.email !== null && String(incoming.email).trim() !== '') {
+                    const trimmed = String(incoming.email).trim();
                     const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
                     if (!emailRegex.test(trimmed)) {
                         return res.status(400).json({ error: `Invalid email address format: "${trimmed}". Please provide a valid email or leave it blank.` });
@@ -225,19 +317,19 @@ export class PartyController {
                 }
             }
             // Preserve existing [PARTY_RATES_START]...[PARTY_RATES_END] metadata inside Party.notes
-            if (data.notes !== undefined) {
+            if (incoming.notes !== undefined) {
                 const existingRatesMatch = (existing.notes || '').match(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/) ||
                     (existing.notes || '').match(/\[PARTY_RATES:[\s\S]*?\]/);
-                const cleanedIncoming = String(data.notes || '')
-                    .replace(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/g, '')
-                    .replace(/\[PARTY_RATES:[\s\S]*?\]/g, '')
-                    .trim();
+                const cleanedIncoming = stripPartyRatesTag(incoming.notes);
                 if (existingRatesMatch && existingRatesMatch[0]) {
                     data.notes = cleanedIncoming ? `${cleanedIncoming}\n${existingRatesMatch[0]}` : existingRatesMatch[0];
                 }
                 else {
                     data.notes = cleanedIncoming || null;
                 }
+            }
+            if (Object.keys(data).length === 0) {
+                return res.json({ ...existing, partyCharges: extractPartyRates(existing.notes) });
             }
             // Mark as manual override if edited after verification
             if (existing.isGstVerified) {
@@ -252,12 +344,28 @@ export class PartyController {
                 entityType: 'PARTY',
                 entityId: id,
                 details: `Updated party details for ${updated.legalName}`,
-                oldValues: existing,
-                newValues: updated,
+                oldValues: {
+                    legalName: existing.legalName,
+                    tradeName: existing.tradeName,
+                    gstin: existing.gstin,
+                    billingAddress: existing.billingAddress,
+                    city: existing.city,
+                    state: existing.state,
+                    stateCode: existing.stateCode,
+                    pincode: existing.pincode,
+                    contactPerson: existing.contactPerson,
+                    mobile: existing.mobile,
+                    email: existing.email,
+                    vendorCode: existing.vendorCode,
+                },
+                newValues: data,
                 req,
             });
             invalidateDashboardCache();
-            return res.json(updated);
+            return res.json({
+                ...updated,
+                partyCharges: extractPartyRates(updated.notes),
+            });
         }
         catch (err) {
             return sendControllerError(res, err, 'Unable to process party request. Please try again.');
@@ -451,6 +559,8 @@ export class PartyController {
                             srNo: idx + 1,
                             description: override.description || cm.name,
                             hsnSacCode: override.hsnSacCode || cm.hsnSacCode || '996719',
+                            containerSize: override.containerSize || null,
+                            containerType: override.containerType || null,
                             rate: Number(override.rate) !== undefined && !isNaN(Number(override.rate)) ? Number(override.rate) : (cm.defaultRate || 0),
                             unit: override.unit || cm.unit || 'PER_CONTAINER',
                             gstRate: override.gstRate !== undefined ? Number(override.gstRate) : (cm.gstRate || 18),
@@ -475,8 +585,8 @@ export class PartyController {
                         isDefaultMaster: true,
                     };
                 });
-                // Also include any party custom rates that don't match any existing master charge
-                const remainingCustom = parsedCustomRates.filter((p) => p.isActive !== false && (!p.id || !matchedCustomIds.has(p.id)) && !masterCharges.some((cm) => cm.name.trim().toLowerCase() === String(p.description || '').trim().toLowerCase()));
+                // Include all remaining custom party tariffs (including extra size/type combinations of the same service)
+                const remainingCustom = parsedCustomRates.filter((p) => p.isActive !== false && (!p.id || !matchedCustomIds.has(p.id)));
                 remainingCustom.forEach((p) => {
                     rates.push({
                         id: p.id || `pr-extra-${Date.now()}`,
@@ -485,6 +595,8 @@ export class PartyController {
                         srNo: rates.length + 1,
                         description: p.description,
                         hsnSacCode: p.hsnSacCode || '996719',
+                        containerSize: p.containerSize || null,
+                        containerType: p.containerType || null,
                         rate: Number(p.rate) || 0,
                         unit: p.unit || 'PER_CONTAINER',
                         gstRate: p.gstRate !== undefined ? Number(p.gstRate) : 18,
@@ -533,24 +645,51 @@ export class PartyController {
             if (!party) {
                 return res.status(404).json({ error: 'Party not found' });
             }
-            const cleanRates = rates.map((r, idx) => ({
-                id: r.id || `pr-${Date.now()}-${idx + 1}`,
-                chargeMasterId: r.chargeMasterId || null,
-                code: r.code || undefined,
-                billFormat: r.billFormat || 'ALL',
-                srNo: idx + 1,
-                description: String(r.description || r.chargeName || '').trim().replace(/\s+/g, ' ').toUpperCase(),
-                hsnSacCode: String(r.hsnSacCode || '996719').trim(),
-                rate: Number(r.rate) || 0,
-                unit: String(r.unit || 'PER_CONTAINER').trim(),
-                gstRate: Number(r.gstRate !== undefined ? r.gstRate : 18),
-                isActive: r.isActive !== false,
-            })).filter((r) => r.description.length > 0);
+            const cleanRates = rates
+                .map((r, idx) => {
+                const containerSize = normalizeContainerSize(r.containerSize);
+                const containerType = normalizeContainerType(r.containerType);
+                return {
+                    id: r.id || `pr-${Date.now()}-${idx + 1}`,
+                    chargeMasterId: r.chargeMasterId || null,
+                    code: r.code || undefined,
+                    billFormat: r.billFormat || 'ALL',
+                    srNo: idx + 1,
+                    description: String(r.description || r.chargeName || '').trim().replace(/\s+/g, ' ').toUpperCase(),
+                    hsnSacCode: String(r.hsnSacCode || '996719').trim(),
+                    containerSize,
+                    containerType,
+                    rate: Number(r.rate) || 0,
+                    unit: String(r.unit || 'PER_CONTAINER').trim(),
+                    gstRate: Number(r.gstRate !== undefined ? r.gstRate : 18),
+                    isActive: r.isActive !== false,
+                };
+            })
+                .filter((r) => r.description.length > 0);
+            // Validate containerSize/Type if explicitly provided, and reject duplicate (description, size, type) combinations
+            const seenCombos = new Set();
+            for (const r of cleanRates) {
+                if (r.containerSize && !ALLOWED_CONTAINER_SIZES.has(r.containerSize)) {
+                    return res.status(400).json({
+                        error: `Invalid container size "${r.containerSize}". Allowed values: 20 FT, 40 FT.`,
+                    });
+                }
+                if (r.containerType && !ALLOWED_CONTAINER_TYPES.has(r.containerType)) {
+                    return res.status(400).json({
+                        error: `Invalid container/cargo type "${r.containerType}". Allowed values: HAZ, GEN, REF, FT, OT.`,
+                    });
+                }
+                const comboKey = `${r.description}||${r.containerSize || ''}||${r.containerType || ''}`;
+                if (seenCombos.has(comboKey)) {
+                    const spec = [r.containerSize, r.containerType].filter(Boolean).join(' / ') || 'Legacy / Any';
+                    return res.status(409).json({
+                        error: `Duplicate tariff combination: "${r.description}" (${spec}) already exists for this party.`,
+                    });
+                }
+                seenCombos.add(comboKey);
+            }
             const existingNotes = party.notes || '';
-            const notesWithoutRates = existingNotes
-                .replace(/\[PARTY_RATES_START\][\s\S]*?\[PARTY_RATES_END\]/g, '')
-                .replace(/\[PARTY_RATES:[\s\S]*?\]/g, '')
-                .trim();
+            const notesWithoutRates = stripPartyRatesTag(existingNotes);
             const updatedNotes = cleanRates.length > 0
                 ? (notesWithoutRates
                     ? `${notesWithoutRates}\n[PARTY_RATES_START]${JSON.stringify(cleanRates)}[PARTY_RATES_END]`
@@ -716,6 +855,8 @@ export class PartyController {
                 chargeName: r.chargeName || r.description || '',
                 billFormat: r.billFormat || 'ALL',
                 description: r.description || r.chargeName || '',
+                containerSize: r.containerSize || null,
+                containerType: r.containerType || null,
                 rate: Number(r.rate) || 0,
                 unit: r.unit || 'PER_CONTAINER',
                 gstRate: Number(r.gstRate !== undefined ? r.gstRate : 18),
@@ -730,10 +871,18 @@ export class PartyController {
     static async saveCharge(req, res) {
         try {
             const { id: partyId } = req.params;
-            const { id: chargeId, chargeMasterId, chargeName, billFormat = 'ALL', description, rate = 0, unit = 'PER_CONTAINER', gstRate = 18.0, isActive = true } = req.body;
-            const effectiveName = String(chargeName || description || '').trim();
+            const { id: chargeId, chargeMasterId, chargeName, billFormat = 'ALL', description, containerSize, containerType, rate = 0, unit = 'PER_CONTAINER', gstRate = 18.0, isActive = true } = req.body;
+            const effectiveName = String(chargeName || description || '').trim().replace(/\s+/g, ' ').toUpperCase();
             if (!effectiveName)
                 return res.status(400).json({ error: 'Charge Name is required.' });
+            const normSize = normalizeContainerSize(containerSize);
+            const normType = normalizeContainerType(containerType);
+            if (normSize && !ALLOWED_CONTAINER_SIZES.has(normSize)) {
+                return res.status(400).json({ error: `Invalid container size "${normSize}". Allowed values: 20 FT, 40 FT.` });
+            }
+            if (normType && !ALLOWED_CONTAINER_TYPES.has(normType)) {
+                return res.status(400).json({ error: `Invalid container/cargo type "${normType}". Allowed values: HAZ, GEN, REF, FT, OT.` });
+            }
             const party = await prisma.party.findUnique({ where: { id: partyId } });
             if (!party)
                 return res.status(404).json({ error: 'Party not found' });
@@ -757,13 +906,25 @@ export class PartyController {
                 chargeMasterId: chargeMasterId || null,
                 chargeName: effectiveName,
                 billFormat,
-                description: (description && String(description).trim()) || effectiveName,
+                description: (description && String(description).trim().replace(/\s+/g, ' ').toUpperCase()) || effectiveName,
+                containerSize: normSize,
+                containerType: normType,
                 rate: Number(rate) || 0,
                 unit,
                 gstRate: Number(gstRate) || 18.0,
                 isActive: Boolean(isActive),
             };
             const existingIdx = chargeId ? parsed.findIndex((r) => r.id === chargeId) : -1;
+            const dupIdx = parsed.findIndex((r, i) => i !== existingIdx &&
+                String(r.description || r.chargeName || '').trim().replace(/\s+/g, ' ').toUpperCase() === record.description &&
+                (normalizeContainerSize(r.containerSize) || '') === (normSize || '') &&
+                (normalizeContainerType(r.containerType) || '') === (normType || ''));
+            if (dupIdx >= 0) {
+                const spec = [normSize, normType].filter(Boolean).join(' / ') || 'Legacy / Any';
+                return res.status(409).json({
+                    error: `Duplicate tariff combination: "${record.description}" (${spec}) already exists for this party.`,
+                });
+            }
             if (existingIdx >= 0)
                 parsed[existingIdx] = { ...parsed[existingIdx], ...record };
             else
