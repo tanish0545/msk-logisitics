@@ -1,6 +1,13 @@
 # MSK Logistics ERP — Changelog
 
-> Current release: **`v1.1.15`**
+> Current release: **`v1.1.16`**
+
+---
+
+## MSK LOGISTICS ERP — VERSION 1.1.16
+
+### Bug Fixes
+- **Electron Cloud API Proxy Timeout Raised (`30s → 90s`)**: Fixed packaged desktop app falsely displaying `"Cloud API unreachable (Upstream cloud API request timed out)"` during finalized invoice number corrections, PDF regeneration, and heavy invoice saves on slow links. Matches and buffers the renderer's `70s` timeout.
 
 ---
 

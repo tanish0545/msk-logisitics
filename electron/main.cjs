@@ -246,7 +246,8 @@ async function startStaticRendererServer(preferredPort) {
             }
           );
 
-          proxyReq.setTimeout(30000, () => {
+          // Match client timeoutMs (70s) + buffer so heavy invoice/PDF/number-correction requests never falsely abort on slow links
+          proxyReq.setTimeout(90000, () => {
             proxyReq.destroy(new Error('Upstream cloud API request timed out'));
           });
 

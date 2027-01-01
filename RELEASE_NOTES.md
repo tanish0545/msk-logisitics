@@ -1,5 +1,14 @@
 # RELEASE NOTES — MSK LOGISTICS ERP
 
+## MSK LOGISTICS ERP — VERSION 1.1.16
+
+> **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
+
+### Bug Fixes
+- **Reliable Slow-Link Invoice Corrections & Saves**: Increased the desktop proxy timeout from `30s` to `90s` so finalized invoice number corrections and PDF regenerations return confirmation cleanly instead of timing out prematurely on slower connections.
+
+---
+
 ## MSK LOGISTICS ERP — VERSION 1.1.15
 
 > **Installation Notice**: This Windows installer is unsigned. Windows may display **Unknown Publisher** or **Microsoft Defender SmartScreen ("Windows protected your PC")** prompts during download or installation. Choose **More info → Run anyway** to continue installing MSK Logistics ERP.
